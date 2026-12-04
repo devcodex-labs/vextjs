@@ -17,7 +17,7 @@ Analysis JSON uses `schemaVersion: 2`; workspace/dev.mcp configuration remains v
 
 ### Minimal candidate example
 
-To generate a shared function that adds two nonnegative finite amounts, first call `vext_project_inspect` with `section: "summary"` and `policyPatch: { "outputLanguage": "en", "commentLanguage": "en" }`. Take `projectId` and `contextRevision` from the returned `data.identity`. Add those two fields as `expectedIdentity` to the following input for `vext_generate_changes`:
+To generate a shared function that adds two nonnegative finite amounts, first call `vext_project_inspect` with `section: "summary"` and `policyPatch: { "outputLanguage": "en", "commentLanguage": "en" }`. Take `projectId` and `contextRevision` from the returned `identity`. Add those two fields as `expectedIdentity` to the following input for `vext_generate_changes`:
 
 ```json
 {

@@ -17,7 +17,7 @@ MCP JSON 分析结果使用 `schemaVersion: 2`；workspace/dev.mcp 配置格式�
 
 ### 最小候选示例
 
-以“生成共享的非负金额相加函数”为例，先用 `section: "summary"` 与 `policyPatch: { "outputLanguage": "zh", "commentLanguage": "zh" }` 调用 `vext_project_inspect`。从返回的 `data.identity` 取出 `projectId` 和 `contextRevision`，作为 `expectedIdentity` 附加到下面的 `vext_generate_changes` 输入：
+以“生成共享的非负金额相加函数”为例，先用 `section: "summary"` 与 `policyPatch: { "outputLanguage": "zh", "commentLanguage": "zh" }` 调用 `vext_project_inspect`。从返回的 `identity` 取出 `projectId` 和 `contextRevision`，作为 `expectedIdentity` 附加到下面的 `vext_generate_changes` 输入：
 
 ```json
 {
