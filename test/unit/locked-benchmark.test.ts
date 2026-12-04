@@ -330,6 +330,50 @@ describe("locked Benchmark evidence", () => {
     }
   });
 
+  it("verifies a sealed test archive and rejects the same receipt for another candidate", () => {
+    const archive = mkdtempSync(
+      path.join(tmpdir(), "vext-locked-sealed-fixture-"),
+    );
+    try {
+      const run = fixtureRun();
+      const raw = JSON.stringify(run);
+      const report = regenerateReport(run, inputs);
+      const receipt = {
+        schemaVersion: 1,
+        suite,
+        id: run.id,
+        source,
+        protocolSha256,
+        completedAt: run.completedAt,
+        files: { "run.json": sha256(raw), "report.md": sha256(report) },
+      };
+      const receiptBytes = JSON.stringify(receipt);
+      const receiptSha256 = sha256(receiptBytes);
+      writeFileSync(path.join(archive, "run.json"), raw);
+      writeFileSync(path.join(archive, "report.md"), report);
+      writeFileSync(path.join(archive, "receipt.json"), receiptBytes);
+      writeFileSync(
+        path.join(archive, "index.json"),
+        JSON.stringify({
+          ...receipt,
+          files: { ...receipt.files, "receipt.json": receiptSha256 },
+        }),
+      );
+      expect(verifyArchive(archive, receiptSha256, inputs)).toEqual({
+        report,
+        receipt,
+      });
+      expect(() =>
+        verifyArchive(archive, receiptSha256, {
+          ...inputs,
+          source: { ...source, tree: "0".repeat(40) },
+        }),
+      ).toThrow(/commit, tree or lock SHA256 mismatch/);
+    } finally {
+      rmSync(archive, { recursive: true, force: true });
+    }
+  });
+
   it("rejects the locked suite from formal merge and website generation", async () => {
     const archive = mkdtempSync(path.join(tmpdir(), "vext-locked-formal-"));
     const raw = path.join(archive, "run.json");
