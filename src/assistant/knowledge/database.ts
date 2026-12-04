@@ -110,8 +110,8 @@ export const MONSQLIZE_KNOWLEDGE: DependencyKnowledgeEntry = {
     "monSQLize 原生泛型、查询、分页、模型、多库和事务边界；Vext 拥有连接及模型加载生命周期。",
   dependency: {
     packageName: "monsqlize",
-    reviewedVersions: ["3.3.0"],
-    reviewedOn: "2026-09-15",
+    reviewedVersions: ["3.3.0", "3.3.3"],
+    reviewedOn: "2026-12-05",
     evidence: {
       officialUrls: ["https://github.com/devcodex-labs/monSQLize"],
       installedPackageFiles: [
@@ -133,8 +133,8 @@ export const MONSQLIZE_KNOWLEDGE: DependencyKnowledgeEntry = {
       "先 inspect models/ownership/config 与实际依赖版本；monorepo 共享包声明、sourceExports 和 consumer dependencies 必须匹配。",
     ],
     guidance: [
-      "当前 3.3.0 findPage totals 有独立缓存（默认 ttlMs 为 600000 毫秒），sync 表示同步取得 totals，并不保证来自本次 count；失败还可能返回 null/error。需要实时编号分页总数时优先 findAndCount，不手动拉固定条数分页，也不把 count 失败改成 0。",
-      "模型数组字段使用 { type: 'array', items: { type: 'string' } } 或 array<string> DSL；当前 schema-dsl 3.0.4 不正确编译 ['string'] 简写。数字/布尔约束在字段级 JSON Schema 表达，请求根仍使用 DSL 字段表。",
+      "在已审查版本中，findPage totals 有独立缓存（默认 ttlMs 为 600000 毫秒），sync 表示同步取得 totals，并不保证来自本次 count；失败还可能返回 null/error。需要实时编号分页总数时优先 findAndCount，不手动拉固定条数分页，也不把 count 失败改成 0。",
+      "模型数组字段使用 { type: 'array', items: { type: 'string' } } 或 array<string> DSL；schema-dsl 3.0.4 和 3.0.5 均不把 ['string'] 简写编译为数组。数字/布尔约束在字段级 JSON Schema 表达，请求根仍使用 DSL 字段表。",
       "唯一键冲突经 monSQLize 可能映射为 code='DUPLICATE_KEY'，原始 MongoDB 错误为 11000；按实际 code 和约束归属映射冲突，不匹配任意错误文本或吞掉其他数据库失败。",
       "findPage(options) 只接收一个对象：query、page/limit 或 after/before、sort、projection、totals。返回 items、pageInfo、可选 totals/meta。不要使用 findPage(filter, options)、filter/cursor 错误字段或 result.data。",
       "findAndCount(query, options) 返回 data 和 total；find(query, options) 合法。优先原生 find/findOne/findByIds/findOneById/count/aggregate，禁止为分页读取固定上限数据再内存筛选、计数或 slice。排序需包含唯一稳定字段；超大页、分页上限与游标失效须有真实负例。",

@@ -5,21 +5,22 @@ import { VALIDATION_KNOWLEDGE_EXAMPLES } from "./validation.js";
 function entry(
   id: string,
   packageName: string,
-  version: string,
+  version: string | string[],
   summary: string,
   officialUrl: string,
   entryPoints: string[],
   prerequisites: string[],
   guidance: string[],
   limitations: string[],
+  reviewedOn = "2026-09-15",
 ): DependencyKnowledgeEntry {
   return {
     id,
     summary,
     dependency: {
       packageName,
-      reviewedVersions: [version],
-      reviewedOn: "2026-09-15",
+      reviewedVersions: typeof version === "string" ? [version] : version,
+      reviewedOn,
       evidence: {
         officialUrls: [officialUrl],
         installedPackageFiles: ["README.md", "package.json"],
@@ -38,7 +39,7 @@ export const DEPENDENCY_KNOWLEDGE: DependencyKnowledgeEntry[] = [
   entry(
     "K01",
     "schema-dsl",
-    "3.0.4",
+    ["3.0.4", "3.0.5"],
     "Vext 请求、响应校验和 OpenAPI schema 的默认 DSL 引擎。",
     "https://github.com/devcodex-labs/schema-dsl",
     [
@@ -59,6 +60,7 @@ export const DEPENDENCY_KNOWLEDGE: DependencyKnowledgeEntry[] = [
     [
       "类型推断不证明自定义 validator、异步业务校验和所有 OpenAPI 关键字等价；宿主运行正反输入、响应与文档测试。",
     ],
+    "2026-12-05",
   ),
   entry(
     "K02",
@@ -123,9 +125,9 @@ export const DEPENDENCY_KNOWLEDGE: DependencyKnowledgeEntry[] = [
   entry(
     "K06",
     "cache-hub",
-    "2.2.4",
+    ["2.2.4", "2.2.5"],
     "响应缓存与可选 session cache adapter 的存储接口，不是全框架统一 Redis。",
-    "https://github.com/vextjs/cacheHub",
+    "https://github.com/devcodex-labs/cacheHub",
     [
       "config.cache.cacheHub",
       "createCacheSessionStore(cache, options)",
@@ -141,6 +143,7 @@ export const DEPENDENCY_KNOWLEDGE: DependencyKnowledgeEntry[] = [
       "memory/MultiLevel 的本地 L1 不自动保证多实例 session 实时一致；会话撤销和滑动续期应验证实际后端行为。mock/fixture 数据不混入生产 session 或 service。",
     ],
     ["创建 adapter 不等于 Redis 已连接；MCP 不实例化第三方客户端。"],
+    "2026-12-05",
   ),
   entry(
     "K07",
@@ -195,7 +198,7 @@ export const DEPENDENCY_KNOWLEDGE: DependencyKnowledgeEntry[] = [
   entry(
     "K09",
     "@modelcontextprotocol/server",
-    "2.0.0",
+    ["2.0.0", "2.3.1"],
     "随框架分发的 MCP stdio 协议；宿主采用、候选生成和执行证据分开。",
     "https://github.com/modelcontextprotocol/typescript-sdk",
     [
@@ -216,6 +219,7 @@ export const DEPENDENCY_KNOWLEDGE: DependencyKnowledgeEntry[] = [
     [
       "MCP 不强迫宿主遵循每条建议，不保证业务正确或所有宿主版本兼容；实际调用和运行结果须提供证据。",
     ],
+    "2026-12-05",
   ),
   entry(
     "K10",

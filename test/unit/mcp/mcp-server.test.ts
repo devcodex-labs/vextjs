@@ -49,7 +49,10 @@ describe("Vext MCP catalog", () => {
       kind: "knowledge",
       title: "schema-dsl",
     });
-    expect(dependency.matches[0]?.summary).toContain("3.0.4");
+    expect(dependency.matches[0]?.dependency?.reviewedVersions).toEqual([
+      "3.0.4",
+      "3.0.5",
+    ]);
   });
 
   it("marks implemented recipe and knowledge surfaces as available", () => {
@@ -264,7 +267,7 @@ describe("Vext MCP server", () => {
           expect.objectContaining({
             id: "K05",
             dependency: expect.objectContaining({
-              reviewedVersions: ["3.3.0"],
+              reviewedVersions: ["3.3.0", "3.3.3"],
               applicability: expect.objectContaining({ runtime: "unverified" }),
             }),
           }),
