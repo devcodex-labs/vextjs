@@ -53,6 +53,17 @@ node test/benchmark/run-adapter-matrix.mjs --formal --from-results-json ./test/b
 
 主 runner 会在写报告前断言：五个 Adapter 的 status、JSON body、content type、必要 header 与 Normal chain telemetry 都一致；`requestContext=false` 与 `frontend.enabled=false` 后每个 Adapter 的 global middleware 为 `1`（仅 `requestHook`），普通 route registration chain 为 `2`（`routeMatched + handler`），`middleware-chain` 为 `5`。每轮会轮转五个 Adapter 的起始目标；任一多轮样本 CV 超过 `--max-cv`（默认 20%）时只保留 `complete=false` 的原始 JSON，并拒绝生成可引用 Markdown 报告。
 
+### 维护者锁定版本复跑
+
+在干净候选上按根锁安装依赖并构建框架。锁定复跑采用同一五 Adapter、四场景、七轮 Normal 协议，校验实际安装版本、编译产物、HTTP、telemetry 和 CV。为每次运行指定仓库外一个尚未创建的目录。记录命令输出中的 `receiptSha256`，并和归档分开保存，作为离线校验的可信输入。
+
+```bash
+node --expose-gc --max-old-space-size=512 test/benchmark/run-locked-matrix.mjs run --archive ../bench-evidence/candidate-run
+node test/benchmark/run-locked-matrix.mjs verify --archive ../bench-evidence/candidate-run --receipt-sha256 <recorded-sha256> --output ../bench-evidence/regenerated.md
+```
+
+成功归档包含 `run.json`、`report.md`、`receipt.json` 和 `index.json`。在同一候选与锁下可离线校验并重新生成报告。测量失败时保留已取得的原始样本，缺少通过归档的收据和索引；修复环境后用新目录重新测量。归档是非正式复跑证据，正式入口、最新版本预检及双语公开报告资格继续适用原有规则。
+
 ### 维护者诊断入口
 
 ```bash

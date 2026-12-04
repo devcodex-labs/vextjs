@@ -9,7 +9,7 @@
 
 import { execFileSync, fork } from "node:child_process";
 import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { readFile, writeFile } from "node:fs/promises";
 import os from "node:os";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
@@ -762,6 +762,124 @@ function generateReport(results, options, provenance, environment, recordedAt) {
   return markdown;
 }
 
+export async function measureAdapterMatrix(options, evidence) {
+  const activeScenarios =
+    options.scenario === "all"
+      ? SCENARIOS
+      : SCENARIOS.filter((scenario) => scenario.name === options.scenario);
+  if (activeScenarios.length === 0)
+    throw new Error(`Unknown scenario: ${options.scenario}`);
+
+  const results = [];
+  let port = 19500;
+
+  for (
+    let scenarioIndex = 0;
+    scenarioIndex < activeScenarios.length;
+    scenarioIndex += 1
+  ) {
+    const scenario = activeScenarios[scenarioIndex];
+    const row = {
+      scenario: scenario.name,
+      path: scenario.path,
+      targets: {},
+      telemetry: {},
+    };
+    const runningTargets = [];
+    const samples = Object.fromEntries(
+      TARGETS.map((target) => [target.id, []]),
+    );
+    const measurement = evidence
+      ? { scenario: scenario.name, path: scenario.path, checks: {}, runs: [] }
+      : null;
+    if (measurement) evidence.push(measurement);
+    try {
+      let contract = null;
+      for (const target of TARGETS) {
+        const server = await startTarget(
+          target,
+          port++,
+          options.handlerMode,
+          options.processPriority,
+        );
+        runningTargets.push({ target, server });
+        await waitForHealthy(server.port);
+        const actualContract = await readScenarioContract(
+          server.port,
+          scenario,
+        );
+        if (contract)
+          assertSameContract(contract, actualContract, scenario, target);
+        else contract = actualContract;
+        assertNormalTelemetry(
+          target,
+          scenario,
+          server.telemetry,
+          options.handlerMode,
+        );
+        row.telemetry[target.id] = server.telemetry;
+        let warmup;
+        if (options.warmup > 0) {
+          warmup = metricsFromAutocannon(
+            await runAutocannon({
+              port: server.port,
+              path: scenario.path,
+              duration: options.warmup,
+              connections: 10,
+              pipelining: 1,
+            }),
+          );
+        }
+        if (measurement) {
+          measurement.checks[target.id] = {
+            contract: actualContract,
+            telemetry: server.telemetry,
+            warmup,
+          };
+        }
+      }
+      let measurementIndex = 0;
+      for (let round = 0; round < options.rounds; round += 1) {
+        const order = rotateTargets(runningTargets, round + scenarioIndex);
+        console.log(
+          `round ${round + 1}/${options.rounds}: ${order.map(({ target }) => target.title).join(" -> ")}`,
+        );
+        for (const { target, server } of order) {
+          if (measurementIndex > 0) {
+            await sleep(2000);
+            global.gc?.();
+          }
+          const metrics = metricsFromAutocannon(
+            await runAutocannon({
+              port: server.port,
+              path: scenario.path,
+              duration: options.duration,
+              connections: options.connections,
+              pipelining: options.pipelining,
+            }),
+          );
+          samples[target.id].push(metrics);
+          measurement?.runs.push({
+            round: round + 1,
+            target: target.id,
+            metrics,
+          });
+          measurementIndex += 1;
+          console.log(`${target.title}: ${formatNumber(metrics.rps)} RPS`);
+        }
+      }
+      for (const target of TARGETS)
+        row.targets[target.id] = summarizeSamples(samples[target.id]);
+      results.push(row);
+    } finally {
+      for (const { server } of [...runningTargets].reverse())
+        await stopServer(server);
+      await sleep(250);
+    }
+  }
+  return results;
+}
+
 async function main() {
   const options = parseArgs();
   applyProcessPriority(options.processPriority);
@@ -796,13 +914,6 @@ async function main() {
     return;
   }
 
-  const activeScenarios =
-    options.scenario === "all"
-      ? SCENARIOS
-      : SCENARIOS.filter((scenario) => scenario.name === options.scenario);
-  if (activeScenarios.length === 0)
-    throw new Error(`Unknown scenario: ${options.scenario}`);
-
   const source = candidateSourceState([options.output, options.resultsJson]);
   const commit = readGitValue(["rev-parse", "HEAD"]);
   if (commit === "unavailable")
@@ -819,97 +930,7 @@ async function main() {
     },
   };
   if (options.formal) assertFormalSource(provenance);
-  const results = [];
-  let port = 19500;
-
-  for (
-    let scenarioIndex = 0;
-    scenarioIndex < activeScenarios.length;
-    scenarioIndex += 1
-  ) {
-    const scenario = activeScenarios[scenarioIndex];
-    const row = {
-      scenario: scenario.name,
-      path: scenario.path,
-      targets: {},
-      telemetry: {},
-    };
-    const runningTargets = [];
-    const samples = Object.fromEntries(
-      TARGETS.map((target) => [target.id, []]),
-    );
-    try {
-      let contract = null;
-      for (const target of TARGETS) {
-        const server = await startTarget(
-          target,
-          port++,
-          options.handlerMode,
-          options.processPriority,
-        );
-        runningTargets.push({ target, server });
-        await waitForHealthy(server.port);
-        const actualContract = await readScenarioContract(
-          server.port,
-          scenario,
-        );
-        if (contract)
-          assertSameContract(contract, actualContract, scenario, target);
-        else contract = actualContract;
-        assertNormalTelemetry(
-          target,
-          scenario,
-          server.telemetry,
-          options.handlerMode,
-        );
-        row.telemetry[target.id] = server.telemetry;
-        if (options.warmup > 0) {
-          metricsFromAutocannon(
-            await runAutocannon({
-              port: server.port,
-              path: scenario.path,
-              duration: options.warmup,
-              connections: 10,
-              pipelining: 1,
-            }),
-          );
-        }
-      }
-      let measurementIndex = 0;
-      for (let round = 0; round < options.rounds; round += 1) {
-        const order = rotateTargets(runningTargets, round + scenarioIndex);
-        console.log(
-          `round ${round + 1}/${options.rounds}: ${order.map(({ target }) => target.title).join(" -> ")}`,
-        );
-        for (const { target, server } of order) {
-          if (measurementIndex > 0) {
-            await sleep(2000);
-            global.gc?.();
-          }
-          const metrics = metricsFromAutocannon(
-            await runAutocannon({
-              port: server.port,
-              path: scenario.path,
-              duration: options.duration,
-              connections: options.connections,
-              pipelining: options.pipelining,
-            }),
-          );
-          samples[target.id].push(metrics);
-          measurementIndex += 1;
-          console.log(`${target.title}: ${formatNumber(metrics.rps)} RPS`);
-        }
-      }
-      for (const target of TARGETS)
-        row.targets[target.id] = summarizeSamples(samples[target.id]);
-      results.push(row);
-    } finally {
-      for (const { server } of [...runningTargets].reverse())
-        await stopServer(server);
-      await sleep(250);
-    }
-  }
-
+  const results = await measureAdapterMatrix(options);
   const unstable = findUnstableMeasurements(
     results,
     options.maxCv,
@@ -946,9 +967,29 @@ async function main() {
   console.log(`Report written: ${options.output}`);
 }
 
-main().catch((error) => {
-  console.error(
-    `Benchmark failed: ${error instanceof Error ? error.stack : error}`,
-  );
-  process.exit(1);
-});
+export {
+  SCENARIOS,
+  TARGETS,
+  applyProcessPriority,
+  assertNormalTelemetry,
+  assertSameContract,
+  expectedBody,
+  findUnstableMeasurements,
+  getEnvironment,
+  loadMergedResults,
+  rotateTargets,
+  summarizeSamples,
+};
+
+if (
+  process.argv[1] &&
+  existsSync(process.argv[1]) &&
+  realpathSync(process.argv[1]) === __filename
+) {
+  main().catch((error) => {
+    console.error(
+      `Benchmark failed: ${error instanceof Error ? error.stack : error}`,
+    );
+    process.exit(1);
+  });
+}
