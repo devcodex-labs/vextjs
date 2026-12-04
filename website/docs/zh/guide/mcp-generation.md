@@ -6,18 +6,18 @@ Vext MCP 提供项目事实、生成候选和检查流程。宿主负责应用�
 
 ## 一次开发的顺序
 
-1. 调用 `vext_project_inspect`，取得当前项目身份、目录、配置和依赖事实；检查覆盖是否完整。
+1. 将用户规范归一为 `policyPatch`。用该策略调用 `vext_project_inspect`，取得当前项目身份、目录、配置和依赖事实，检查覆盖是否完整。
 2. 用 `vext_knowledge_search` 查需要的依赖和框架能力。核对知识适用版本、配置前提及限制。
-3. 将用户规范归一为 `policyPatch`；调用 `vext_generate_changes`，提供实际用例、输入、输出和目标。
-4. 审查 ChangeSet 的文件、`scaffold`、`prerequisites`、`requiredHostSteps`。调用 `vext_validate_changes` 校验同一身份下的候选。
-5. 宿主应用 create-only 文件；已有文件的接入和配置修改由宿主按实际内容增量完成。项目变化后重新 inspect，不能使用过期身份。
+3. 调用 `vext_generate_changes`，提供实际用例、输入、输出和目标，传入相同的 `policyPatch` 和从检查结果取得的 `expectedIdentity`。
+4. 审查 ChangeSet 的文件、`scaffold`、`prerequisites`、`requiredHostSteps`。使用相同策略与身份调用 `vext_validate_changes` 校验候选。
+5. 宿主应用 create-only 文件，并按实际内容增量接入已有文件与配置。项目或生效策略变化后重新 inspect。修订标识不匹配时返回 `VEXT_CONTEXT_STALE`。
 6. 执行项目已有的类型检查、定向测试、格式检查、构建及实际运行验证，记录命令、退出码和行为证据。最后停止本次验证启动的服务并清理临时产物。
 
 MCP JSON 分析结果使用 `schemaVersion: 2`；workspace/dev.mcp 配置格式仍为 1。声明范围、内容身份、加载实现身份和运行实例状态是不同事实，不能相互替代。
 
 ### 最小候选示例
 
-以“生成共享的非负金额相加函数”为例，先 inspect 并取回真实 `projectId`、`contextRevision`。下面是传给 `vext_generate_changes` 的业务输入；实际调用时另附本次 inspect 返回的 `expectedIdentity`，不要复制历史身份：
+以“生成共享的非负金额相加函数”为例，先用 `section: "summary"` 与 `policyPatch: { "outputLanguage": "zh", "commentLanguage": "zh" }` 调用 `vext_project_inspect`。从返回的 `data.identity` 取出 `projectId` 和 `contextRevision`，作为 `expectedIdentity` 附加到下面的 `vext_generate_changes` 输入：
 
 ```json
 {
@@ -35,7 +35,7 @@ MCP JSON 分析结果使用 `schemaVersion: 2`；workspace/dev.mcp 配置格式�
 }
 ```
 
-确认返回 `status: "ready"` 后，把完整 `changeSet`、相同 `expectedIdentity` 和策略交给 `vext_validate_changes`。检查候选的实际路径、导出名和 SHA，再由宿主应用；按返回导出测试 `2+3=5` 和负数抛错。不要把 ready 或候选校验成功当作这些业务测试已运行。目标文件已存在时 create-only 候选必须被拒绝，已有代码应由宿主增量修改。
+生成结果返回 `status: "ok"` 和 `data.verdict: "ready"` 后，将 `data.changeSet` 作为 `changeSet`，连同相同的 `expectedIdentity` 和 `policyPatch` 传给 `vext_validate_changes`。静态校验成功返回 `data.verdict: "valid"`，此时 `data.runtimeVerified: false`。核对候选的路径、导出名和 SHA 后，由宿主应用候选并用返回的导出验证 `2 + 3 = 5` 和负数抛错。目标文件已存在时会拒绝 create-only 候选，已有代码由宿主增量修改。
 
 ## 目录默认值与用户覆盖
 

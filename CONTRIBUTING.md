@@ -206,8 +206,8 @@ function helperFunction(): void {
 
 ### Test Framework
 
-- **Vitest** for all tests
-- **No external test databases or services** — use mocks for I/O
+- **Vitest** runs the unit, integration, HTTP E2E and coverage suites. Use mocks or in-memory `TestApp` for isolated checks. Some integration suites start a controlled MongoDB instance or require a dedicated Redis test service, as configured in CI.
+- Node scripts run the browser, MCP stdio, package-consumer and benchmark checks. Use the manifest and CI workflow to identify prerequisites and the checks triggered for each change.
 
 ### Test Structure
 
@@ -231,12 +231,13 @@ describe("ModuleName", () => {
 
 ### Test Categories
 
-| Type        | Location            | Command              | Purpose                                            |
-| ----------- | ------------------- | -------------------- | -------------------------------------------------- |
-| Unit        | `test/unit/`        | `npm run test:unit`  | Test individual functions/classes in isolation     |
-| Integration | `test/integration/` | `npm run test:int`   | Test module interactions (cluster IPC, etc.)       |
-| E2E         | `test/e2e/`         | `npm run test:e2e`   | Test full HTTP request/response with real adapters |
-| Benchmark   | `test/benchmark/`   | `npm run test:bench` | Performance measurements (not part of CI)          |
+| Type        | Location                    | Command                | Purpose                                                   |
+| ----------- | --------------------------- | ---------------------- | --------------------------------------------------------- |
+| Unit        | `test/unit/`                | `npm run test:unit`    | Test individual functions/classes in isolation            |
+| Integration | `test/integration/`         | `npm run test:int`     | Test module interactions (cluster IPC, etc.)              |
+| E2E         | `test/e2e/`                 | `npm run test:e2e`     | Test full HTTP request/response with real adapters        |
+| Browser     | `test/frontend-browser.mjs` | `npm run test:browser` | Exercise a representative frontend consumer with Chromium |
+| Benchmark   | `test/benchmark/`           | `npm run test:bench`   | Performance measurements (not part of CI)                 |
 
 ### Coverage
 
@@ -388,7 +389,7 @@ If you want to contribute a new adapter:
 
 Every requirement, dependency upgrade, behavior change or bug fix must assess its public API, configuration, CLI, directory roles, documentation, examples and tests together. Run `npm run verify:public-surface`; adding/removing an unmapped public item fails. The documentation gate includes the same check. Update a mapping only after checking its behavior and limits, never merely to silence the gate.
 
-MCP implementation is still pending. B-stage behavior mappings are recorded in `test/fixtures/public-surface/coverage.json` and the implementation report. When MCP is implemented, each affected capability, knowledge topic, rule, Recipe, workflow, Prompt, Skill and schema must be updated in the same requirement/version, or have a specific no-impact reason. Do not maintain a second static parser, independent default-value table or copied template engine.
+The CLI implements MCP over stdio. Behavior mappings are recorded in `test/fixtures/public-surface/coverage.json`. Update each affected capability, knowledge topic, rule, Recipe, workflow, Prompt, Skill and schema in the same change, or record a specific no-impact reason. Run the focused MCP contract tests and, after building, `npm run verify:mcp`. These checks exercise the contracts and a representative stdio client. Host-specific integration, applying candidates and verifying business behavior require separate evidence. Do not maintain a second static parser, independent default-value table or copied template engine.
 
 Distinguish unit/in-memory TestApp checks from actual bootstrap, HTTP, browser and database verification. Missing prerequisites or failed cleanup cannot be reported as success. For local package-consumer checks, build first, then use `npm run verify:installed-workspaces -- npm` or `-- pnpm`; these perform real installs and record dependency trees. The two managers can use the same tarball through `VEXT_INSTALLED_TARBALL`. They do not substitute for the final cross-platform release matrix.
 

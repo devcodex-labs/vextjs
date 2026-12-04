@@ -6,18 +6,18 @@ Start with an existing Vext project and connect the host to that project's MCP. 
 
 ## Development workflow
 
-1. Call `vext_project_inspect` for current identity, directories, configuration, and dependencies. Check analysis coverage.
+1. Express user conventions through `policyPatch`. Call `vext_project_inspect` with that patch for current identity, directories, configuration, and dependencies. Check analysis coverage.
 2. Search relevant framework and dependency knowledge with `vext_knowledge_search`. Check exact versions, prerequisites, and limitations.
-3. Express user conventions through `policyPatch`, then request `vext_generate_changes` with real inputs, outputs, and use cases.
-4. Review files, `scaffold`, `prerequisites`, and `requiredHostSteps`. Validate the same identity with `vext_validate_changes`.
-5. The host applies create-only files and incrementally integrates existing configuration and consumers. Inspect again after project changes; stale identities cannot authorize new candidates.
+3. Call `vext_generate_changes` with real inputs, outputs, and use cases, the same `policyPatch`, and `expectedIdentity` from the inspection.
+4. Review files, `scaffold`, `prerequisites`, and `requiredHostSteps`. Pass the same policy and identity to `vext_validate_changes`.
+5. The host applies create-only files and incrementally integrates existing configuration and consumers. Inspect again when the project or effective policy changes. A mismatched revision returns `VEXT_CONTEXT_STALE`.
 6. Run existing type checks, focused tests, formatting, builds, and runtime checks. Record commands, exit codes, and behavior evidence, then stop verification services and remove temporary artifacts.
 
 Analysis JSON uses `schemaVersion: 2`; workspace/dev.mcp configuration remains version 1. Dependency ranges, content identity, loaded implementation identity, and runtime state describe separate facts.
 
 ### Minimal candidate example
 
-To generate a shared function that adds two nonnegative finite amounts, first inspect the project and obtain its actual `projectId` and `contextRevision`. This is the business input for `vext_generate_changes`; attach `expectedIdentity` from the current inspection when calling the tool. Never copy an older identity:
+To generate a shared function that adds two nonnegative finite amounts, first call `vext_project_inspect` with `section: "summary"` and `policyPatch: { "outputLanguage": "en", "commentLanguage": "en" }`. Take `projectId` and `contextRevision` from the returned `data.identity`. Add those two fields as `expectedIdentity` to the following input for `vext_generate_changes`:
 
 ```json
 {
@@ -35,7 +35,7 @@ To generate a shared function that adds two nonnegative finite amounts, first in
 }
 ```
 
-After receiving `status: "ready"`, pass the complete `changeSet`, the same `expectedIdentity`, and policy to `vext_validate_changes`. Check actual paths, exports, and SHA values, then let the host apply the candidate. Test the returned export with `2 + 3 = 5` and rejection of a negative value. Neither ready nor candidate validation proves those business tests ran. A create-only candidate must be rejected when its target already exists; the host should edit existing code incrementally.
+When generation returns `status: "ok"` and `data.verdict: "ready"`, pass `data.changeSet` as `changeSet` to `vext_validate_changes` with the same `expectedIdentity` and `policyPatch`. A successful static check returns `data.verdict: "valid"` with `data.runtimeVerified: false`. Check actual paths, exports, and SHA values before the host applies the candidate. The host tests the returned export with `2 + 3 = 5` and rejection of a negative value. When a create-only target already exists, the candidate is rejected and the host handles edits to existing code incrementally.
 
 ## Default roles and project overrides
 
