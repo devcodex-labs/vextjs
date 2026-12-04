@@ -368,8 +368,7 @@
     "a\\[1\\]/b",
     "\\!lead",
     "plain/file.ts",
-    "x\\+\\(y\\)",
-    "star\\*\\?"
+    "x\\+\\(y\\)"
   ],
   "isDynamicPattern": [
     ["*.ts", true],

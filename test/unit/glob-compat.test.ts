@@ -9,16 +9,13 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import fg from "../../src/lib/safe-glob.js";
 import micromatch from "../../src/lib/safe-micromatch.js";
 
-const fixturePath = path.join(
-  path.dirname(
-    new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, "$1"),
-  ),
-  "fixtures",
-  "glob-compat.json",
+const fixturePath = fileURLToPath(
+  new URL("./fixtures/glob-compat.json", import.meta.url),
 );
 const update = process.env.VEXT_UPDATE_GLOB_COMPAT === "1";
 const expected: Record<string, unknown> = update
@@ -182,7 +179,6 @@ describe("safe-glob behavior lock", () => {
       "!lead",
       "plain/file.ts",
       "x+(y)",
-      "star*?",
     ];
     record(
       "escapePath",
@@ -206,6 +202,41 @@ describe("safe-glob behavior lock", () => {
       "isDynamicPattern",
       dynamic.map((p) => [p, fg.isDynamicPattern(p)]),
     );
+  });
+
+  it("escapes a synthetic wildcard name according to the host filesystem", () => {
+    // Win32 excludes '*' and '?' from file names. POSIX can match them literally.
+    expect(fg.escapePath("star*?")).toBe(
+      process.platform === "win32" ? "star*?" : "star\\*\\?",
+    );
+  });
+
+  it("finds escaped literal paths without matching their pattern equivalents", async () => {
+    const literals = [
+      "paren(1).ts",
+      "brace{x}.ts",
+      "alpha[1].ts",
+      "ordinary.ts",
+    ];
+    const neighbors = ["paren1.ts", "bracex.ts", "alpha1.ts", "ordinary2.ts"];
+    if (process.platform !== "win32") {
+      literals.push("star*?.ts");
+      neighbors.push("starXY.ts");
+    }
+
+    const cwd = fs.mkdtempSync(path.join(os.tmpdir(), "vext glob 中文-"));
+    try {
+      for (const file of [...literals, ...neighbors]) {
+        fs.writeFileSync(path.join(cwd, file), file);
+      }
+      for (const file of literals) {
+        const pattern = fg.escapePath(file);
+        expect(fg.sync(pattern, { cwd }), pattern).toEqual([file]);
+        expect(await fg(pattern, { cwd }), pattern).toEqual([file]);
+      }
+    } finally {
+      fs.rmSync(cwd, { recursive: true, force: true });
+    }
   });
 
   it("generates deploy tasks with the same grouping", () => {
