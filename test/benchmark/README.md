@@ -66,6 +66,8 @@ node test/benchmark/run-locked-matrix.mjs verify --archive ../bench-evidence/can
 
 成功归档包含 `run.json`、`report.md`、`receipt.json` 和 `index.json`。在同一候选与锁下可离线校验并重新生成报告。校验只接受 schema v2。测量失败时保留已取得的原始样本，缺少通过归档的收据和索引。修复环境后用新目录重新测量。归档是非正式复跑证据，正式入口、最新版本预检及双语公开报告资格继续适用原有规则。
 
+`run` 和 `verify` 都从夹具所在的真实 Git 工作树读取候选身份，要求工作树干净，且 Git 顶层与 manifest 和锁文件所在的仓库根一致。执行前请清除外部 `GIT_*` 身份覆盖变量。两个命令均使用受控的 Git 子进程配置，分页、可选锁和延迟取对象使用工具自身的设置。
+
 ### 维护者诊断入口
 
 ```bash

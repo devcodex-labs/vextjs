@@ -20,7 +20,7 @@ import {
 } from "./locked-matrix-environment.mjs";
 export { nodeFlags } from "./locked-matrix-environment.mjs";
 
-export const repository = realpathSync(
+export const repository = realpathSync.native(
   fileURLToPath(new URL("../..", import.meta.url)),
 );
 export const sha256 = (bytes) =>
@@ -45,29 +45,85 @@ export const protocol = Object.freeze({
   targetScheduling: "round-interleaved-rotating",
 });
 
-function git(...args) {
-  return execFileSync("git", args, {
-    cwd: repository,
-    encoding: "utf8",
-  }).trim();
-}
+const isolatedGitOptions = new Set([
+  "GIT_PAGER",
+  "GIT_OPTIONAL_LOCKS",
+  "GIT_NO_LAZY_FETCH",
+]);
 
-export function candidateInputs() {
+export function readLockedGitIdentity(root, parentEnv = process.env) {
+  const overrides = Object.keys(parentEnv)
+    .filter(
+      (name) =>
+        /^GIT_/iu.test(name) && !isolatedGitOptions.has(name.toUpperCase()),
+    )
+    .sort();
   assert.equal(
-    git("status", "--porcelain=v1", "--untracked-files=all"),
+    overrides.length,
+    0,
+    `Unset locked Benchmark Git overrides: ${overrides.join(", ")}`,
+  );
+  const canonicalRoot = realpathSync.native(root);
+  // Git discovers the checkout from its physical directory. Keep only OS
+  // process-start variables and ignore machine-level Git configuration.
+  const env = {
+    ...Object.fromEntries(
+      Object.entries(parentEnv).filter(([name]) =>
+        /^(?:PATH|PATHEXT|SYSTEMROOT|WINDIR|TEMP|TMP|TMPDIR)$/iu.test(name),
+      ),
+    ),
+    GIT_CONFIG_GLOBAL: "/dev/null",
+    GIT_CONFIG_NOSYSTEM: "1",
+    GIT_NO_LAZY_FETCH: "1",
+  };
+  const git = (...args) =>
+    execFileSync(
+      "git",
+      ["--no-replace-objects", "--no-optional-locks", ...args],
+      {
+        cwd: canonicalRoot,
+        env,
+        encoding: "utf8",
+        stdio: ["ignore", "pipe", "pipe"],
+      },
+    ).replace(/\r?\n$/u, "");
+  const gitRoot = realpathSync.native(git("rev-parse", "--show-toplevel"));
+  assert.equal(
+    gitRoot,
+    canonicalRoot,
+    "Locked Benchmark Git worktree does not match the source root",
+  );
+  assert.equal(
+    git(
+      "-c",
+      "core.fsmonitor=false",
+      "status",
+      "--porcelain=v1",
+      "--untracked-files=all",
+    ),
     "",
     "Locked Benchmark requires a clean source worktree",
   );
-  const lockBytes = readFileSync(path.join(repository, "package-lock.json"));
+  const commit = git("rev-parse", "--verify", "HEAD^{commit}");
+  return { commit, tree: git("rev-parse", "--verify", `${commit}^{tree}`) };
+}
+
+function readRepositoryFile(name) {
+  const file = path.join(repository, name);
+  assert.equal(
+    realpathSync.native(file),
+    file,
+    `Locked Benchmark ${name} must be local`,
+  );
+  return readFileSync(file);
+}
+
+export function candidateInputs() {
+  const source = readLockedGitIdentity(repository);
+  const lockBytes = readRepositoryFile("package-lock.json");
   return {
-    source: {
-      commit: git("rev-parse", "HEAD"),
-      tree: git("rev-parse", "HEAD^{tree}"),
-      lockSha256: sha256(lockBytes),
-    },
-    manifest: JSON.parse(
-      readFileSync(path.join(repository, "package.json"), "utf8"),
-    ),
+    source: { ...source, lockSha256: sha256(lockBytes) },
+    manifest: JSON.parse(readRepositoryFile("package.json")),
     lock: JSON.parse(lockBytes),
   };
 }
