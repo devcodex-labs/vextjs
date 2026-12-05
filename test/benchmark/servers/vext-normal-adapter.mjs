@@ -8,6 +8,15 @@ function routeKey(method, path) {
   return `${method.toUpperCase()} ${path}`;
 }
 
+let registrationObserver;
+
+export function observeNormalRegistration(observer) {
+  registrationObserver = observer;
+  return () => {
+    registrationObserver = undefined;
+  };
+}
+
 /**
  * Benchmark-only Normal adapter observer.
  *
@@ -26,6 +35,7 @@ export function createBenchmarkNormalAdapter(app) {
   const registerRoute = adapter.registerRoute.bind(adapter);
 
   adapter.registerMiddleware = (middleware) => {
+    registrationObserver?.(middleware);
     globalMiddlewareCount += 1;
     registerMiddleware(middleware);
   };

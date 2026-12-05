@@ -3,9 +3,6 @@ import { parseArgs } from "node:util";
 import {
   SCENARIOS,
   TARGETS,
-  assertNormalTelemetry,
-  assertSameContract,
-  expectedBody,
   findUnstableMeasurements,
   rotateTargets,
   summarizeSamples,
@@ -17,8 +14,10 @@ import {
   protocol,
   validateDependencyProof,
 } from "./locked-matrix-inputs.mjs";
+import { assertLockedCheck } from "./locked-matrix-contract.mjs";
 
 export const suite = "vext-adapter-matrix-locked";
+export const schemaVersion = 2;
 export const protocolSha256 = digest(protocol);
 
 export function runId(commit, startedAt) {
@@ -48,7 +47,7 @@ function validateSample(sample) {
   }
 }
 
-export function validateMeasurements(evidence) {
+export function validateMeasurements(evidence, environment) {
   assert.ok(
     Array.isArray(evidence) && evidence.length === SCENARIOS.length,
     "Incomplete locked scenario matrix",
@@ -72,23 +71,12 @@ export function validateMeasurements(evidence) {
       "Incomplete locked rounds",
     );
     const samples = Object.fromEntries(TARGETS.map(({ id }) => [id, []]));
-    const reference = measurement.checks[TARGETS[0].id].contract;
-    assert.equal(reference.status, 200);
-    assert.equal(reference.contentType, "application/json");
-    assert.deepEqual(reference.body, expectedBody(scenario));
-    assert.equal(typeof reference.headers.responseTime, "boolean");
-    assert.equal(typeof reference.headers.requestId, "boolean");
-    if (scenario.name === "chain" || scenario.name === "middleware-chain") {
-      assert.ok(
-        reference.headers.responseTime && reference.headers.requestId,
-        "Missing benchmark headers",
-      );
-    }
-    for (const target of TARGETS) {
-      const { contract, telemetry, warmup } = measurement.checks[target.id];
-      assertSameContract(reference, contract, scenario, target);
-      assertNormalTelemetry(target, scenario, telemetry, protocol.handlerMode);
-      validateSample(warmup);
+    for (const [targetIndex, target] of TARGETS.entries()) {
+      const check = measurement.checks[target.id];
+      const port =
+        protocol.firstPort + scenarioIndex * TARGETS.length + targetIndex;
+      assertLockedCheck(check, target, scenario, port, environment);
+      validateSample(check.warmup);
     }
     let index = 0;
     for (let round = 0; round < protocol.rounds; round++) {
@@ -122,7 +110,9 @@ export function validateMeasurements(evidence) {
 
 export function regenerateReport(run, inputs) {
   assert.ok(
-    run?.schemaVersion === 1 && run.suite === suite && run.complete === true,
+    run?.schemaVersion === schemaVersion &&
+      run.suite === suite &&
+      run.complete === true,
     "Expected a complete non-formal locked Benchmark archive",
   );
   assert.deepEqual(
@@ -187,12 +177,17 @@ export function regenerateReport(run, inputs) {
     );
   }
   assert.equal(run.environment.processPriority, protocol.processPriority);
+  assert.equal(
+    run.environment.executionPolicy,
+    protocol.executionPolicy,
+    "Wrong locked execution policy",
+  );
   assert.ok(
     run.environment.logicalCpus > 0 && run.environment.totalMemoryBytes > 0,
     "Incomplete benchmark hardware evidence",
   );
   validateDependencyProof(inputs, run.dependencies);
-  const results = validateMeasurements(run.measurements);
+  const results = validateMeasurements(run.measurements, run.environment);
   const rows = results.flatMap(({ scenario, targets }) =>
     TARGETS.map(({ id, title }) => {
       const value = targets[id];
@@ -203,12 +198,14 @@ export function regenerateReport(run, inputs) {
     "# Vext locked Adapter Matrix",
     "",
     "Non-formal reproducibility evidence for maintainers. This run uses the candidate lock and has separate formal eligibility.",
+    "The current Normal chain registers requestMetadata followed by requestHook. Historical published results used a one-middleware protocol and are not directly comparable.",
     "",
     `Run \`${run.id}\` from ${run.startedAt} to ${run.completedAt}.`,
     `Source commit \`${run.source.commit}\`, tree \`${run.source.tree}\`.`,
     `Root lock SHA256 \`${run.source.lockSha256}\`, installed tree SHA256 \`${run.dependencies.installedSha256}\`.`,
     `Protocol \`${protocol.id}\` with ${protocol.rounds} rotating rounds, ${protocol.duration}s per sample, ${protocol.warmup}s warmup, ${protocol.connections} connections, pipelining ${protocol.pipelining}, ${protocol.handlerMode} handlers and CV ≤ ${protocol.maxCv}%.`,
     `Environment ${run.environment.node} on ${run.environment.platform} ${run.environment.arch} ${run.environment.osRelease}, ${run.environment.cpuModel}.`,
+    `Execution policy \`${run.environment.executionPolicy}\` verifies the loopback endpoint, child environment and Node flags for each scenario and adapter.`,
     `${sampleCount} real samples, five Normal adapters and four scenarios, with passing HTTP and telemetry checks.`,
     "",
     "| Scenario | Adapter | Median RPS | P50 ms | P99 ms | RPS CV |",

@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { readImplementationFile } from "../../src/lib/project/implementation-fingerprint.mjs";
 import { measureAdapterMatrix } from "./run-adapter-matrix.mjs";
+import { assertLockedCheck, lockedLaunch } from "./locked-matrix-contract.mjs";
 import {
   candidateInputs,
   isSha256,
@@ -20,6 +21,7 @@ import {
   protocolSha256,
   regenerateReport,
   runId,
+  schemaVersion,
   suite,
 } from "./locked-matrix-evidence.mjs";
 
@@ -45,7 +47,7 @@ async function newExternalPath(file) {
 
 function receiptFor(run, raw, report) {
   return {
-    schemaVersion: 1,
+    schemaVersion,
     suite,
     id: run.id,
     source: run.source,
@@ -108,15 +110,15 @@ export function verifyArchive(archive, receiptSha256, inputs) {
 }
 
 async function measure(archive) {
+  const environment = measurementEnvironment();
   const inputs = candidateInputs();
   const dependencies = readDependencyProof(inputs);
   const build = readBuild(inputs);
-  const environment = measurementEnvironment();
   const measurements = [];
   await mkdir(archive);
   const startedAt = new Date().toISOString();
   const run = {
-    schemaVersion: 1,
+    schemaVersion,
     suite,
     id: runId(inputs.source.commit, startedAt),
     source: inputs.source,
@@ -145,7 +147,12 @@ async function measure(archive) {
   );
   let raw, report;
   try {
-    await measureAdapterMatrix(protocol, measurements);
+    await measureAdapterMatrix(protocol, measurements, {
+      firstPort: protocol.firstPort,
+      launch: lockedLaunch,
+      assertCheck: (check, target, scenario, port) =>
+        assertLockedCheck(check, target, scenario, port, environment),
+    });
     run.completedAt = new Date().toISOString();
     const current = candidateInputs();
     assert.deepEqual(

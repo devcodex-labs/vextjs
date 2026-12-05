@@ -62,7 +62,9 @@ node --expose-gc --max-old-space-size=512 test/benchmark/run-locked-matrix.mjs r
 node test/benchmark/run-locked-matrix.mjs verify --archive ../bench-evidence/candidate-run --receipt-sha256 <recorded-sha256> --output ../bench-evidence/regenerated.md
 ```
 
-成功归档包含 `run.json`、`report.md`、`receipt.json` 和 `index.json`。在同一候选与锁下可离线校验并重新生成报告。测量失败时保留已取得的原始样本，缺少通过归档的收据和索引；修复环境后用新目录重新测量。归档是非正式复跑证据，正式入口、最新版本预检及双语公开报告资格继续适用原有规则。
+锁定协议 v2 核对实际注册顺序 `requestMetadata → requestHook`，并用单次 HTTP 请求验证 hook 执行时已有请求元数据。探针在预热前移除。历史公开结果使用一层全局中间件，无法直接比较。启动前清除会影响 Node、网络和框架启动的自定义环境覆盖。子进程仅接收锁定夹具的端口、Adapter、模式和 handler 值，归档记录实际地址、Node 版本、参数和有效环境。Windows 进程启动由系统注入的环境项在加载框架前移除，证据只存变量名。
+
+成功归档包含 `run.json`、`report.md`、`receipt.json` 和 `index.json`。在同一候选与锁下可离线校验并重新生成报告。校验只接受 schema v2。测量失败时保留已取得的原始样本，缺少通过归档的收据和索引。修复环境后用新目录重新测量。归档是非正式复跑证据，正式入口、最新版本预检及双语公开报告资格继续适用原有规则。
 
 ### 维护者诊断入口
 

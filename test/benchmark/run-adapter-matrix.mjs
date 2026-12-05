@@ -360,9 +360,11 @@ function applyProcessPriority(priority, pid = 0, label = "benchmark runner") {
   }
 }
 
-function startTarget(target, port, handlerMode, processPriority) {
+function startTarget(target, port, handlerMode, processPriority, lockedLaunch) {
   return new Promise((resolve, reject) => {
-    const child = fork(join(__dirname, "servers", "vext-start.mjs"), [], {
+    const launch = lockedLaunch ?? {
+      file: join(__dirname, "servers", "vext-start.mjs"),
+      args: [],
       env: {
         ...process.env,
         PORT: String(port),
@@ -370,6 +372,11 @@ function startTarget(target, port, handlerMode, processPriority) {
         VEXT_BENCH_MODE: "normal",
         VEXT_BENCH_HANDLER_MODE: handlerMode,
       },
+    };
+    const child = fork(launch.file, launch.args, {
+      cwd: launch.cwd,
+      env: launch.env,
+      execArgv: launch.execArgv,
       stdio: ["ignore", "pipe", "pipe", "ipc"],
     });
     try {
@@ -392,6 +399,10 @@ function startTarget(target, port, handlerMode, processPriority) {
           process: child,
           port: message.port || port,
           telemetry: message.telemetry,
+          ...(lockedLaunch && {
+            startup: message.startup,
+            response: message.response,
+          }),
         });
       } else if (message?.type === "error") {
         clearTimeout(timer);
@@ -762,7 +773,7 @@ function generateReport(results, options, provenance, environment, recordedAt) {
   return markdown;
 }
 
-export async function measureAdapterMatrix(options, evidence) {
+export async function measureAdapterMatrix(options, evidence, locked) {
   const activeScenarios =
     options.scenario === "all"
       ? SCENARIOS
@@ -771,7 +782,7 @@ export async function measureAdapterMatrix(options, evidence) {
     throw new Error(`Unknown scenario: ${options.scenario}`);
 
   const results = [];
-  let port = 19500;
+  let port = locked?.firstPort ?? 19500;
 
   for (
     let scenarioIndex = 0;
@@ -796,27 +807,42 @@ export async function measureAdapterMatrix(options, evidence) {
     try {
       let contract = null;
       for (const target of TARGETS) {
+        const expectedPort = port++;
         const server = await startTarget(
           target,
-          port++,
+          expectedPort,
           options.handlerMode,
           options.processPriority,
+          locked?.launch(target, scenario, expectedPort),
         );
         runningTargets.push({ target, server });
         await waitForHealthy(server.port);
-        const actualContract = await readScenarioContract(
-          server.port,
-          scenario,
-        );
-        if (contract)
-          assertSameContract(contract, actualContract, scenario, target);
-        else contract = actualContract;
-        assertNormalTelemetry(
-          target,
-          scenario,
-          server.telemetry,
-          options.handlerMode,
-        );
+        const check = locked
+          ? {
+              contract: server.response,
+              telemetry: server.telemetry,
+              startup: server.startup,
+            }
+          : {
+              contract: await readScenarioContract(server.port, scenario),
+              telemetry: server.telemetry,
+            };
+        if (measurement) measurement.checks[target.id] = check;
+        if (locked) {
+          locked.assertCheck(check, target, scenario, expectedPort);
+          if (server.port !== expectedPort)
+            throw new Error("Locked child reported an unexpected port");
+        } else {
+          if (contract)
+            assertSameContract(contract, check.contract, scenario, target);
+          else contract = check.contract;
+          assertNormalTelemetry(
+            target,
+            scenario,
+            server.telemetry,
+            options.handlerMode,
+          );
+        }
         row.telemetry[target.id] = server.telemetry;
         let warmup;
         if (options.warmup > 0) {
@@ -830,13 +856,7 @@ export async function measureAdapterMatrix(options, evidence) {
             }),
           );
         }
-        if (measurement) {
-          measurement.checks[target.id] = {
-            contract: actualContract,
-            telemetry: server.telemetry,
-            warmup,
-          };
-        }
+        if (measurement) check.warmup = warmup;
       }
       let measurementIndex = 0;
       for (let round = 0; round < options.rounds; round += 1) {
@@ -977,6 +997,8 @@ export {
   findUnstableMeasurements,
   getEnvironment,
   loadMergedResults,
+  startTarget,
+  stopServer,
   rotateTargets,
   summarizeSamples,
 };

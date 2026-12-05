@@ -14,8 +14,13 @@ import {
   protocolSha256,
   regenerateReport,
   runId,
+  schemaVersion,
   suite,
 } from "../benchmark/locked-matrix-evidence.mjs";
+import {
+  assertLockedParent,
+  lockedChildEnv,
+} from "../benchmark/locked-matrix-environment.mjs";
 import {
   SCENARIOS,
   TARGETS,
@@ -58,6 +63,8 @@ const inputs = {
   },
 };
 const startedAt = "2026-01-01T01:00:00.000Z";
+const fixtureNode = "v24.0.0";
+const requestId = "00000000-0000-4000-8000-000000000000";
 
 function sample() {
   return {
@@ -75,7 +82,7 @@ function sample() {
 
 function fixtureRun() {
   return {
-    schemaVersion: 1,
+    schemaVersion,
     suite,
     complete: true,
     id: runId(source.commit, startedAt),
@@ -100,7 +107,7 @@ function fixtureRun() {
       outputSha256: "e".repeat(64),
     },
     environment: {
-      node: "v24.0.0",
+      node: fixtureNode,
       platform: "win32",
       arch: "x64",
       cpuModel: "fixture",
@@ -109,6 +116,7 @@ function fixtureRun() {
       processPriority: 0,
       logicalCpus: 8,
       totalMemoryBytes: 16000000000,
+      executionPolicy: protocol.executionPolicy,
     },
     dependencies: {
       versions: { ...versions },
@@ -120,20 +128,51 @@ function fixtureRun() {
       scenario: scenario.name,
       path: scenario.path,
       checks: Object.fromEntries(
-        TARGETS.map(({ id }) => [
+        TARGETS.map(({ id }, targetIndex) => [
           id,
           {
             contract: {
               status: 200,
               contentType: "application/json",
-              body: expectedBody(scenario),
-              headers: { requestId: true, responseTime: true },
+              body:
+                scenario.name === "chain"
+                  ? { ...expectedBody(scenario), requestId }
+                  : expectedBody(scenario),
+              headers: ["chain", "middleware-chain"].includes(scenario.name)
+                ? { requestId, responseTime: "0ms" }
+                : { requestId: null, responseTime: null },
+            },
+            startup: {
+              node: fixtureNode,
+              platform: "win32",
+              windowsStartupKeysRemoved: ["SYSTEMROOT"],
+              nodeFlags: [...nodeFlags],
+              host: "127.0.0.1",
+              profile: { profile: "production", source: "default" },
+              clusterEnabled: false,
+              clusterWorker: false,
+              port: protocol.firstPort + index * TARGETS.length + targetIndex,
+              env: lockedChildEnv(
+                id,
+                protocol.firstPort + index * TARGETS.length + targetIndex,
+                "sync",
+              ),
             },
             telemetry: {
               mode: "normal",
               adapter: id,
               handlerMode: "sync",
-              globalMiddlewareCount: 1,
+              globalMiddlewareCount: 2,
+              globalMiddlewareOrder: ["requestMetadata", "requestHook"],
+              requestStart: [
+                {
+                  method: "GET",
+                  path: scenario.path,
+                  matched: true,
+                  metadataLocale: "en-US",
+                },
+              ],
+              probeDetached: true,
               routeChainLengths: {
                 [scenario.name === "params"
                   ? "GET /users/:id"
@@ -271,14 +310,14 @@ describe("locked Benchmark evidence", () => {
       (run) => {
         run.measurements[0]!.checks.hono!.contract.status = 201;
       },
-      /shared json contract/,
+      /Wrong locked HTTP status/,
     ],
     [
       "chain drift",
       (run) => {
-        run.measurements[0]!.checks.native!.telemetry.globalMiddlewareCount = 2;
+        run.measurements[0]!.checks.native!.telemetry.globalMiddlewareCount = 1;
       },
-      /telemetry mismatch/,
+      /Wrong locked global chain/,
     ],
     [
       "request errors",
@@ -300,6 +339,77 @@ describe("locked Benchmark evidence", () => {
     const run = fixtureRun();
     change(run);
     expect(() => regenerateReport(run, inputs)).toThrow(reason);
+  });
+
+  it.each([
+    ["requestHook"],
+    ["requestMetadata", "requestMetadata"],
+    ["requestHook", "requestMetadata"],
+    ["requestMetadata", "requestHook", "unknown"],
+  ])("rejects a changed registration sequence %j", (...sequence) => {
+    const run = fixtureRun();
+    run.measurements[0]!.checks.native!.telemetry.globalMiddlewareOrder =
+      sequence;
+    expect(() => regenerateReport(run, inputs)).toThrow(
+      /middleware registration order/,
+    );
+  });
+
+  it("rejects missing metadata at hook execution, wrong route length and altered HTTP body", () => {
+    const run = fixtureRun();
+    const probe = run.measurements[0]!.checks.native!.telemetry;
+    probe.requestStart[0]!.metadataLocale = "";
+    expect(() => regenerateReport(run, inputs)).toThrow(
+      /once after requestMetadata/,
+    );
+    probe.requestStart[0]!.metadataLocale = "en-US";
+    probe.routeChainLengths["GET /json"] = 3;
+    expect(() => regenerateReport(run, inputs)).toThrow(
+      /Wrong locked route chain/,
+    );
+    probe.routeChainLengths["GET /json"] = 2;
+    run.measurements[0]!.checks.native!.contract.body = { message: "wrong" };
+    expect(() => regenerateReport(run, inputs)).toThrow(
+      /Wrong locked HTTP body/,
+    );
+  });
+
+  it("rejects v1 archives and tampered child execution evidence", () => {
+    const run = fixtureRun();
+    run.schemaVersion = 1;
+    expect(() => regenerateReport(run, inputs)).toThrow(/complete non-formal/);
+    run.schemaVersion = schemaVersion;
+    const startup = run.measurements[0]!.checks.native!.startup;
+    startup.env.PORT = "19123";
+    expect(() => regenerateReport(run, inputs)).toThrow(
+      /child environment mismatch/,
+    );
+    startup.env.PORT = String(protocol.firstPort);
+    startup.nodeFlags.push("--inspect");
+    expect(() => regenerateReport(run, inputs)).toThrow(
+      /Wrong locked child Node flags/,
+    );
+  });
+
+  it.each([
+    "VEXT_PORT",
+    "vext_host",
+    "VEXT_CONFIG",
+    "VEXT_CLUSTER_BOOTSTRAP_PATCH",
+    "VEXT_WORKER_ID",
+    "NODE_OPTIONS",
+    "NODE_PATH",
+    "NODE_ENV",
+    "UV_THREADPOOL_SIZE",
+    "HTTP_PROXY",
+    "AUTOCANNON_SOCKET",
+    "LD_PRELOAD",
+    "TZ",
+  ])("rejects parent override %s without revealing its value", (name) => {
+    const rejected = () =>
+      assertLockedParent({ [name]: "fixture-value" }, nodeFlags);
+    expect(rejected).toThrow(/Unset locked Benchmark overrides/);
+    expect(rejected).not.toThrow(/fixture-value/);
   });
 
   it("requires the independently recorded receipt and the matching archived bytes", () => {
@@ -339,7 +449,7 @@ describe("locked Benchmark evidence", () => {
       const raw = JSON.stringify(run);
       const report = regenerateReport(run, inputs);
       const receipt = {
-        schemaVersion: 1,
+        schemaVersion,
         suite,
         id: run.id,
         source,

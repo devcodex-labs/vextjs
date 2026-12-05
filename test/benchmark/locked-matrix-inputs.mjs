@@ -13,6 +13,12 @@ import {
   validateBenchmarkDependencyState,
 } from "./dependency-versions.mjs";
 import { applyProcessPriority, getEnvironment } from "./run-adapter-matrix.mjs";
+import {
+  assertLockedParent,
+  executionPolicy,
+  firstPort,
+} from "./locked-matrix-environment.mjs";
+export { nodeFlags } from "./locked-matrix-environment.mjs";
 
 export const repository = realpathSync(
   fileURLToPath(new URL("../..", import.meta.url)),
@@ -24,7 +30,9 @@ export const isSha256 = (value) =>
   typeof value === "string" && /^[a-f0-9]{64}$/u.test(value);
 
 export const protocol = Object.freeze({
-  id: "vext-normal-locked-v1",
+  id: "vext-normal-locked-v2",
+  executionPolicy,
+  firstPort,
   scenario: "all",
   duration: 10,
   connections: 50,
@@ -36,8 +44,6 @@ export const protocol = Object.freeze({
   processPriority: 0,
   targetScheduling: "round-interleaved-rotating",
 });
-
-export const nodeFlags = ["--expose-gc", "--max-old-space-size=512"];
 
 function git(...args) {
   return execFileSync("git", args, {
@@ -174,25 +180,13 @@ export function readBuild(inputs) {
 }
 
 export function measurementEnvironment() {
-  assert.deepEqual(
-    process.execArgv,
-    nodeFlags,
-    "Use the locked Benchmark Node flags",
-  );
-  for (const key of [
-    "NODE_OPTIONS",
-    "NODE_PATH",
-    "VEXT_BUILT",
-    "VEXT_CONFIG",
-  ]) {
-    assert.ok(!process.env[key], `Unset ${key} before the locked Benchmark`);
-  }
+  assertLockedParent(process.env, process.execArgv);
   applyProcessPriority(protocol.processPriority);
   return {
     ...getEnvironment(),
     osRelease: os.release(),
     osVersion: os.version(),
     logicalCpus: os.cpus().length,
-    nodeEnv: process.env.NODE_ENV ?? null,
+    executionPolicy,
   };
 }
