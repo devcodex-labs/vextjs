@@ -1918,6 +1918,18 @@ main[class*="doc"] .rp-callout__title {
   color: var(--vext-cyan);
 }
 
+/* Open the full navigation screen before the inline English menu runs out of room. */
+@media (max-width: 1100px) {
+  .rp-nav .rp-nav-menu,
+  .rp-nav .rp-nav-hamburger__md {
+    display: none;
+  }
+
+  .rp-nav .rp-nav-hamburger__sm {
+    display: block;
+  }
+}
+
 @media (max-width: 960px) {
   .rp-nav__title {
     margin-left: 66px;
