@@ -18,6 +18,12 @@ The npm package name is `vextjs`; the CLI binary is `vext`. Requires Node.js **`
 
 ---
 
+## Project History
+
+VextJS is the successor to [NodeStack (ndsk)](https://github.com/devcodex-labs/ndsk), a JavaScript full-stack framework developed from 2024 to 2025 with [118 published npm versions](https://www.npmjs.com/package/@ndsk/ndsk?activeTab=versions). Rewritten in 2025, VextJS builds on the experience gained from ndsk with a redesigned architecture focused on performance, extensibility, and AI-assisted development.
+
+---
+
 | One route model                                                                  | Contracts stay connected                                                                 | Start with only what you need                                               |
 | -------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- | --------------------------------------------------------------------------- |
 | JSON and HTML use `src/routes/**`, shared services, and the same security chain. | Route contracts drive validation, OpenAPI, interactive docs, and generated client types. | The default starter is full-stack; API-only remains a first-class template. |
