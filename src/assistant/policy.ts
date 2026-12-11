@@ -71,10 +71,17 @@ export function applyAssistantDiagnosticPolicy(
         minimumProfile: "quick",
         evidence: "review",
         incomplete: true,
-        message: `${rule.id}: ${reason}`,
+        message:
+          metadata || protectedRules.has(rule.id)
+            ? `${rule.id}: ${reason}`
+            : reason,
         recommendedAction:
           "Keep the framework check and record the applicable project-rule review with the host.",
-        affectedCapabilityIds: ["C02", "C27", "C28"],
+        affectedCapabilityIds: [
+          "struct.routes",
+          "guide.mcp.recipes",
+          "cli.application",
+        ],
       });
       continue;
     }

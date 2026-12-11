@@ -25,6 +25,7 @@ const SOURCE_FILE_PATTERN = /\.(?:ts|tsx|js|jsx|mjs|cjs|mts|cts)$/u;
 interface DiagnosticContext {
   view: SourceView;
   roles: readonly ResolvedAssistantRole[];
+  publicOnly?: boolean;
 }
 
 /** 只分析封存字节，不读取磁盘、不执行配置或业务代码。 */
@@ -34,13 +35,14 @@ export function collectProjectStaticDiagnostics(
   options: {
     includeDependencies?: boolean;
     configTarget?: RuntimeMode | "all";
+    publicOnly?: boolean;
   } = {},
 ): ProjectStaticDiagnostic[] {
   const diagnostics: ProjectStaticDiagnostic[] = [];
-  const context = { view, roles };
+  const context = { view, roles, publicOnly: options.publicOnly };
   collectRouteDiagnostics(context, diagnostics);
   for (const mode of selectedConfigModes(options.configTarget)) {
-    collectConfigDiagnostics(context, diagnostics, mode);
+    collectConfigDiagnostics(context, diagnostics, mode, options.publicOnly);
   }
   collectModuleSyntaxDiagnostics(context, diagnostics);
   if (options.includeDependencies !== false)
@@ -81,7 +83,10 @@ function collectRouteDiagnostics(
               ? "VEXT_MCP_SOURCE_SYNTAX_ERROR"
               : "VEXT_MCP_ROUTE_ANALYSIS_UNKNOWN",
           sourceFile: relative,
-          message: facts.reason ?? "Route analysis is incomplete.",
+          message:
+            (context.publicOnly && facts.state === "invalid"
+              ? undefined
+              : facts.reason) ?? "Route analysis is incomplete.",
           recommendedAction:
             "Inspect the reported source and run the matching host-side typecheck/doctor check.",
         }),
@@ -210,7 +215,9 @@ function collectServiceDependencyDiagnostics(
       projectDiagnostic({
         severity: "info",
         code: "VEXT_MCP_SERVICE_DEPENDENCY_ANALYSIS_INCOMPLETE",
-        message: String(error),
+        message: context.publicOnly
+          ? "Service source could not be analyzed."
+          : String(error),
         recommendedAction:
           "Resolve service source syntax or unsupported static access before accepting this dependency analysis.",
       }),
@@ -239,7 +246,9 @@ function collectModuleSyntaxDiagnostics(
           ...projectDiagnostic({
             severity: "error",
             code: "VEXT_MCP_SOURCE_SYNTAX_ERROR",
-            message: String(error),
+            message: context.publicOnly
+              ? "Invalid source syntax. Inspect the referenced file."
+              : String(error),
             sourceFile:
               record.rootId === ASSISTANT_SOURCE_ROOT
                 ? record.path
@@ -280,8 +289,9 @@ function collectConfigDiagnostics(
   context: DiagnosticContext,
   diagnostics: ProjectStaticDiagnostic[],
   mode: RuntimeMode,
+  publicOnly?: boolean,
 ): void {
-  const config = projectStaticConfig(context.view, { mode });
+  const config = projectStaticConfig(context.view, { mode, publicOnly });
   const sourceFile = config.sourceFiles.at(-1);
   const prefix = mode === "production" ? "[production] " : "";
   const middleware = config.field("middlewares");
@@ -300,9 +310,13 @@ function collectConfigDiagnostics(
         sourceFile,
         message:
           prefix +
-          (mcp.reason ??
-            middleware.reason ??
-            "config.middlewares must be an array."),
+          (publicOnly
+            ? mcp.state === "invalid"
+              ? "The public configuration for dev.mcp could not be analyzed. Check the configuration syntax."
+              : "config.middlewares must be a valid array of middleware declarations."
+            : (mcp.reason ??
+              middleware.reason ??
+              "config.middlewares must be an array.")),
         recommendedAction: "Fix config syntax before starting the service.",
       }),
     );

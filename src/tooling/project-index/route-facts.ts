@@ -22,6 +22,7 @@ export interface StaticRouteFact {
   end: number;
   deprecatedDocsTags: boolean;
   returnsJson: boolean | null;
+  render: { pageIds: string[]; dynamic: boolean } | null;
   responses: "present" | "absent" | "unknown" | "invalid";
   fields: Record<string, StaticFact>;
 }
@@ -117,6 +118,9 @@ export function inspectRouteFacts(
       readStaticExpression(call.arguments[0]!, variables, module.invalid),
       [module.path],
     );
+    const response = inspectHandlerResponse(
+      resolveLocalExpression(call.arguments.at(-1)!, variables, module.invalid),
+    );
     return {
       method:
         callee.type === "MemberExpression" &&
@@ -131,13 +135,7 @@ export function inspectRouteFacts(
       start: call.start,
       end: call.end,
       deprecatedDocsTags: docs?.kind === "object" && docs.fields.has("tags"),
-      returnsJson: handlerReturnsJson(
-        resolveLocalExpression(
-          call.arguments.at(-1)!,
-          variables,
-          module.invalid,
-        ),
-      ),
+      ...response,
       responses:
         responses === undefined ||
         (responses.kind === "known" && responses.value == null)
@@ -188,18 +186,23 @@ function resolveLocalExpression(
   return value;
 }
 
-function handlerReturnsJson(handler: SyntaxNode): boolean | null {
+function inspectHandlerResponse(
+  handler: SyntaxNode,
+): Pick<StaticRouteFact, "returnsJson" | "render"> {
   if (
     handler.type !== "ArrowFunctionExpression" &&
     handler.type !== "FunctionExpression" &&
     handler.type !== "FunctionDeclaration"
   )
-    return null;
+    return { returnsJson: null, render: null };
   const response = handler.params[1];
-  if (response?.type !== "Identifier" || !handler.body) return false;
+  if (response?.type !== "Identifier" || !handler.body)
+    return { returnsJson: false, render: null };
   const bindings = createSourceBindings(handler);
   const responseBinding = bindings.resolve(response);
-  let found = false;
+  let returnsJson = false;
+  let dynamic = false;
+  const pageIds = new Set<string>();
   walkSourceSyntax(handler.body, (node) => {
     if (
       [
@@ -218,11 +221,27 @@ function handlerReturnsJson(handler: SyntaxNode): boolean | null {
     if (
       !member.computed &&
       member.property.type === "Identifier" &&
-      member.property.name === "json" &&
       member.object.type === "Identifier" &&
       bindings.resolve(member.object) === responseBinding
-    )
-      found = true;
+    ) {
+      if (member.property.name === "json") returnsJson = true;
+      if (member.property.name === "render") {
+        const value = node.arguments[0];
+        if (
+          value?.type === "Literal" &&
+          typeof value.value === "string" &&
+          /^[a-zA-Z0-9_./\[\]-]{1,128}$/u.test(value.value) &&
+          !value.value
+            .split("/")
+            .some(
+              (segment: string) =>
+                !segment || segment === ".." || segment === ".",
+            )
+        )
+          pageIds.add(value.value);
+        else dynamic = true;
+      }
+    }
   });
-  return found;
+  return { returnsJson, render: { pageIds: [...pageIds].sort(), dynamic } };
 }

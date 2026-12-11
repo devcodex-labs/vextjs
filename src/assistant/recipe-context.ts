@@ -112,7 +112,7 @@ export class RecipeContext {
     this.format = this.readFormat();
     if (project.policy.patch.architecture)
       this.steps.push(
-        `Adopted architecture: ${project.policy.patch.architecture.style}. ${project.policy.patch.architecture.notes ?? ""}`,
+        `Adopted architecture: ${project.policy.patch.architecture.style}.`,
       );
     if (project.policy.patch.naming?.service)
       this.steps.push(

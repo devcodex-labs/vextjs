@@ -13,6 +13,7 @@ import {
   searchMcpCatalog,
 } from "../../../src/assistant/catalog.js";
 import { inspectVextProject } from "../../../src/assistant/project-inspector.js";
+import { projectAssistantSection } from "../../../src/assistant/section-projection.js";
 import { createVextMcpServer } from "../../../src/mcp/server.js";
 
 let rootDir: string | undefined;
@@ -32,12 +33,15 @@ describe("Vext MCP catalog", () => {
   it("returns deterministic built-in knowledge matches", () => {
     const result = searchMcpCatalog({ query: "job", limit: 10 });
     expect(result.catalogDigest).toMatch(/^[a-f0-9]{64}$/);
-    expect(result.matches.some((match) => match.id === "C34")).toBe(true);
+    expect(result.matches.some((match) => match.id === "fw.jobs.cron")).toBe(
+      true,
+    );
     expect(result.unknownIds).toEqual([]);
     expect(
-      searchMcpCatalog({ query: "候选 校验 目录", limit: 10 }).matches.some(
-        (match) => match.id === "C27",
-      ),
+      searchMcpCatalog({
+        query: "recipes static checks",
+        limit: 10,
+      }).matches.some((match) => match.id === "guide.mcp.recipes"),
     ).toBe(true);
     const dependency = searchMcpCatalog({
       query: "schema-dsl",
@@ -55,37 +59,35 @@ describe("Vext MCP catalog", () => {
     ]);
   });
 
-  it("marks implemented recipe and knowledge surfaces as available", () => {
+  it("finds official sources, structure contracts and rule strength by semantic ID", () => {
     expect(VEXT_MCP_RECIPES.find((item) => item.id === "RCP-17")).toMatchObject(
       { status: "available" },
     );
     expect(
-      VEXT_MCP_CAPABILITIES.find((item) => item.id === "C26"),
-    ).toMatchObject({ status: "available" });
+      VEXT_MCP_CAPABILITIES.find((item) => item.id === "fw.jobs.cron"),
+    ).toMatchObject({
+      frameworkSupport: "supported",
+      sourceRefs: expect.arrayContaining([
+        "src/lib/jobs/job-loader.ts",
+        "website/docs/en/api/jobs.md",
+      ]),
+    });
     expect(
-      VEXT_MCP_CAPABILITIES.find((item) => item.id === "C27"),
-    ).toMatchObject({ status: "available" });
-    expect(
-      VEXT_MCP_CAPABILITIES.find((item) => item.id === "C23"),
-    ).toMatchObject({ status: "available" });
-    expect(
-      VEXT_MCP_CAPABILITIES.find((item) => item.id === "C24"),
-    ).toMatchObject({ status: "available" });
-    expect(
-      VEXT_MCP_CAPABILITIES.find((item) => item.id === "C33"),
-    ).toMatchObject({ status: "available" });
-    expect(
-      VEXT_MCP_CAPABILITIES.find((item) => item.id === "C34"),
-    ).toMatchObject({ status: "available" });
-    expect(
-      VEXT_MCP_CAPABILITIES.find((item) => item.id === "C29"),
-    ).toMatchObject({ status: "available" });
-    expect(
-      VEXT_MCP_CAPABILITIES.find((item) => item.id === "C30"),
-    ).toMatchObject({ status: "available" });
-    expect(
-      VEXT_MCP_CAPABILITIES.find((item) => item.id === "C18"),
-    ).toMatchObject({ status: "available" });
+      VEXT_MCP_CAPABILITIES.every((item) => item.id.startsWith("fw.")),
+    ).toBe(true);
+    const result = searchMcpCatalog({
+      ids: ["struct.routes", "api.request-validation", "VEXT-ARCH-001"],
+    });
+    expect(result.unknownIds).toEqual([]);
+    expect(result.matches.map((match) => match.id)).toEqual([
+      "struct.routes",
+      "api.request-validation",
+      "VEXT-ARCH-001",
+    ]);
+    expect(result.matches[2]).toMatchObject({
+      level: expect.any(String),
+      localizedTitles: { en: expect.any(String), zh: expect.any(String) },
+    });
   });
 });
 
@@ -147,6 +149,73 @@ describe("Vext MCP project inspector", () => {
 });
 
 describe("Vext MCP server", () => {
+  it("returns stable tool failures and public config diagnostics in both result channels", async () => {
+    rootDir = await createFixtureProject();
+    const [clientTransport, serverTransport] =
+      InMemoryTransport.createLinkedPair();
+    const server = createVextMcpServer({ rootDir });
+    const client = new Client(
+      { name: "diagnostics-fixture", version: "1.0.0" },
+      { versionNegotiation: { mode: "legacy" } },
+    );
+    try {
+      await Promise.all([
+        server.connect(serverTransport),
+        client.connect(clientTransport),
+      ]);
+      const example = "sample-unsupported-value";
+      const calls = [
+        { arguments: { profile: example }, hint: "profile" },
+        { arguments: { domain: example }, hint: "domain" },
+      ];
+      for (const item of calls) {
+        const result = await client.callTool({
+          name: "vext_project_check",
+          arguments: item.arguments,
+        });
+        expect(result.isError).toBe(true);
+        expect(result.structuredContent).toMatchObject({
+          failure: {
+            code: "VEXT_VALIDATION_FAILED",
+            action: "correct-input",
+            message: expect.stringContaining(item.hint),
+          },
+        });
+        expect(JSON.parse(result.content[0]!.text as string)).toEqual(
+          result.structuredContent,
+        );
+        expect(JSON.stringify(result)).not.toContain(example);
+      }
+      await writeFile(
+        join(rootDir!, "src/config/default.ts"),
+        `export default { dev: { mcp: { hosts: ["${example}"] } } };`,
+      );
+      const check = await client.callTool({
+        name: "vext_project_check",
+        arguments: { domain: "configuration" },
+      });
+      expect(check.structuredContent).toMatchObject({
+        data: {
+          diagnostics: expect.arrayContaining([
+            expect.objectContaining({
+              code: "VEXT_MCP_CONFIG_INVALID",
+              sourceFile: "src/config/default.ts",
+              message: expect.stringContaining("hosts"),
+              recommendedAction: expect.stringContaining("dev.mcp"),
+            }),
+          ]),
+        },
+      });
+      expect(JSON.parse(check.content[0]!.text as string)).toEqual(
+        check.structuredContent,
+      );
+      expect(JSON.stringify(check)).not.toContain(example);
+    } finally {
+      await client.close();
+      await server.close();
+    }
+  });
+
   it("serves tools, resources, prompts, and a real project inspect call", async () => {
     rootDir = await createFixtureProject();
     const [clientTransport, serverTransport] =
@@ -249,7 +318,9 @@ describe("Vext MCP server", () => {
         name: "vext_knowledge_search",
         arguments: { query: "job", limit: 5 },
       });
-      expect(JSON.stringify(knowledge.structuredContent)).toContain("C34");
+      expect(JSON.stringify(knowledge.structuredContent)).toContain(
+        "fw.jobs.cron",
+      );
       const dependencyKnowledge = await client.callTool({
         name: "vext_knowledge_search",
         arguments: {
@@ -454,7 +525,7 @@ describe("Vext MCP server", () => {
       );
       const invalid = await client.callTool({
         name: "vext_generate_changes",
-        arguments: { recipeId: "RCP-01", name: "../bad" },
+        arguments: { recipeId: "RCP-01", name: "Billing/Archive" },
       });
       expect(invalid.isError).toBe(true);
       expect(JSON.stringify(invalid.structuredContent)).toContain(
@@ -561,27 +632,19 @@ describe("Vext MCP server", () => {
       );
       const workspaceCapability = await client.callTool({
         name: "vext_capability_check",
-        arguments: { capability: "C23" },
+        arguments: { capability: "fw.project.workspace" },
       });
       expect(workspaceCapability.structuredContent).toMatchObject({
         status: "ok",
         data: { projectState: "enabled" },
       });
-      const sharedPackageCapability = await client.callTool({
-        name: "vext_capability_check",
-        arguments: { capability: "C24" },
-      });
-      expect(sharedPackageCapability.structuredContent).toMatchObject({
-        status: "ok",
-        data: { projectState: "enabled" },
-      });
       const runtimeCapability = await client.callTool({
         name: "vext_capability_check",
-        arguments: { capability: "C18" },
+        arguments: { capability: "fw.diagnostics.records" },
       });
       expect(runtimeCapability.structuredContent).toMatchObject({
         status: "ok",
-        data: { projectState: "enabled" },
+        data: { projectState: "unknown" },
       });
       expect(JSON.stringify(runtimeCapability.structuredContent)).toContain(
         "vext_runtime_inspect",
@@ -635,7 +698,8 @@ describe("Vext MCP server", () => {
           availability: "legacy",
           runtimeIdentity: null,
           events: [],
-          evidence: {
+          runtimeEvidence: {
+            behaviorVerified: false,
             ownership: "unverified",
             liveness: "unverified",
             sourceFreshness: "unverified",
@@ -650,43 +714,12 @@ describe("Vext MCP server", () => {
       expect(runtimeResource.contents[0]?.text).toContain(
         '"availability": "legacy"',
       );
-      const hostSyncCapability = await client.callTool({
-        name: "vext_capability_check",
-        arguments: { capability: "C29" },
+      const hostKnowledge = await client.callTool({
+        name: "vext_knowledge_search",
+        arguments: { ids: ["cli.mcp"] },
       });
-      expect(hostSyncCapability.structuredContent).toMatchObject({
-        status: "ok",
-        data: { projectState: "enabled" },
-      });
-      expect(JSON.stringify(hostSyncCapability.structuredContent)).toContain(
+      expect(JSON.stringify(hostKnowledge.structuredContent)).toContain(
         "vext mcp sync",
-      );
-      const skillCapability = await client.callTool({
-        name: "vext_capability_check",
-        arguments: { capability: "C30" },
-      });
-      expect(skillCapability.structuredContent).toMatchObject({
-        status: "ok",
-        data: { projectState: "enabled" },
-      });
-      expect(JSON.stringify(skillCapability.structuredContent)).toContain(
-        "vext mcp skill check",
-      );
-      const releaseCapability = await client.callTool({
-        name: "vext_capability_check",
-        arguments: { capability: "C32" },
-      });
-      expect(releaseCapability.structuredContent).toMatchObject({
-        status: "ok",
-        data: {
-          frameworkStatus: "partial",
-          frameworkSupport: "partial",
-          mcpCoverage: "partial",
-          projectState: "partial",
-        },
-      });
-      expect(JSON.stringify(releaseCapability.structuredContent)).toContain(
-        "verify:pack-install",
       );
       const resource = await client.readResource({
         uri: "vext://catalog/recipes",
@@ -775,11 +808,261 @@ async function createFixtureProject(): Promise<string> {
   return dir;
 }
 
-it("exposes C34 expected Master IPC prerequisites through real MCP calls", async () => {
+it("reports stable Jobs config diagnostics and accepts a corrected public declaration", async () => {
+  rootDir = await createFixtureProject();
+  const configFile = join(rootDir, "src/config/default.ts");
+  const [clientTransport, serverTransport] =
+    InMemoryTransport.createLinkedPair();
+  const server = createVextMcpServer({ rootDir, version: "2.0.0" });
+  const client = new Client(
+    { name: "jobs-config-regression", version: "1.0.0" },
+    { versionNegotiation: { mode: "legacy" } },
+  );
+  try {
+    await Promise.all([
+      server.connect(serverTransport),
+      client.connect(clientTransport),
+    ]);
+    const check = () =>
+      client.callTool({
+        name: "vext_project_check",
+        arguments: { domain: "jobs", configTarget: "production" },
+      });
+    const invalidTimezone = "Office/Local";
+    await writeFile(
+      configFile,
+      `export default { jobs: { timezone: "${invalidTimezone}" } };`,
+    );
+    const invalid = await check();
+    expect(invalid.isError).toBe(false);
+    expect(invalid.structuredContent).toMatchObject({
+      status: "ok",
+      data: {
+        staticVerdict: "invalid",
+        runtimeVerified: false,
+        diagnostics: expect.arrayContaining([
+          expect.objectContaining({
+            code: "VEXT_MCP_JOBS_CONFIG_INVALID",
+            severity: "error",
+            sourceFile: "src/config/default.ts",
+            message: "[production] Invalid Jobs configuration.",
+            recommendedAction: expect.stringContaining(
+              "verify application startup",
+            ),
+          }),
+        ]),
+      },
+    });
+    expect(JSON.parse(invalid.content[0]!.text as string)).toEqual(
+      invalid.structuredContent,
+    );
+    expect(JSON.stringify(invalid)).not.toContain(invalidTimezone);
+
+    await writeFile(
+      configFile,
+      'export default { jobs: { timezone: "UTC" } };',
+    );
+    const valid = await check();
+    expect(valid.structuredContent).toMatchObject({
+      status: "ok",
+      data: { staticVerdict: "valid", diagnostics: [], runtimeVerified: false },
+    });
+  } finally {
+    await client.close();
+    await server.close();
+  }
+});
+
+it("uses one unknown Jobs state for public true, false, dynamic and unavailable evidence", async () => {
+  rootDir = await createFixtureProject();
+  const configFile = join(rootDir, "src/config/default.ts");
+  const [clientTransport, serverTransport] =
+    InMemoryTransport.createLinkedPair();
+  const server = createVextMcpServer({ rootDir, version: "2.0.0" });
+  const client = new Client(
+    { name: "jobs-state-regression", version: "1.0.0" },
+    { versionNegotiation: { mode: "legacy" } },
+  );
+  const reason =
+    "Effective Jobs configuration is unknown. Review the public declarations and static prerequisites, then verify scheduling in the selected deployment.";
+  try {
+    await Promise.all([
+      server.connect(serverTransport),
+      client.connect(clientTransport),
+    ]);
+    for (const [expression, declaredEnabled] of [
+      ["true", true],
+      ["false", false],
+      ["chooseEnabled()", null],
+    ] as const) {
+      await writeFile(
+        configFile,
+        `function chooseEnabled() { return true; } export default { jobs: { enabled: ${expression}, timezone: "UTC" } };`,
+      );
+      const details = await client.callTool({
+        name: "vext_project_inspect",
+        arguments: { section: "jobs" },
+      });
+      const capability = await client.callTool({
+        name: "vext_capability_check",
+        arguments: { capability: "fw.jobs.cron" },
+      });
+      const readiness = {
+        projectState: "unknown",
+        runtimeVerified: false,
+        reason,
+      };
+      expect(details.structuredContent).toMatchObject({
+        details: {
+          config: { declarationScope: "public-source", declaredEnabled },
+          jobs: [{ staticTimezone: "UTC", staticCoordinationMode: "auto" }],
+          readiness,
+        },
+      });
+      expect(capability.structuredContent).toMatchObject({
+        data: {
+          projectState: "unknown",
+          reason,
+          runtimeEvidence: { status: "not-requested", behaviorVerified: false },
+        },
+      });
+      expect(JSON.stringify(details)).not.toContain(
+        "project scheduling is disabled",
+      );
+      if (declaredEnabled === false)
+        expect(JSON.stringify(capability.structuredContent)).toContain(
+          "declares jobs.enabled as false",
+        );
+    }
+
+    const unavailable = await inspectVextProject({
+      rootDir,
+      frameworkVersion: "2.0.0",
+      limits: { maxFiles: 1 },
+    });
+    expect(projectAssistantSection(unavailable, "jobs")).toMatchObject({
+      state: "partial",
+      items: [],
+      metadata: {
+        config: null,
+        readiness: { projectState: "unknown", runtimeVerified: false, reason },
+      },
+    });
+  } finally {
+    await client.close();
+    await server.close();
+  }
+});
+
+it("separates framework support, selected configuration, coverage and runtime evidence", async () => {
+  rootDir = await createFixtureProject();
+  const [clientTransport, serverTransport] =
+    InMemoryTransport.createLinkedPair();
+  const server = createVextMcpServer({ rootDir, version: "2.1.0" });
+  const client = new Client(
+    { name: "state-fixture", version: "1.0.0" },
+    {
+      versionNegotiation: { mode: "legacy" },
+    },
+  );
+  try {
+    await Promise.all([
+      server.connect(serverTransport),
+      client.connect(clientTransport),
+    ]);
+    const check = (
+      capability: string,
+      configTarget: "development" | "production" = "production",
+    ) =>
+      client.callTool({
+        name: "vext_capability_check",
+        arguments: { capability, configTarget },
+      });
+    const matched = await check("fw.project.workspace");
+    expect(matched.structuredContent).toMatchObject({
+      data: {
+        projectState: "enabled",
+        applicability: "unknown",
+        analysisCoverage: "complete",
+      },
+    });
+    await writeFile(
+      join(rootDir, "src/config/production.ts"),
+      "export default { frontend: { enabled: false } };",
+    );
+    expect((await check("fw.frontend.render")).structuredContent).toMatchObject(
+      {
+        data: {
+          projectState: "unknown",
+          framework: { installation: "not-installed" },
+        },
+      },
+    );
+    await mkdir(join(rootDir, "node_modules/vextjs"), { recursive: true });
+    await writeFile(
+      join(rootDir, "node_modules/vextjs/package.json"),
+      '{"name":"vextjs","version":"2.1.0","exports":{".":"./entry.mjs"}}',
+    );
+    await writeFile(
+      join(rootDir, "node_modules/vextjs/entry.mjs"),
+      "export const version = '2.1.0';",
+    );
+    const disabled = await check("fw.frontend.render");
+    expect(disabled.structuredContent).toMatchObject({
+      data: {
+        frameworkSupport: "supported",
+        applicability: "unknown",
+        projectState: "disabled",
+        configTarget: "production",
+        framework: {
+          knowledgeVersion: "2.1.0",
+          declaredRange: "2.0.0",
+          installedVersion: "2.1.0",
+          installation: "matched",
+        },
+        runtimeEvidence: { status: "not-requested", behaviorVerified: false },
+      },
+    });
+    const development = await check("fw.frontend.render", "development");
+    expect(development.structuredContent).toMatchObject({
+      data: {
+        projectState: "unknown",
+        configTarget: "development",
+        analysisCoverage: "complete",
+      },
+    });
+    await writeFile(
+      join(rootDir, "src/config/production.ts"),
+      "function enabled() { return false; } export default { frontend: { enabled: enabled() } };",
+    );
+    const dynamic = await check("fw.frontend.render");
+    expect(dynamic.structuredContent).toMatchObject({
+      data: {
+        projectState: "unknown",
+        runtimeEvidence: { behaviorVerified: false },
+      },
+    });
+    const services = await check("fw.modules.services");
+    expect(services.structuredContent).toMatchObject({
+      data: {
+        projectState: "not-detected",
+        analysisCoverage: "complete",
+      },
+    });
+    expect(JSON.parse(disabled.content[0]!.text as string)).toEqual(
+      disabled.structuredContent,
+    );
+  } finally {
+    await client.close();
+    await server.close();
+  }
+});
+
+it("exposes Jobs expected Master IPC prerequisites through real MCP calls", async () => {
   rootDir = await createFixtureProject();
   await writeFile(
     join(rootDir, "src/config/default.ts"),
-    "export default {cluster:{enabled:true},jobs:{}};",
+    "export default {cluster:{enabled:true},jobs:{},rateLimit:{enabled:true}};",
   );
   const [clientTransport, serverTransport] =
     InMemoryTransport.createLinkedPair();
@@ -795,19 +1078,27 @@ it("exposes C34 expected Master IPC prerequisites through real MCP calls", async
     ]);
     const capability = await client.callTool({
       name: "vext_capability_check",
-      arguments: { capability: "C34" },
+      arguments: { capability: "fw.jobs.cron" },
     });
     expect(capability.structuredContent).toMatchObject({
       status: "ok",
       data: {
         frameworkSupport: "supported",
-        projectState: "enabled",
-        runtimeVerified: false,
+        projectState: "unknown",
+        analysisCoverage: "complete",
+        runtimeEvidence: { status: "not-requested", behaviorVerified: false },
       },
     });
     expect(JSON.stringify(capability.structuredContent)).toContain(
       "Master IPC",
     );
+    const rateLimit = await client.callTool({
+      name: "vext_capability_check",
+      arguments: { capability: "fw.http.rate-limit" },
+    });
+    expect(rateLimit.structuredContent).toMatchObject({
+      data: { projectState: "unknown" },
+    });
     const check = await client.callTool({
       name: "vext_project_check",
       arguments: { profile: "standard", configTarget: "production" },

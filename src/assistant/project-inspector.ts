@@ -27,13 +27,18 @@ import {
   inspectImplementationIdentity,
   type ImplementationIdentity,
 } from "./implementation-identity.js";
-import { inspectStaticJobs } from "./jobs-inspection.js";
-import { redactRedisUrl } from "../lib/redis/config.js";
+import {
+  inspectStaticJobs,
+  MCP_JOBS_UNKNOWN_REASON,
+} from "./jobs-inspection.js";
+import { publicDependency, publicVersion } from "./public-facts.js";
+import { SourceViewError } from "../tooling/source-view/types.js";
 import {
   projectStaticConfig,
   type StaticConfigProjection,
 } from "../tooling/project-index/config-projection.js";
 import type { StaticFact } from "../tooling/project-index/static-values.js";
+import type { ConfiguredSourceLayout } from "../tooling/project-index/layout-projection.js";
 import {
   normalizeDevMcpConfig,
   normalizePolicyPatch,
@@ -81,8 +86,14 @@ export interface VextMcpProjectInspection {
   snapshot: {
     language: "ts" | "js" | "unknown";
     packageManager: string | null;
-    frameworkDependency: string | null;
     sections: Record<string, VextMcpSectionSummary>;
+  };
+  framework: {
+    knowledgeVersion: string;
+    declaredRange: string | null;
+    installedVersion: string | null;
+    installation: "matched" | "version-mismatch" | "not-installed" | "unknown";
+    nextStep: string | null;
   };
   dependencies: ProjectDependencyFact[];
   partitions: VextMcpSectionSummary[];
@@ -107,6 +118,8 @@ export interface VextMcpSectionSummary {
   defaultPath: string;
   resolvedPath: string;
   runtimePath: string | null;
+  loaderPath: string | null;
+  loaderSourceRefs: string[];
   readRootId: string;
   loading: import("../tooling/project-index/roles.js").AssistantRoleMode;
   fileCount: number;
@@ -136,6 +149,32 @@ export interface VextMcpAssistantContext {
   } | null;
 }
 
+export function publicAssistantPolicy(policy: NormalizedVextAssistantPolicy) {
+  const {
+    scripts: _scripts,
+    sourceRefs: _sourceRefs,
+    architecture,
+    ...patch
+  } = policy.patch;
+  return {
+    ...policy,
+    patch: {
+      ...patch,
+      architecture: architecture && {
+        style: architecture.style,
+        featureRoot: architecture.featureRoot,
+      },
+    },
+  };
+}
+
+export function publicAssistantContext(project: VextMcpProjectInspection) {
+  const { workspace, ...assistant } = project.assistant;
+  if (!workspace) return { ...assistant, workspace: null };
+  const { policyDefaults: _policyDefaults, ...config } = workspace.config;
+  return { ...assistant, workspace: { ...workspace, config } };
+}
+
 const inspectionRoles = new WeakMap<
   VextMcpProjectInspection,
   readonly import("../tooling/project-index/roles.js").ResolvedAssistantRole[]
@@ -145,6 +184,14 @@ export function getInspectionRoles(project: VextMcpProjectInspection) {
 }
 
 const inspectionSources = new WeakMap<VextMcpProjectInspection, SourceView>();
+const inspectionLayouts = new WeakMap<
+  VextMcpProjectInspection,
+  ConfiguredSourceLayout
+>();
+
+export function getInspectionLayout(project: VextMcpProjectInspection) {
+  return inspectionLayouts.get(project);
+}
 const inspectionConfig = new WeakMap<
   VextMcpProjectInspection,
   StaticConfigProjection
@@ -172,41 +219,67 @@ export async function inspectVextProject(input: {
   sourceMode?: "auto" | "baseline";
   configTarget?: VextMcpConfigTarget;
   refresh?: boolean;
+  /** Host synchronization is an explicit local CLI operation with its own configuration scope. */
+  publicOnly?: boolean;
 }): Promise<VextMcpProjectInspection> {
   const rootDir = realpathSync(path.resolve(input.rootDir));
+  const publicOnly = input.publicOnly !== false;
   const warnings: string[] = [];
   const implementation = inspectImplementationIdentity();
   if (implementation.state !== "current")
     warnings.push(
       "Installed MCP implementation changed or cannot be verified. Restart MCP before generating or validating changes.",
     );
-  const workspace = readWorkspaceConfig(rootDir, warnings);
+  const workspace = readWorkspaceConfig(
+    rootDir,
+    warnings,
+    undefined,
+    publicOnly,
+  );
   const policy = resolveAssistantPolicy(
     workspace?.config.policyDefaults,
     input.policyPatch,
   );
   let roles = resolveAssistantRoles(policy.patch);
   let sourceView: SourceView | undefined;
+  let layout: ConfiguredSourceLayout | undefined;
+  const mode =
+    input.configTarget === "production" ? "production" : "development";
   try {
     const context = await collectProjectAnalysisContext(rootDir, {
       ...input,
+      publicOnly,
       roles,
       workspace: workspace?.config,
+      mode,
     });
     sourceView = context.view;
     roles = context.roles;
+    layout = context.layout;
   } catch (error) {
     if (input.signal?.aborted) throw error;
     sourceView = undefined;
-    warnings.push(errorMessage(error));
+    warnings.push(
+      publicOnly
+        ? error instanceof SourceViewError && error.code === "VEXT_SOURCE_LIMIT"
+          ? "VEXT_SOURCE_LIMIT: Source inventory is incomplete because collection exceeded its budget. Narrow the analysis or review the source limits."
+          : "MCP source paths must remain inside the verified project or workspace read scope; the source inventory could not be verified."
+        : errorMessage(error),
+    );
   }
   const packageJson = sourceView
     ? parseJsonObject(sourceView.read(ASSISTANT_SOURCE_ROOT, "package.json"))
     : null;
   if (!packageJson) warnings.push("package.json is missing or invalid.");
   const packageName = readString(packageJson?.name);
-  const packageVersion = readString(packageJson?.version);
-  const frameworkDependency = detectFrameworkDependency(packageJson);
+  const declaredVersion = readString(packageJson?.version);
+  const packageVersion = publicOnly
+    ? publicVersion(declaredVersion)
+    : declaredVersion;
+  const declaredFramework = detectFrameworkDependency(packageJson);
+  const frameworkDependency = publicOnly
+    ? publicVersion(declaredFramework)
+    : declaredFramework;
   const language = detectLanguage(
     sourceView,
     roles
@@ -218,11 +291,36 @@ export async function inspectVextProject(input: {
     rootDir,
     packageJson,
     input.signal,
+    publicOnly ? (workspace?.rootDir ?? rootDir) : undefined,
   );
+  const localFramework = dependencies.facts.find(
+    (fact) => fact.name === "vextjs",
+  );
+  const installedVersion = publicVersion(localFramework?.version ?? null);
+  const installation =
+    localFramework?.state === "resolved" && installedVersion
+      ? installedVersion === input.frameworkVersion
+        ? "matched"
+        : "version-mismatch"
+      : packageJson && localFramework?.state === "not-installed"
+        ? "not-installed"
+        : "unknown";
+  const framework = {
+    knowledgeVersion: input.frameworkVersion,
+    declaredRange: frameworkDependency,
+    installedVersion,
+    installation,
+    nextStep:
+      installation === "matched"
+        ? null
+        : installation === "version-mismatch"
+          ? "Select the project-local Vext CLI for the installed version and reconnect MCP."
+          : "Verify the selected app root and the project-local Vext package entry. Install or rebuild the project dependency as needed, then reconnect MCP.",
+  } satisfies VextMcpProjectInspection["framework"];
   const configProjection = sourceView
     ? projectStaticConfig(sourceView, {
-        mode:
-          input.configTarget === "production" ? "production" : "development",
+        publicOnly,
+        mode,
       })
     : undefined;
   if (configProjection) warnings.push(...configProjection.warnings);
@@ -254,7 +352,11 @@ export async function inspectVextProject(input: {
           });
       exists = existsSync(absolute) && statSync(absolute).isDirectory();
     } catch (error) {
-      warnings.push(errorMessage(error));
+      warnings.push(
+        publicOnly
+          ? "A source role path could not be verified."
+          : errorMessage(error),
+      );
     }
     const section: VextMcpSectionSummary = {
       section: role,
@@ -270,6 +372,16 @@ export async function inspectVextProject(input: {
           : definition.path
         : null,
       runtimePath: definition.runtimePath ?? null,
+      loaderPath:
+        (mode === "loader" || mode === "static") &&
+        definition.runtimePath &&
+        !definition.unresolved
+          ? path
+              .relative(rootDir, definition.runtimePath)
+              .split(path.sep)
+              .join("/")
+          : null,
+      loaderSourceRefs: layout?.directories[role]?.sourceRefs ?? [],
       readRootId: definition.externalRootId ?? ASSISTANT_SOURCE_ROOT,
       defaultPath,
       resolvedPath: definition.path,
@@ -374,6 +486,7 @@ export async function inspectVextProject(input: {
       ? collectVextProjectDiagnostics(rootDir, sourceView, roles, {
           includeGenerated: input.sourceMode !== "baseline",
           configTarget: input.configTarget,
+          publicOnly,
         })
       : [],
     policy,
@@ -397,10 +510,12 @@ export async function inspectVextProject(input: {
     snapshot: {
       language,
       packageManager,
-      frameworkDependency,
       sections,
     },
-    dependencies: dependencies.facts,
+    framework,
+    dependencies: publicOnly
+      ? dependencies.facts.map(publicDependency)
+      : dependencies.facts,
     partitions: Object.values(sections),
     structureDecisions,
     assistant,
@@ -416,13 +531,16 @@ export async function inspectVextProject(input: {
     },
   };
   if (sourceView) inspectionSources.set(result, sourceView);
+  if (sourceView && layout) inspectionLayouts.set(result, layout);
   inspectionRoles.set(result, roles);
   if (configProjection) inspectionConfig.set(result, configProjection);
   return result;
 }
 
 export function resolveMcpProjectRoot(startDir: string): string {
-  let dir = path.resolve(startDir);
+  let dir = realpathSync(path.resolve(startDir));
+  if (!statSync(dir).isDirectory())
+    throw new Error("[vextjs] MCP requires a project directory.");
   while (true) {
     if (existsSync(path.join(dir, "package.json"))) return realpathSync(dir);
     const parent = path.dirname(dir);
@@ -465,14 +583,51 @@ function readVextProjectJobDetails(project: VextMcpProjectInspection) {
         projectState: "unknown" as const,
         missingPrerequisites: ["Inspect complete project sources."],
         runtimeVerified: false,
+        reason: MCP_JOBS_UNKNOWN_REASON,
       },
     };
   const result = inspectStaticJobs(view, projection, project.identity.rootDir);
+  const {
+    dir: _dir,
+    include: _include,
+    exclude: _exclude,
+    enabled,
+    redis,
+    ...config
+  } = result.config;
   return {
     ...result,
-    jobs: result.jobs.map(({ definition: _definition, ...job }) => job),
+    jobs: result.jobs.map(
+      ({
+        definition: _definition,
+        description: _description,
+        tags: _tags,
+        reasons: _reasons,
+        moduleShapeReason: _shapeReason,
+        enabled: declaredEnabled,
+        effectiveTimezone: staticTimezone,
+        effectiveLeaseTtl: staticLeaseTtl,
+        coordinationMode: staticCoordinationMode,
+        ...job
+      }) => ({
+        ...job,
+        declaredEnabled,
+        staticTimezone,
+        staticLeaseTtl,
+        staticCoordinationMode,
+      }),
+    ),
+    moduleShapes: result.moduleShapes.map(
+      ({ reason: _reason, ...shape }) => shape,
+    ),
     truncated: false,
-    config: { ...result.config, redis: summarizeJobRedis(result.config.redis) },
+    config: {
+      ...config,
+      declarationScope: "public-source",
+      declaredEnabled: typeof enabled === "boolean" ? enabled : null,
+      timezone: publicTimezone(config.timezone),
+      redis: summarizeJobRedis(redis),
+    },
     operations: ["vext start", "vext dev"],
     deploymentNotes: createJobDeploymentNotes(),
   };
@@ -492,7 +647,11 @@ function inspectAssistantContext(
     ? normalizedDevMcp.value
     : disabledDevMcpConfig();
   if (!normalizedDevMcp.ok) {
-    warnings.push(`dev.mcp is invalid: ${normalizedDevMcp.failure.message}`);
+    warnings.push(
+      configProjection.publicOnly
+        ? `VEXT_MCP_CONFIG_INVALID: ${normalizedDevMcp.failure.message}`
+        : `dev.mcp is invalid: ${normalizedDevMcp.failure.message}`,
+    );
   } else {
     warnings.push(
       ...normalizedDevMcp.warnings.map((item) => `dev.mcp: ${item}`),
@@ -503,7 +662,12 @@ function inspectAssistantContext(
     devMcp: finalDevMcp,
     devMcpSources: devMcp.sources,
     devMcpState: normalizedDevMcp.ok ? devMcp.state : "invalid",
-    workspace: readWorkspaceConfig(rootDir, warnings, sourceView),
+    workspace: readWorkspaceConfig(
+      rootDir,
+      warnings,
+      sourceView,
+      configProjection.publicOnly,
+    ),
   };
 }
 
@@ -527,7 +691,7 @@ function readStaticDevMcp(
   const fact = projection.field("dev.mcp");
   if (fact.state === "unknown" || fact.state === "invalid")
     warnings.push(
-      `dev.mcp is ${fact.state}: ${fact.reason ?? "runtime evidence is required"}.`,
+      `dev.mcp is ${fact.state}: ${projection.publicOnly ? "review the public declaration and runtime evidence" : (fact.reason ?? "runtime evidence is required")}.`,
     );
   return {
     declared: fact.state !== "absent",
@@ -541,12 +705,17 @@ function readWorkspaceConfig(
   rootDir: string,
   warnings: string[],
   sourceView?: SourceView,
+  publicOnly = false,
 ): VextMcpAssistantContext["workspace"] {
   let declaration: ReturnType<typeof findWorkspaceSourceDeclarations>;
   try {
     declaration = findWorkspaceSourceDeclarations(rootDir);
   } catch (error) {
-    warnings.push(errorMessage(error));
+    warnings.push(
+      publicOnly
+        ? "Workspace source declarations could not be verified."
+        : errorMessage(error),
+    );
     return null;
   }
   if (!declaration) return null;
@@ -569,7 +738,11 @@ function readWorkspaceConfig(
       if (text === undefined) continue;
       raw = text;
     } catch (error) {
-      warnings.push(`${relative} cannot be read: ${errorMessage(error)}.`);
+      warnings.push(
+        publicOnly
+          ? "Workspace metadata could not be read."
+          : `${relative} cannot be read: ${errorMessage(error)}.`,
+      );
       return null;
     }
     const errors: ParseError[] = [];
@@ -583,10 +756,17 @@ function readWorkspaceConfig(
     }
     const normalized = normalizeWorkspaceConfig(parsed);
     if (!normalized.ok) {
-      warnings.push(`${relative} is invalid: ${normalized.failure.message}`);
+      warnings.push(
+        publicOnly
+          ? "Workspace metadata is invalid; inspect the workspace declaration."
+          : `${relative} is invalid: ${normalized.failure.message}`,
+      );
       return null;
     }
-    warnings.push(...normalized.warnings.map((item) => `${relative}: ${item}`));
+    if (!publicOnly)
+      warnings.push(
+        ...normalized.warnings.map((item) => `${relative}: ${item}`),
+      );
     return {
       rootDir: workspaceRootDir,
       path: relative,
@@ -605,12 +785,27 @@ function readPolicyDefaultsDigest(value: unknown): string | null {
 }
 
 function summarizeJobRedis(value: unknown) {
-  const config = summarizeRecord(value);
-  if (!config) return null;
-  for (const key of ["url", "uri"])
-    if (typeof config[key] === "string")
-      config[key] = redactRedisUrl(config[key]);
-  return config;
+  if (!isRecord(value)) return null;
+  return {
+    declared: true,
+    ...(Number.isSafeInteger(value.leaseTtl)
+      ? { leaseTtl: value.leaseTtl }
+      : {}),
+    ...(typeof value.namespace === "string" &&
+    /^[a-z][a-z0-9.:-]{0,63}$/iu.test(value.namespace)
+      ? { namespace: value.namespace }
+      : {}),
+  };
+}
+
+function publicTimezone(value: unknown) {
+  if (typeof value !== "string" || value.length > 64) return undefined;
+  try {
+    return new Intl.DateTimeFormat("en", { timeZone: value }).resolvedOptions()
+      .timeZone;
+  } catch {
+    return undefined;
+  }
 }
 
 function createJobDeploymentNotes(): string[] {
@@ -620,33 +815,6 @@ function createJobDeploymentNotes(): string[] {
     "Per-job Redis leaseTtl overrides global TTL and defaults to 30000ms (safe integer >=1000). Failed, late or expired renewal permanently quarantines Worker admissions and initiates shutdown; reconnect cannot revive them. No retries, downtime catch-up or immediate startup execution are provided.",
     "MCP reads source and static configuration only; it never starts timers or executes handlers.",
   ];
-}
-
-function summarizeRecord(value: unknown): Record<string, unknown> | null {
-  if (!isRecord(value)) return null;
-  const result: Record<string, unknown> = {};
-  for (const [key, item] of Object.entries(value)) {
-    if (
-      typeof item === "string" ||
-      typeof item === "number" ||
-      typeof item === "boolean" ||
-      item === null
-    ) {
-      result[key] = item;
-    } else if (Array.isArray(item)) {
-      const strings = readStringArray(item);
-      if (strings) result[key] = strings;
-    }
-  }
-  return result;
-}
-
-function readStringArray(value: unknown): string[] | null {
-  if (!Array.isArray(value)) return null;
-  const items = value.filter(
-    (item): item is string => typeof item === "string",
-  );
-  return items.length === value.length ? items : null;
 }
 
 function detectLanguage(

@@ -3,6 +3,8 @@ import {
   inspectProjectDependencies,
   type ProjectDependencyFact,
 } from "../../tooling/project-index/dependencies.js";
+import { findWorkspaceSourceDeclarations } from "../../tooling/project-index/workspace-sources.js";
+import { publicDependency } from "../public-facts.js";
 
 /** 与 project inspect 共用元信息解析器；知识搜索不触发全项目采集或网络连接。 */
 export function inspectKnowledgeDependencies(
@@ -32,15 +34,25 @@ export function inspectKnowledgeDependencies(
       rootDir,
       manifest as Record<string, unknown>,
       signal,
+      findWorkspaceSourceDeclarations(rootDir)?.rootDir ?? rootDir,
     );
     const current = readProjectFile(rootDir, "package.json", 256 * 1024);
     if (!current || !Buffer.from(current).equals(Buffer.from(bytes)))
       throw new Error(
         "Project package.json changed during dependency inspection; retry.",
       );
-    return { ...result, issue: null };
-  } catch (error) {
+    return {
+      ...result,
+      facts: result.facts.map(publicDependency),
+      issue: null,
+    };
+  } catch {
     signal?.throwIfAborted();
-    return { facts: [], digest: null, issue: String(error) };
+    return {
+      facts: [],
+      digest: null,
+      issue:
+        "Project dependency metadata could not be verified. Check package.json and retry.",
+    };
   }
 }

@@ -8,6 +8,7 @@ import { createHash } from "node:crypto";
 import { readProjectFile } from "../../lib/project/read-project-file.js";
 import { normalizeSourcePath } from "../source-view/policy.js";
 import { SourceViewError } from "../source-view/types.js";
+import { isMcpPublicPath, isMcpPublicSource } from "./mcp-source-policy.js";
 
 /** Workspace 中与静态源码归属有关的声明；不依赖任何 MCP 宿主或 SDK。 */
 export interface WorkspaceSourceDeclarations {
@@ -179,6 +180,7 @@ export function resolveWorkspacePackageSources(
   workspaceRoot: string,
   serviceRoot: string,
   workspace: WorkspaceSourceDeclarations,
+  publicOnly = false,
 ): WorkspacePackageSource[] {
   const service = workspace.services?.find(
     (item) =>
@@ -195,12 +197,27 @@ export function resolveWorkspacePackageSources(
   const readMetadata = (directory: string) => {
     let metadata = metadataCache.get(directory);
     if (!metadata) {
-      metadata = packageMetadata(directory);
+      metadata = packageMetadata(
+        directory,
+        publicOnly
+          ? (absolute) => isMcpPublicPath(workspaceRoot, absolute)
+          : undefined,
+      );
       metadataCache.set(directory, metadata);
     }
     return metadata;
   };
-  return selected.map((item) => {
+  const allowed = publicOnly
+    ? selected.filter(
+        (item) =>
+          isMcpPublicSource(item.root) &&
+          isMcpPublicPath(
+            workspaceRoot,
+            path.resolve(workspaceRoot, item.root),
+          ),
+      )
+    : selected;
+  return allowed.map((item) => {
     const declaredRoot = resolvePathInside(
       workspaceRoot,
       item.root,
@@ -242,6 +259,15 @@ export function resolveWorkspacePackageSources(
     const consumerDigests: Record<string, string> = {};
     for (const consumer of workspace.services ?? []) {
       if (!consumer.sharedPackages?.includes(item.id)) continue;
+      if (
+        publicOnly &&
+        (!isMcpPublicSource(consumer.root) ||
+          !isMcpPublicPath(
+            workspaceRoot,
+            path.resolve(workspaceRoot, consumer.root),
+          ))
+      )
+        continue;
       const directory =
         consumer.root === "."
           ? workspaceRoot
@@ -323,8 +349,16 @@ export function verifyWorkspacePackageSources(
   }
 }
 
-function packageMetadata(root: string) {
-  const bytes = readProjectFile(root, "package.json", 256 * 1024);
+function packageMetadata(
+  root: string,
+  acceptRealPath?: (absolute: string) => boolean,
+) {
+  const bytes = readProjectFile(
+    root,
+    "package.json",
+    256 * 1024,
+    acceptRealPath,
+  );
   if (!bytes) throw invalid("Declared source package is missing package.json.");
   return {
     value: object(

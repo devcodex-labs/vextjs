@@ -468,7 +468,7 @@ describe("MCP source inspection projections", () => {
     expect(
       (
         await call("vext_capability_check", {
-          capability: "C05",
+          capability: "fw.modules.services",
           expectedIdentity: {
             projectId: "0".repeat(64),
             contextRevision: "0".repeat(64),

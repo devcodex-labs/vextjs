@@ -6,7 +6,10 @@ import {
   physicalPath,
   isPathInside,
 } from "../../lib/path-boundary.js";
-import { resolveConfigProfile } from "../../lib/config-profile.js";
+import {
+  resolveConfigProfile,
+  type RuntimeMode,
+} from "../../lib/config-profile.js";
 import type { ConfiguredSourceLayout } from "./layout-projection.js";
 import { collectSourceView } from "../source-view/collect.js";
 import {
@@ -40,10 +43,13 @@ import {
 } from "./workspace-sources.js";
 import { projectStaticConfig } from "./config-projection.js";
 import { projectConfiguredSourceLayout } from "./layout-projection.js";
+import { isMcpPublicPath, isMcpPublicSource } from "./mcp-source-policy.js";
 
 export const ASSISTANT_SOURCE_ROOT = "project";
 
 export interface ProjectAnalysisSourceOptions {
+  publicOnly?: boolean;
+  mode?: RuntimeMode;
   limits?: Partial<SourceLimits>;
   signal?: AbortSignal;
   workspace?: WorkspaceSourceDeclarations;
@@ -59,10 +65,17 @@ export async function collectProjectAnalysisContext(
   rootDir = fs.realpathSync.native(rootDir);
   const workspaceSource = findWorkspaceSourceDeclarations(rootDir);
   const preliminary = await collectAssistantConfigSources(rootDir, options);
-  const layout = projectConfiguredSourceLayout(
-    rootDir,
-    projectStaticConfig(preliminary),
-  );
+  const workspaceRootDir = workspaceSource?.rootDir ?? rootDir;
+  const projectLayout = (view: SourceView) =>
+    projectConfiguredSourceLayout(
+      rootDir,
+      projectStaticConfig(view, {
+        publicOnly: options.publicOnly,
+        mode: options.mode,
+      }),
+      options.publicOnly ? workspaceRootDir : undefined,
+    );
+  const layout = projectLayout(preliminary);
   const roles = adoptConfiguredRoles(
     adoptExistingRoles(rootDir, options.roles ?? resolveAssistantRoles()),
     layout,
@@ -71,7 +84,7 @@ export async function collectProjectAnalysisContext(
   const view = await collectAssistantSources(rootDir, roles, {
     ...options,
     workspace: options.workspace ?? workspaceSource?.workspace,
-    workspaceRootDir: workspaceSource?.rootDir ?? rootDir,
+    workspaceRootDir,
     layout,
   });
   if (
@@ -85,11 +98,7 @@ export async function collectProjectAnalysisContext(
       "VEXT_SOURCE_CHANGED",
       "Workspace source declarations changed during collection.",
     );
-  if (
-    JSON.stringify(
-      projectConfiguredSourceLayout(rootDir, projectStaticConfig(view)),
-    ) !== JSON.stringify(layout)
-  )
+  if (JSON.stringify(projectLayout(view)) !== JSON.stringify(layout))
     throw new SourceViewError(
       "VEXT_SOURCE_CHANGED",
       "Configuration source-root declarations changed during collection. Inspect again.",
@@ -152,6 +161,7 @@ export async function collectAssistantSources(
     workspace?: WorkspaceSourceDeclarations;
     workspaceRootDir?: string;
     layout?: ConfiguredSourceLayout;
+    publicOnly?: boolean;
   } = {},
 ): Promise<SourceView> {
   const limits = projectSourceLimits(options.limits);
@@ -180,6 +190,8 @@ export async function collectAssistantSources(
   };
   const add = (file: string, role: string, rootId = ASSISTANT_SOURCE_ROOT) => {
     const normalized = normalizeSourcePath(file);
+    const root = roots.find((item) => item.id === rootId)!;
+    if (!acceptPath(root.realPath, normalized)) return;
     const key = rootId + ":" + normalized;
     if (files.has(key)) return;
     assertSourceBudget(files.size + 1, 0, limits);
@@ -192,6 +204,10 @@ export async function collectAssistantSources(
   const roots: RootRef[] = [
     { id: ASSISTANT_SOURCE_ROOT, realPath: rootDir, kind: "service" },
   ];
+  const acceptPath = (root: string, relative: string) =>
+    !options.publicOnly ||
+    (isMcpPublicSource(relative) &&
+      isMcpPublicPath(root, path.join(root, relative)));
   const workspaceRootDir = options.workspaceRootDir ?? rootDir;
   const workspaceRootId =
     workspaceRootDir === rootDir ? ASSISTANT_SOURCE_ROOT : "workspace";
@@ -205,6 +221,7 @@ export async function collectAssistantSources(
     workspaceRootDir,
     rootDir,
     options.workspace ?? {},
+    options.publicOnly,
   );
   const isPackageDirectory = (absolute: string) =>
     packages.some((item) => path.relative(item.declaredRoot, absolute) === "");
@@ -279,7 +296,7 @@ export async function collectAssistantSources(
       ".github/workflows",
       ...internalDirectories,
       ...sourceRoles.map((role) => role.path),
-      ...(workspaceRootDir === rootDir
+      ...(!options.publicOnly && workspaceRootDir === rootDir
         ? (options.workspace?.services ?? [])
         : []
       ).flatMap((service) => [
@@ -288,6 +305,14 @@ export async function collectAssistantSources(
       ]),
     ]),
   ].sort((a, b) => a.length - b.length || a.localeCompare(b));
+  const otherServices =
+    options.publicOnly && workspaceRootDir === rootDir
+      ? (options.workspace?.services ?? [])
+          .map((service) => path.resolve(rootDir, service.root))
+          .filter((serviceRoot) => !isPathInside(serviceRoot, rootDir, true))
+      : [];
+  const belongsToOtherService = (file: string) =>
+    otherServices.some((serviceRoot) => isPathInside(serviceRoot, file, true));
   const selected = directories.filter(
     (directory, index) =>
       !directories
@@ -298,9 +323,11 @@ export async function collectAssistantSources(
     cancelled();
     if (
       isExternalAlias(path.resolve(rootDir, directory)) ||
-      isPackageDirectory(path.resolve(rootDir, directory))
+      isPackageDirectory(path.resolve(rootDir, directory)) ||
+      belongsToOtherService(path.resolve(rootDir, directory))
     )
       continue;
+    if (!acceptPath(rootDir, directory)) continue;
     const absolute = resolvePathInside(
       rootDir,
       directory,
@@ -320,9 +347,17 @@ export async function collectAssistantSources(
       IGNORED,
       budget,
       cancelled,
-      () => true,
+      (name) => !options.publicOnly || isMcpPublicSource(name),
       (relative) =>
+        (!options.publicOnly ||
+          (isMcpPublicSource(relative) &&
+            (!isPathInside(
+              rootDir,
+              physicalPath(path.resolve(rootDir, directory, relative)),
+            ) ||
+              acceptPath(rootDir, path.posix.join(directory, relative))))) &&
         !isExternalAlias(path.resolve(rootDir, directory, relative)) &&
+        !belongsToOtherService(path.resolve(rootDir, directory, relative)) &&
         !isPackageDirectory(path.resolve(rootDir, directory, relative)),
       observeDirectory,
     )) {
@@ -354,8 +389,8 @@ export async function collectAssistantSources(
       IGNORED,
       budget,
       cancelled,
-      undefined,
-      undefined,
+      (name) => !options.publicOnly || isMcpPublicSource(name),
+      (relative) => acceptPath(entry.realPath, relative),
       observeDirectory,
     ))
       add(relative, entry.role, entry.id);
@@ -369,8 +404,8 @@ export async function collectAssistantSources(
       IGNORED,
       budget,
       cancelled,
-      undefined,
-      undefined,
+      (name) => !options.publicOnly || isMcpPublicSource(name),
+      (relative) => acceptPath(item.root.realPath, relative),
       observeDirectory,
     ))
       add(file, "shared-source", item.root.id);
@@ -399,6 +434,9 @@ export async function collectAssistantSources(
     limits,
     signal: options.signal,
     verifyUnchanged: true,
+    acceptRealPath: options.publicOnly
+      ? (root, absolute) => isMcpPublicPath(root.realPath, absolute)
+      : undefined,
   });
   // 文件复读不能发现新增或删除的目录项，封存前还需核对本次实际遍历过的目录。
   for (const [absolute, before] of directoryEvidence) {
@@ -433,13 +471,32 @@ export async function collectAssistantSources(
 /** 先读有限配置层以确定声明读取根，再采集源码；最终视图必须再次核对这些字节。 */
 export async function collectAssistantConfigSources(
   rootDir: string,
-  options: { signal?: AbortSignal; limits?: Partial<SourceLimits> } = {},
+  options: {
+    signal?: AbortSignal;
+    limits?: Partial<SourceLimits>;
+    publicOnly?: boolean;
+    mode?: RuntimeMode;
+  } = {},
 ): Promise<SourceView> {
-  const profile = resolveConfigProfile({ command: "dev" }).profile;
+  const profile = resolveConfigProfile({
+    command:
+      options.mode === "production"
+        ? "start"
+        : options.mode === "test"
+          ? "test"
+          : "dev",
+    env: options.publicOnly ? {} : undefined,
+  }).profile;
   const files: SourceFileRef[] = [];
   for (const layer of new Set(["default", profile, "local", "bootstrap"])) {
     for (const extension of ["ts", "js", "mjs", "cjs"]) {
       const relative = `src/config/${layer}.${extension}`;
+      if (
+        options.publicOnly &&
+        (!isMcpPublicSource(relative) ||
+          !isMcpPublicPath(rootDir, path.join(rootDir, relative)))
+      )
+        continue;
       const absolute = resolvePathInside(rootDir, relative, "config source", {
         realpath: true,
       });
@@ -458,5 +515,8 @@ export async function collectAssistantConfigSources(
     signal: options.signal,
     limits: projectSourceLimits(options.limits),
     verifyUnchanged: true,
+    acceptRealPath: options.publicOnly
+      ? (root, absolute) => isMcpPublicPath(root.realPath, absolute)
+      : undefined,
   });
 }

@@ -1,4 +1,9 @@
-import { McpServer, fromJsonSchema } from "@modelcontextprotocol/server";
+import {
+  McpServer,
+  fromJsonSchema,
+  type ServerContext,
+  type StandardSchemaWithJSON,
+} from "@modelcontextprotocol/server";
 import { serveStdio } from "@modelcontextprotocol/server/stdio";
 import { createRequire } from "node:module";
 import path from "node:path";
@@ -26,12 +31,15 @@ import {
   type VextAssistantFailure,
   type VextExpectedIdentity,
   type VextMcpConfigTarget,
-  type VextMcpToolInputMap,
   type VextProjectInputPolicy,
 } from "../assistant/contracts.js";
 import {
   inspectVextProject,
   inspectVextProjectJobDetails,
+  getInspectionSources,
+  getInspectionConfig,
+  publicAssistantContext,
+  publicAssistantPolicy,
   resolveMcpProjectRoot,
   type VextMcpProjectInspection,
 } from "../assistant/project-inspector.js";
@@ -56,6 +64,36 @@ const TOOL_ANNOTATIONS = {
   idempotentHint: true,
   openWorldHint: false,
 };
+
+type CheckedToolArguments =
+  | { ok: true; value: unknown }
+  | { ok: false; failure: VextAssistantFailure };
+
+function guardTool(
+  handler: (
+    args: unknown,
+    context: ServerContext,
+  ) => Promise<ReturnType<typeof toolResult>>,
+) {
+  return async (args: CheckedToolArguments, context: ServerContext) => {
+    if (!args.ok) return toolFailure(args.failure);
+    try {
+      return await handler(args.value, context);
+    } catch {
+      return toolFailure(
+        createAssistantFailure(
+          context.mcpReq.signal.aborted
+            ? "VEXT_SOURCE_CANCELLED"
+            : "VEXT_SOURCE_UNVERIFIED",
+          context.mcpReq.signal.aborted
+            ? "MCP analysis was cancelled."
+            : "MCP could not verify the requested project facts. Check the project root and relevant declarations, then retry.",
+          "refresh",
+        ),
+      );
+    }
+  };
+}
 
 export function createVextMcpServer(
   options: CreateVextMcpServerOptions,
@@ -101,12 +139,12 @@ function registerTools(
       title: "Inspect Vext project",
       description:
         "Inspect the fixed Vext project root and return bounded identity, structure, and directory summaries.",
-      inputSchema: jsonSchema<VextMcpToolInputMap["vext_project_inspect"]>(
+      inputSchema: toolInputSchema(
         VEXT_MCP_TOOL_INPUT_SCHEMAS.vext_project_inspect,
       ),
       annotations: TOOL_ANNOTATIONS,
     },
-    async (args, context) => {
+    guardTool(async (args, context) => {
       const input = parseMcpToolInput("vext_project_inspect", args);
       if (!input.ok) return toolFailure(input.failure);
       const project = await inspect(
@@ -124,7 +162,7 @@ function registerTools(
       return filtered.ok
         ? toolResult(filtered.value)
         : toolFailure(filtered.failure);
-    },
+    }),
   );
 
   server.registerTool(
@@ -133,12 +171,12 @@ function registerTools(
       title: "Search Vext knowledge",
       description:
         "Search the built-in Vext MCP catalog for capabilities, rules, recipes, workflows, and versioned framework knowledge.",
-      inputSchema: jsonSchema<VextMcpToolInputMap["vext_knowledge_search"]>(
+      inputSchema: toolInputSchema(
         VEXT_MCP_TOOL_INPUT_SCHEMAS.vext_knowledge_search,
       ),
       annotations: TOOL_ANNOTATIONS,
     },
-    async (args, context) => {
+    guardTool(async (args, context) => {
       const input = parseMcpToolInput("vext_knowledge_search", args);
       if (!input.ok) return toolFailure(input.failure);
       const result = searchMcpCatalog(input.value);
@@ -149,6 +187,7 @@ function registerTools(
       return toolResult({
         schemaVersion: 2,
         status: "ok",
+        knowledgeVersion: version,
         ...(dependencies
           ? {
               dependencyContext: {
@@ -161,7 +200,7 @@ function registerTools(
           ? searchMcpCatalog(input.value, dependencies.facts)
           : result),
       });
-    },
+    }),
   );
 
   server.registerTool(
@@ -170,14 +209,26 @@ function registerTools(
       title: "Check Vext capability",
       description:
         "Check whether a known Vext capability is supported by the framework and detected in the fixed project.",
-      inputSchema: jsonSchema<VextMcpToolInputMap["vext_capability_check"]>(
+      inputSchema: toolInputSchema(
         VEXT_MCP_TOOL_INPUT_SCHEMAS.vext_capability_check,
       ),
       annotations: TOOL_ANNOTATIONS,
     },
-    async (args, context) => {
+    guardTool(async (args, context) => {
       const input = parseMcpToolInput("vext_capability_check", args);
       if (!input.ok) return toolFailure(input.failure);
+      const item = VEXT_MCP_CAPABILITIES.find(
+        (capability) => capability.id === input.value.capability,
+      );
+      if (!item) {
+        return toolResult(
+          failure(
+            "VEXT_VALIDATION_FAILED",
+            "Unknown capability. Select an ID from the capability catalog.",
+          ),
+          true,
+        );
+      }
       const project = await inspect(
         rootDir,
         version,
@@ -189,53 +240,21 @@ function registerTools(
         project,
       );
       if (identityFailure) return identityFailure;
-      const item = VEXT_MCP_CAPABILITIES.find(
-        (capability) => capability.id === input.value.capability,
-      );
-      if (!item) {
-        return toolResult(
-          failure(
-            "VEXT_VALIDATION_FAILED",
-            `Unknown capability ${input.value.capability}.`,
-          ),
-          true,
-        );
-      }
       return toolResult({
         schemaVersion: 2,
         status: "ok",
         data: {
           identity: project.identity,
+          framework: project.framework,
           capabilityId: item.id,
-          frameworkStatus: item.status,
-          frameworkSupport:
-            item.status === "available" ? "supported" : item.status,
-          mcpCoverage: item.status,
-          projectState:
-            item.id === "C34"
-              ? inspectVextProjectJobDetails(project).readiness.projectState
-              : projectStateForCapability(project, item),
-          knownIssueIds: [],
-          missingPrerequisites:
-            item.id === "C34"
-              ? inspectVextProjectJobDetails(project).readiness
-                  .missingPrerequisites
-              : item.status !== "available"
-                ? [
-                    "This capability is not fully available in the current framework/MCP catalog. Do not treat partial, planned, unknown or unverified surfaces as supported.",
-                  ]
-                : [],
+          frameworkSupport: item.frameworkSupport ?? "unknown",
+          applicability: "unknown",
+          ...capabilityFacts(project, item.id),
           evidence: item.sourceRefs,
-          ...(item.id === "C34"
-            ? {
-                jobsEvidence: inspectVextProjectJobDetails(project).readiness,
-                runtimeVerified: false,
-              }
-            : {}),
           requiredOperations: requiredOperationsForCapability(item.id),
         },
       });
-    },
+    }),
   );
 
   server.registerTool(
@@ -244,12 +263,12 @@ function registerTools(
       title: "Generate Vext changes",
       description:
         "Prepare deterministic create-only ChangeSet drafts for supported Vext Recipes and bind them to the inspected project identity.",
-      inputSchema: jsonSchema<VextMcpToolInputMap["vext_generate_changes"]>(
+      inputSchema: toolInputSchema(
         VEXT_MCP_TOOL_INPUT_SCHEMAS.vext_generate_changes,
       ),
       annotations: TOOL_ANNOTATIONS,
     },
-    async (args, context) => {
+    guardTool(async (args, context) => {
       const input = parseMcpToolInput("vext_generate_changes", args);
       if (!input.ok) return toolFailure(input.failure);
       const project = await inspect(
@@ -298,12 +317,12 @@ function registerTools(
         status: "ok",
         data: {
           kind: "blocked",
-          recipeId: input.value.recipeId,
+          recipeId: recipe?.id ?? null,
           decisions: recipe ? [recipe.summary] : [],
           verdict: recipe ? generated.status : "invalid",
           diagnostics: recipe
             ? generated.diagnostics
-            : [`Unknown recipeId ${input.value.recipeId}.`],
+            : ["Unknown recipe. Select a recipe from the catalog."],
           missingEvidence: generated.missingEvidence,
           applyReadiness: "blocked",
           requiredHostSteps: [
@@ -312,7 +331,7 @@ function registerTools(
           ],
         },
       });
-    },
+    }),
   );
 
   server.registerTool(
@@ -321,12 +340,12 @@ function registerTools(
       title: "Validate Vext changes",
       description:
         "Validate ChangeSet or file candidates against project identity, directory policy, create-only safety, duplicate paths, encoding, and host validation steps.",
-      inputSchema: jsonSchema<VextMcpToolInputMap["vext_validate_changes"]>(
+      inputSchema: toolInputSchema(
         VEXT_MCP_TOOL_INPUT_SCHEMAS.vext_validate_changes,
       ),
       annotations: TOOL_ANNOTATIONS,
     },
-    async (args, context) => {
+    guardTool(async (args, context) => {
       const input = parseMcpToolInput("vext_validate_changes", args);
       if (!input.ok) return toolFailure(input.failure);
       const project = await inspect(
@@ -374,7 +393,7 @@ function registerTools(
           requiredHostSteps: validation.requiredHostSteps,
         },
       });
-    },
+    }),
   );
 
   server.registerTool(
@@ -383,12 +402,12 @@ function registerTools(
       title: "Check Vext project",
       description:
         "Run bounded static project checks and return diagnostics without executing host commands.",
-      inputSchema: jsonSchema<VextMcpToolInputMap["vext_project_check"]>(
+      inputSchema: toolInputSchema(
         VEXT_MCP_TOOL_INPUT_SCHEMAS.vext_project_check,
       ),
       annotations: TOOL_ANNOTATIONS,
     },
-    async (args, context) => {
+    guardTool(async (args, context) => {
       const input = parseMcpToolInput("vext_project_check", args);
       if (!input.ok) return toolFailure(input.failure);
       const project = await inspect(
@@ -414,7 +433,7 @@ function registerTools(
           message: `${partition.section} not detected at ${partition.defaultPath}.`,
           recommendedAction:
             "Treat this as an optional convention unless the current task needs that role.",
-          affectedCapabilityIds: ["C02"],
+          affectedCapabilityIds: ["struct.routes"],
         }));
       const matchingDiagnostics = filterProjectDiagnostics(
         [...project.diagnostics, ...sectionDiagnostics].filter((diagnostic) =>
@@ -465,7 +484,7 @@ function registerTools(
           generatedState: staticDiagnosticCount > 0 ? "diagnosed" : "not-run",
         },
       });
-    },
+    }),
   );
 
   server.registerTool(
@@ -474,12 +493,12 @@ function registerTools(
       title: "Inspect Vext runtime",
       description:
         "Inspect managed runtime snapshot state if available. MCP does not start dev servers or read raw logs.",
-      inputSchema: jsonSchema<VextMcpToolInputMap["vext_runtime_inspect"]>(
+      inputSchema: toolInputSchema(
         VEXT_MCP_TOOL_INPUT_SCHEMAS.vext_runtime_inspect,
       ),
       annotations: TOOL_ANNOTATIONS,
     },
-    async (args, context) => {
+    guardTool(async (args, context) => {
       const input = parseMcpToolInput("vext_runtime_inspect", args);
       if (!input.ok) return toolFailure(input.failure);
       const project = await inspect(
@@ -500,7 +519,7 @@ function registerTools(
           options: input.value,
         }),
       );
-    },
+    }),
   );
 
   assertRegisteredTools();
@@ -554,7 +573,17 @@ function registerResources(
             uri: resourceUri.href,
             mimeType: "application/json",
             text: boundedResponse(
-              await readResource(uri, rootDir, version, context.mcpReq.signal),
+              await readResource(
+                uri,
+                rootDir,
+                version,
+                context.mcpReq.signal,
+              ).catch(() =>
+                failure(
+                  "VEXT_SOURCE_UNVERIFIED",
+                  "MCP resource could not be verified. Inspect the project and retry.",
+                ),
+              ),
             ).text,
           },
         ],
@@ -593,7 +622,7 @@ function registerPrompts(server: McpServer): void {
     },
     async (args) =>
       promptResult(
-        `Create ${args.kind} module ${args.moduleName} with WF-01: inspect project structure, check capability, request a create-only Recipe ChangeSet, validate identity/directories/overwrite safety, let the host apply files, then execute the returned requiredHostSteps for build/tests/docs checks.`,
+        `Create the requested ${args.kind} module with WF-01: inspect project structure, check capability, request a create-only Recipe ChangeSet, validate identity/directories/overwrite safety, let the host apply files, then execute the returned requiredHostSteps for build/tests/docs checks.`,
       ),
   );
 
@@ -612,9 +641,9 @@ function registerPrompts(server: McpServer): void {
         },
       }),
     },
-    async (args) =>
+    async () =>
       promptResult(
-        `Diagnose Vext symptom: ${args.symptom}. First collect facts with vext_project_inspect and vext_project_check, then ask the host to reproduce, isolate root cause, patch, and rerun regressions.`,
+        "Diagnose the reported Vext symptom. Collect facts with vext_project_inspect and vext_project_check, then ask the host to verify the behavior and run focused checks.",
       ),
   );
 
@@ -633,9 +662,9 @@ function registerPrompts(server: McpServer): void {
         },
       }),
     },
-    async (args) =>
+    async () =>
       promptResult(
-        `Review Vext changes: ${args.changeSummary}. Bind a baseline, inspect affected consumers and MCP directory policy, validate compatibility and candidate diagnostics, then report positive and negative evidence. Focus: ${args.focus ?? "standard"}.`,
+        "Review the requested Vext changes. Bind a baseline, inspect affected consumers and MCP directory policy, validate compatibility and candidate diagnostics, then report the observed evidence.",
       ),
   );
 
@@ -662,7 +691,7 @@ function registerPrompts(server: McpServer): void {
     },
     async (args) =>
       promptResult(
-        `Check production readiness for ${args.targetEnvironment} (${args.deploymentKind}). Inspect dependencies/config/build identity, then have the host run production, cluster, assets, docs, database, Job, and rollback checks as applicable.`,
+        `Check production readiness for the requested ${args.deploymentKind} deployment. Inspect dependencies/config/build identity, then have the host verify the applicable production behavior.`,
       ),
   );
 
@@ -731,12 +760,19 @@ function filterInspection(
     return {
       ok: true,
       warnings: [],
-      value: { schemaVersion: 2, status: "ok", identity: project.identity },
+      value: {
+        schemaVersion: 2,
+        status: "ok",
+        identity: project.identity,
+        framework: project.framework,
+      },
     };
   if (section === "summary" || section === "all") {
     const limit = input.limit ?? 100;
     const value: Record<string, unknown> = {
       ...project,
+      assistant: publicAssistantContext(project),
+      policy: publicAssistantPolicy(project.policy),
       diagnostics: project.diagnostics.slice(0, limit),
       diagnosticTotal: project.diagnostics.length,
       diagnosticsTruncated: project.diagnostics.length > limit,
@@ -795,21 +831,23 @@ function projectSection(
       status: "ok",
       identity: project.identity,
       section,
+      framework: project.framework,
       summary: project.snapshot.sections[section] ?? {
         sourceState: projection.state,
       },
       details,
       ...page.value,
-      coverage: projection.state,
+      analysisCoverage: !getInspectionSources(project)
+        ? "unknown"
+        : projection.state === "absent"
+          ? "complete"
+          : projection.state,
       missingEvidence: projection.missingEvidence,
-      availability:
-        projection.state === "complete"
-          ? "available"
-          : projection.state === "absent"
-            ? "absent"
-            : "partial",
       ...(section === "structure"
-        ? { structureDecisions: page.value.items, assistant: project.assistant }
+        ? {
+            structureDecisions: page.value.items,
+            assistant: publicAssistantContext(project),
+          }
         : {}),
     },
   };
@@ -897,75 +935,160 @@ function verifyExpectedIdentity(
   );
 }
 
-function requiredOperationsForCapability(capabilityId: string): string[] {
-  if (capabilityId === "C34") {
+function requiredOperationsForCapability(id: string): string[] {
+  if (id === "fw.jobs.cron")
     return [
-      "Use vext start/dev and createTestJobScheduler through the host to verify scheduling; use real Redis to verify multi-instance coordination.",
+      "Verify actual scheduling through the host using startup or the documented Jobs test helper.",
     ];
-  }
-  if (capabilityId === "C18") {
+  if (id === "fw.diagnostics.records")
     return [
-      "Use vext_runtime_inspect to read the framework-managed .vext/runtime/snapshots/<instanceId>.json; MCP does not start services or read raw logs.",
+      "Use vext_runtime_inspect to read the available managed record and its limitations.",
     ];
-  }
-  if (["C15", "C16", "C17", "C28"].includes(capabilityId)) {
-    return [
-      "MCP returns the flow; the host executes the matching npm/vext command and records evidence.",
-    ];
-  }
-  if (capabilityId === "C29") {
-    return [
-      "Use vext mcp sync --root <dir> to write launcher/state plus Codex user-level config, JSON/JSONC entries, or TOML managed blocks with read-back verification and host refresh nextSteps; use --check or --dry-run for read-only plans.",
-    ];
-  }
-  if (capabilityId === "C30") {
-    return [
-      "Use vext mcp skill check, print, or write --output <file> to inspect or export the bundled Skill; use vext mcp sync --skill to write project-local host Skill paths.",
-    ];
-  }
-  if (capabilityId === "C32") {
-    return [
-      "Run npm run verify:pack-install before release; successful runs clean temporary install workspaces by default, and the remaining platform and real-host matrix stays in the release workflow.",
-    ];
-  }
   return [];
 }
 
-function projectStateForCapability(
-  project: VextMcpProjectInspection,
-  item: (typeof VEXT_MCP_CAPABILITIES)[number],
-): "enabled" | "partial" | "unknown" {
-  const capabilityId = item.id;
-  if (capabilityId === "C34")
-    return inspectVextProjectJobDetails(project).readiness.projectState;
-  if (capabilityId === "C23") {
-    return project.assistant.workspace?.config.services?.length
-      ? "enabled"
-      : "unknown";
+type CapabilityProjectState =
+  | "enabled"
+  | "disabled"
+  | "not-detected"
+  | "unknown"
+  | "not-applicable";
+type AnalysisCoverage = "complete" | "partial" | "unknown";
+
+function capabilityFacts(project: VextMcpProjectInspection, id: string) {
+  const sources = getInspectionSources(project);
+  const config = getInspectionConfig(project);
+  let projectState: CapabilityProjectState = "unknown";
+  let analysisCoverage: AnalysisCoverage = "unknown";
+  let reason =
+    "No project enablement has been established by this capability check.";
+  let missingPrerequisites: string[] = [];
+  if (!sources) reason = "Project source evidence is unavailable.";
+  else if (id === "fw.jobs.cron") {
+    const jobs = inspectVextProjectJobDetails(project);
+    reason = jobs.readiness.reason;
+    missingPrerequisites = jobs.readiness.missingPrerequisites;
+    analysisCoverage =
+      jobs.sourceState === "complete" || jobs.sourceState === "partial"
+        ? jobs.sourceState
+        : "unknown";
+  } else if (id === "fw.project.workspace") {
+    const workspace = project.assistant.workspace;
+    analysisCoverage = "complete";
+    if (
+      workspace?.config.services?.some(
+        (service) =>
+          path.relative(
+            path.resolve(workspace.rootDir, service.root),
+            project.identity.rootDir,
+          ) === "",
+      )
+    ) {
+      projectState = "enabled";
+      reason =
+        "The selected app is a verified member of the workspace declaration.";
+    } else if (
+      !workspace &&
+      !sources
+        .list()
+        .some((file) => /^vext\.workspace\.jsonc?$/u.test(file.path))
+    ) {
+      projectState = "not-detected";
+      reason = "No workspace declaration was detected for the selected app.";
+    } else {
+      analysisCoverage = "partial";
+      reason =
+        "Workspace membership for the selected root could not be established.";
+    }
+  } else if (
+    id === "fw.http.routes" ||
+    id === "fw.modules.services" ||
+    id === "fw.frontend.render"
+  ) {
+    const section =
+      id === "fw.http.routes"
+        ? "routes"
+        : id === "fw.modules.services"
+          ? "services"
+          : "frontend";
+    const facts = projectAssistantSection(project, section);
+    analysisCoverage = facts.state === "absent" ? "complete" : facts.state;
+    if (section === "frontend") {
+      const enabled = config?.field("frontend.enabled");
+      if (
+        project.framework.installation === "matched" &&
+        config?.mode === "production" &&
+        config.providerState === "absent" &&
+        enabled?.state === "known" &&
+        enabled.value === false
+      ) {
+        projectState = "disabled";
+        reason =
+          "The selected public production configuration explicitly disables frontend. Runtime overrides remain unverified.";
+      }
+    } else if (facts.state === "absent") {
+      projectState = "not-detected";
+      reason =
+        "No declarations were detected under the selected convention Loader.";
+    }
   }
-  if (capabilityId === "C24") {
-    return project.assistant.workspace?.config.sharedPackages?.length
-      ? "enabled"
-      : "unknown";
-  }
-  if (capabilityId === "C29") {
-    return project.assistant.devMcp.hosts.length ? "enabled" : "unknown";
-  }
-  if (capabilityId === "C30") {
-    return project.identity.sourceState === "complete" ? "enabled" : "unknown";
-  }
-  if (capabilityId === "C32") {
-    return project.identity.sourceState === "complete" ? "partial" : "unknown";
-  }
-  if (capabilityId === "C18") {
-    return project.identity.sourceState === "complete" ? "enabled" : "unknown";
-  }
-  if (item.status === "planned") return "unknown";
-  return project.identity.sourceState === "complete" ? "enabled" : "unknown";
+  return {
+    projectState,
+    analysisCoverage,
+    configTarget: config?.mode ?? null,
+    reason,
+    missingPrerequisites,
+    runtimeEvidence: { status: "not-requested", behaviorVerified: false },
+  };
+}
+
+function toolInputSchema(
+  schema: Record<string, unknown>,
+): StandardSchemaWithJSON<unknown, CheckedToolArguments> {
+  const { types: _types, ...standard } = fromJsonSchema(schema)["~standard"];
+  const fields = Object.keys((schema.properties ?? {}) as object).join(", ");
+  return {
+    "~standard": {
+      ...standard,
+      async validate(args: unknown): Promise<{ value: CheckedToolArguments }> {
+        const result = await standard.validate(args);
+        // Route invalid inputs to the normal tool failure envelope. They never reach the tool callback.
+        return {
+          value: result.issues
+            ? {
+                ok: false,
+                failure: createAssistantFailure(
+                  "VEXT_VALIDATION_FAILED",
+                  `Invalid tool arguments. Check the schema for the supported fields: ${fields}.`,
+                ),
+              }
+            : { ok: true, value: result.value },
+        };
+      },
+    },
+  };
 }
 
 function jsonSchema<T>(schema: Record<string, unknown>) {
-  return fromJsonSchema<T>(schema);
+  const standard = fromJsonSchema<T>(schema)["~standard"];
+  return {
+    "~standard": {
+      ...standard,
+      async validate(args: unknown) {
+        const result = await standard.validate(args);
+        return result.issues
+          ? {
+              issues: [
+                {
+                  message:
+                    "VEXT_VALIDATION_FAILED: Invalid prompt arguments. Check the prompt's declared fields.",
+                },
+              ],
+            }
+          : result;
+      },
+    },
+  };
 }
 
 function boundedResponse(data: unknown) {
@@ -1065,7 +1188,9 @@ export function parseMcpCliArgs(args: string[]): {
         help = true;
         break;
       default:
-        throw new Error(`[vextjs] Unknown vext mcp argument: ${arg}`);
+        throw new Error(
+          "[vextjs] Unknown vext mcp argument. Run vext mcp --help.",
+        );
     }
   }
   return { rootDir, help };

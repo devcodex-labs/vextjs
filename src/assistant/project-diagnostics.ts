@@ -2,6 +2,7 @@ import { inspectSourceQuality } from "../tooling/diagnostics/code-quality.js";
 import { inspectStaticJobs } from "./jobs-inspection.js";
 import { existsSync } from "node:fs";
 import { readProjectFile } from "../lib/project/read-project-file.js";
+import { readMcpManagedFile } from "../tooling/project-index/mcp-source-policy.js";
 import {
   collectProjectStaticDiagnostics,
   domainSourceFiles,
@@ -47,27 +48,60 @@ export function collectVextProjectDiagnostics(
   options: {
     includeGenerated?: boolean;
     configTarget?: VextMcpConfigTarget;
+    publicOnly?: boolean;
   } = {},
 ): VextMcpProjectDiagnostic[] {
   const diagnostics: VextMcpProjectDiagnostic[] = [];
-  const context = { view, roles };
+  const analysisRoles = options.publicOnly
+    ? roles.map((role) =>
+        role.mode === "loader" &&
+        role.runtimePath &&
+        !role.externalRootId &&
+        !role.unresolved
+          ? {
+              ...role,
+              path: path
+                .relative(rootDir, role.runtimePath)
+                .split(path.sep)
+                .join("/"),
+            }
+          : role,
+      )
+    : roles;
+  const context = { view, roles: analysisRoles };
   diagnostics.push(
-    ...collectProjectStaticDiagnostics(view, roles, {
+    ...collectProjectStaticDiagnostics(view, analysisRoles, {
       configTarget: options.configTarget,
+      publicOnly: options.publicOnly,
     }).map((diagnostic) => ({
       ...diagnostic,
       affectedCapabilityIds:
         diagnostic.domain === "routes"
-          ? ["C03", "C04", "C13", "C26", "C27"]
-          : ["C08", "C12", "C20", "C28"],
+          ? [
+              "fw.http.routes",
+              "fw.http.validation",
+              "fw.docs.openapi",
+              "guide.mcp.recipes",
+            ]
+          : [
+              "fw.data.models",
+              "fw.config.layers",
+              "fw.http.rate-limit",
+              "cli.application",
+            ],
     })),
   );
   collectServiceDiagnostics(context, diagnostics);
-  collectConfigDiagnostics(context, diagnostics, options.configTarget);
+  collectConfigDiagnostics(
+    context,
+    diagnostics,
+    options.configTarget,
+    options.publicOnly,
+  );
   for (const mode of selectedConfigModes(options.configTarget)) {
     const jobs = inspectStaticJobs(
       view,
-      projectStaticConfig(view, { mode }),
+      projectStaticConfig(view, { mode, publicOnly: options.publicOnly }),
       rootDir,
     );
     diagnostics.push(
@@ -75,7 +109,7 @@ export function collectVextProjectDiagnostics(
         projectDiagnostic({
           ...issue,
           message: `[${mode}] ${issue.message}`,
-          affectedCapabilityIds: ["C34"],
+          affectedCapabilityIds: ["fw.jobs.cron"],
         }),
       ),
     );
@@ -83,7 +117,9 @@ export function collectVextProjectDiagnostics(
   collectFrontendDiagnostics(context, diagnostics);
   collectTestDiagnostics(context, diagnostics);
   if (options.includeGenerated !== false)
-    diagnostics.push(...readServiceManifestDiagnostics(rootDir));
+    diagnostics.push(
+      ...readServiceManifestDiagnostics(rootDir, options.publicOnly),
+    );
   diagnostics.push(...readPackageDiagnostics(context));
   return diagnostics;
 }
@@ -105,7 +141,11 @@ function collectServiceDiagnostics(
             "Service code appears to define driver-like database helper types or cast app.db locally.",
           recommendedAction:
             "Keep database contracts in MonSQLize model definitions or src/types/server/** type-only files, and keep services focused on business methods.",
-          affectedCapabilityIds: ["C05", "C08", "C25", "C26"],
+          affectedCapabilityIds: [
+            "fw.modules.services",
+            "fw.data.models",
+            "guide.mcp.recipes",
+          ],
         }),
       );
     }
@@ -116,6 +156,7 @@ function collectConfigDiagnostics(
   context: DiagnosticContext,
   diagnostics: VextMcpProjectDiagnostic[],
   configTarget: VextMcpConfigTarget | undefined,
+  publicOnly?: boolean,
 ): void {
   for (const file of domainSourceFiles(context.view, context.roles, "config")) {
     const source = context.view.read(file.rootId, file.path);
@@ -129,12 +170,16 @@ function collectConfigDiagnostics(
             "An imported Redis adapter is constructed while the config module is evaluated.",
           recommendedAction:
             "Review connection ownership and use a supported lazy factory when configuration must be loaded without opening connections.",
-          affectedCapabilityIds: ["C12", "C19", "C21"],
+          affectedCapabilityIds: [
+            "fw.config.layers",
+            "fw.http.cache",
+            "fw.security.auth",
+          ],
         }),
       );
   }
   for (const mode of selectedConfigModes(configTarget)) {
-    const config = projectStaticConfig(context.view, { mode });
+    const config = projectStaticConfig(context.view, { mode, publicOnly });
     const sourceFile = config.sourceFiles.at(-1);
     const prefix = mode === "production" ? "[production] " : "";
     const mcp = config.field("dev.mcp");
@@ -152,7 +197,7 @@ function collectConfigDiagnostics(
           message: `${prefix}The upload MIME policy includes SVG.`,
           recommendedAction:
             "Review the application's intended validation and serving behavior for SVG uploads.",
-          affectedCapabilityIds: ["C21", "C22"],
+          affectedCapabilityIds: ["fw.security.auth", "fw.http.upload"],
         }),
       );
     if (mcp.state === "known") {
@@ -166,7 +211,7 @@ function collectConfigDiagnostics(
             message: prefix + normalized.failure.message,
             recommendedAction:
               "Correct the declared dev.mcp configuration before host synchronization or startup.",
-            affectedCapabilityIds: ["C12", "C29"],
+            affectedCapabilityIds: ["fw.config.layers", "cli.mcp"],
           }),
         );
     }
@@ -206,7 +251,11 @@ function collectFrontendDiagnostics(
             "A browser form posts directly to an API path; JSON APIs, CSRF, and generated clients may need an explicit boundary decision.",
           recommendedAction:
             "Use Vext frontend navigation/Form helpers for page actions, or document the JSON API/CSRF contract on the matching route.",
-          affectedCapabilityIds: ["C09", "C13", "C21"],
+          affectedCapabilityIds: [
+            "fw.frontend.render",
+            "fw.docs.openapi",
+            "fw.security.auth",
+          ],
         }),
       );
     }
@@ -230,7 +279,7 @@ function collectTestDiagnostics(
             "A test contains a placeholder assertion that does not verify framework or application behavior.",
           recommendedAction:
             "Replace placeholder assertions with route, service, model, job, or browser behavior checks before accepting the generated candidate.",
-          affectedCapabilityIds: ["C15", "C26", "C27"],
+          affectedCapabilityIds: ["fw.testing.app", "guide.mcp.recipes"],
         }),
       );
     }
@@ -260,6 +309,7 @@ function collectProjectSourceFiles(
 
 function readServiceManifestDiagnostics(
   rootDir: string,
+  publicOnly = false,
 ): VextMcpProjectDiagnostic[] {
   const diagnostics: VextMcpProjectDiagnostic[] = [];
   for (const relative of [
@@ -268,7 +318,7 @@ function readServiceManifestDiagnostics(
   ]) {
     const absolute = path.join(rootDir, relative);
     if (!existsSync(absolute)) continue;
-    const manifest = readJsonObject(rootDir, relative);
+    const manifest = readJsonObject(rootDir, relative, publicOnly);
     if (!manifest) continue;
     const incomplete = collectIncompleteManifestSources(manifest).slice(0, 10);
     if (manifest.complete === false || incomplete.length) {
@@ -278,12 +328,16 @@ function readServiceManifestDiagnostics(
           code: "VEXT_MCP_SERVICE_DEPENDENCY_ANALYSIS_INCOMPLETE",
           sourceFile: relative,
           message:
-            incomplete.length > 0
+            incomplete.length > 0 && !publicOnly
               ? `Service dependency analysis is incomplete for ${incomplete.join(", ")}.`
               : "Service dependency analysis manifest is marked incomplete.",
           recommendedAction:
-            "Run host-side typegen/doctor or inspect the listed services for dynamic service access before accepting generated code.",
-          affectedCapabilityIds: ["C05", "C16", "C27"],
+            "Review the managed service manifest and run host-side typegen or Doctor before accepting generated code.",
+          affectedCapabilityIds: [
+            "fw.modules.services",
+            "fw.cli.build",
+            "guide.mcp.recipes",
+          ],
         }),
       );
     }
@@ -352,7 +406,11 @@ function readPackageDiagnostics(
         "The dev script points to a local stability workaround instead of the framework dev command.",
       recommendedAction:
         "Prefer `vext dev` once the underlying framework issue is fixed; keep workaround scripts documented when they are intentionally retained.",
-      affectedCapabilityIds: ["C15", "C16", "C28"],
+      affectedCapabilityIds: [
+        "fw.testing.app",
+        "fw.cli.build",
+        "cli.application",
+      ],
     }),
   ];
 }
@@ -369,9 +427,11 @@ function projectDiagnostic(
 function readJsonObject(
   rootDir: string,
   relative: string,
+  publicOnly: boolean,
 ): Record<string, unknown> | null {
   try {
-    const content = readProjectFile(rootDir, relative, 2 * 1024 * 1024);
+    const read = publicOnly ? readMcpManagedFile : readProjectFile;
+    const content = read(rootDir, relative, 2 * 1024 * 1024);
     if (content === null) return null;
     const value = JSON.parse(content.toString("utf8")) as unknown;
     return value && typeof value === "object" && !Array.isArray(value)

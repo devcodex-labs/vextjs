@@ -19,6 +19,10 @@ describe("reviewed public surface coverage", () => {
       "config:frontend.i18n.clientLoad",
       "docs-source:locale",
       "symbol:vextjs/frontend#useVextI18n",
+      "member:VextApp#getValidator",
+      "member:VextRequest#valid",
+      "member:VextPublicResponse#download",
+      "member:VextAdapter#registerRoute",
     ]) {
       expect(
         surface.some((item) => item.id === id),
@@ -30,6 +34,7 @@ describe("reviewed public surface coverage", () => {
       "config:newOption",
       "cli:newCommand",
       "docs-source:newKind",
+      "member:VextPublicResponse#newMethod",
     ]) {
       expect(
         validatePublicSurface(

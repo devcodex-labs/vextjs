@@ -23,24 +23,30 @@ export interface StaticConfigProjection {
   sourceFiles: string[];
   providerState: "absent" | "unknown";
   warnings: string[];
+  publicOnly: boolean;
   field(path: string): StaticFact;
 }
 
 /** 与运行时扩展名及 default→profile→local 顺序一致；不执行 bootstrap provider。 */
 export function projectStaticConfig(
   view: SourceView,
-  options: { profile?: string; mode?: RuntimeMode } = {},
+  options: { profile?: string; mode?: RuntimeMode; publicOnly?: boolean } = {},
 ): StaticConfigProjection {
   const mode = options.mode ?? "development";
   const profile =
     options.profile ??
     resolveConfigProfile({
+      env: options.publicOnly ? {} : undefined,
       command:
         mode === "production" ? "start" : mode === "test" ? "test" : "dev",
     }).profile;
   const extensions = ["ts", "js", "mjs", "cjs"];
   const sourceFiles: string[] = [];
   const warnings: string[] = [];
+  if (options.publicOnly && mode !== "production")
+    warnings.push(
+      "Configuration facts describe public declarations. Effective development configuration is unknown because MCP excludes the local layer.",
+    );
   const invalidLayers: Array<{ file: string; reason: string }> = [];
   let value: StaticValue = absentStaticValue();
   const selected = (name: string) =>
@@ -50,7 +56,7 @@ export function projectStaticConfig(
   for (const name of new Set([
     "default",
     profile,
-    ...(mode === "production" ? [] : ["local"]),
+    ...(mode === "production" || options.publicOnly ? [] : ["local"]),
   ])) {
     const file = selected(name);
     if (!file) {
@@ -64,7 +70,12 @@ export function projectStaticConfig(
       view.read(ASSISTANT_SOURCE_ROOT, file)!,
     );
     if (layer.kind === "invalid")
-      invalidLayers.push({ file, reason: layer.reason });
+      invalidLayers.push({
+        file,
+        reason: options.publicOnly
+          ? "Invalid configuration source syntax."
+          : layer.reason,
+      });
     const baseMiddlewareValue = staticMember(value, "middlewares");
     const baseMiddleware = staticFact(baseMiddlewareValue, sourceFiles);
     const layerMiddleware = staticFact(staticMember(layer, "middlewares"), [
@@ -97,7 +108,9 @@ export function projectStaticConfig(
         } catch (error) {
           value.fields.set("middlewares", {
             kind: "invalid",
-            reason: String(error),
+            reason: options.publicOnly
+              ? "Middleware configuration could not be projected."
+              : String(error),
           });
         }
       } else if (
@@ -130,6 +143,7 @@ export function projectStaticConfig(
     sourceFiles,
     providerState,
     warnings,
+    publicOnly: options.publicOnly === true,
     field(fieldPath) {
       // 所有层都必须先成功加载；后续字段覆盖不能使语法错误恢复为有效配置。
       if (invalidLayers.length)

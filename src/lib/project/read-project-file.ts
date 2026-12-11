@@ -34,6 +34,7 @@ export function readProjectFile(
   rootDir: string,
   relativeFile: string,
   maxBytes?: number,
+  acceptRealPath?: (absolute: string) => boolean,
 ): Buffer | null {
   if (
     maxBytes !== undefined &&
@@ -46,6 +47,15 @@ export function readProjectFile(
   const file = resolvePathInside(rootDir, relativeFile, "project file", {
     realpath: true,
   });
+  if (
+    acceptRealPath &&
+    !acceptRealPath(assertRealPathInside(rootDir, file, "project file"))
+  ) {
+    throw new ProjectFileReadError(
+      relativeFile,
+      "outside the selected read scope",
+    );
+  }
   let before: BigIntStats;
   try {
     before = fs.lstatSync(file, { bigint: true });
@@ -80,7 +90,13 @@ export function readProjectFile(
         "changed",
       );
     }
-    assertRealPathInside(rootDir, file, "project file");
+    const real = assertRealPathInside(rootDir, file, "project file");
+    if (acceptRealPath && !acceptRealPath(real)) {
+      throw new ProjectFileReadError(
+        relativeFile,
+        "outside the selected read scope",
+      );
+    }
     const size = Number(before.size);
     const bytes = Buffer.allocUnsafe(size);
     let offset = 0;

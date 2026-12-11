@@ -49,6 +49,7 @@
           ]
         },
         "sourceMode": { "enum": ["auto", "baseline"] },
+        "configTarget": { "enum": ["development", "production"] },
         "refresh": { "type": "boolean" },
         "limit": { "type": "integer", "minimum": 1, "maximum": 200 },
         "cursor": { "type": "string" },
@@ -81,7 +82,11 @@
       "type": "object",
       "additionalProperties": false,
       "required": ["capability"],
-      "properties": { "capability": { "type": "string", "minLength": 1 } }
+      "properties": {
+        "capability": { "type": "string", "minLength": 1 },
+        "configTarget": { "enum": ["development", "production"] },
+        "expectedIdentity": { "$ref": "#/$defs/expectedIdentity" }
+      }
     },
     "generateChanges": {
       "type": "object",

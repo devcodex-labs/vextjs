@@ -13,7 +13,7 @@ const advice: VextMcpProjectDiagnostic = {
   evidence: "review",
   message: "Review a database helper.",
   recommendedAction: "Review the actual model API.",
-  affectedCapabilityIds: ["C05"],
+  affectedCapabilityIds: ["fw.modules.services"],
 };
 describe("MCP effective diagnostic policy", () => {
   it("does not treat inherited object properties as implemented rule ids", () => {

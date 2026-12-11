@@ -146,11 +146,19 @@ Recipe 是有明确范围的候选生成器。RCP-10 不自动生成完整浏览
 
 配置读回匹配、Skill 元数据正确，只证明文件状态。TOML 检查明确为受管块文本匹配，不代表整份 TOML 已由宿主解析。Skill discovery、connection 与 taskUsage 仍为 unverified，直到宿主提供实际发现和调用证据。通过宿主调用 `vext_project_inspect`，比对 rootDir、projectId 和 `implementation.loadedDigest`；在本次验收记录保留 Tool 调用、候选 SHA、宿主命令和结果。不能从文件存在反推模型已使用 MCP，也不能据此断言之前未启用。
 
-脚手架生成的 `src/config/bootstrap.ts` 默认是 `defineBootstrapConfig({ providers: [] })`，不会遮蔽 `dev.mcp` 静态声明，也不会阻止 `vext mcp sync` 写入宿主配置。只有 bootstrap provider 非空、动态或无法静态证明为空时，MCP 才把配置视为可能被启动期 provider 覆盖，并要求保留 unknown 证据。
+脚手架生成的 `src/config/bootstrap.ts` 默认为 `defineBootstrapConfig({ providers: [] })`，因此可以检查公开的 `dev.mcp` 声明。MCP 返回公开配置的声明事实，实际生效配置保留为未知。MCP 跳过私有配置和环境文件，不执行 provider。项目和工作区源码事实、脚本名及受管运行状态仍可查询。完整配置对象、脚本正文和原始运行消息由宿主按需查看。
 
 框架构建在 `dist/.implementation.json` 写入完成标记。MCP 固定加载时摘要；磁盘清单变化返回 restart-required，构建中/缺失/损坏返回 unverified，不能继续给出可应用候选。维护框架时 `npm run build` 生成 ESM+CJS；`build:esm` 和 `dev`（watch）只生成 ESM，`build:cjs` 要求已有与源码对应的 ESM。需要完整本地安装行为时使用 build。直接运行 tsc 不发布完整实现清单。
 
 CLI `sourceBuild` 检查仅在框架源码存在时比较构建输入，源码改动未 build 会提示 build-required。生产安装包不要求有 src。日常 MCP 请求只读取小清单；它是受管构建的身份记录，不是对手工篡改 dist 的完整性审计。重建后在宿主重新连接，再读取 Tool 的加载摘要；框架不会终止宿主进程。
+
+## 框架知识与项目证据
+
+通过 `vext_knowledge_search` 查询稳定 ID，例如 `fw.http.routes`、`api.http-context`、`struct.routes` 或 `VEXT-ARCH-001`。结果标出知识版本，附框架源码及官方文档。官方规则引用保留原有力度和中英文来源。
+
+`vext_project_inspect` 支持 `configTarget: "development"` 或 `"production"`。结构中的 `placementPath` 表示建议或项目选定的放置位置，`loaderPath` 表示静态可知的 Loader 源码目录。路由事实提供 Loader 文件、实际定义文件及静态可识别的渲染目标。页面 ID 用于渲染，URL 由已注册路由负责。
+
+`vext_capability_check` 分别报告知识版本的 `frameworkSupport`、`applicability`、`projectState`、`analysisCoverage` 和 `runtimeEvidence`。未评估 Graph 条件时，适用性为未知。项目事实区分声明的依赖范围、本地解析入口对应的版本、缺失或无法确认的安装。公开配置可说明所选目标的明确禁用声明，动态值、私有配置层和运行覆盖仍需宿主核实。
 
 ## 多服务与多进程运行信息
 
@@ -160,7 +168,7 @@ CLI `sourceBuild` 检查仅在框架源码存在时比较构建输入，源码�
 
 单次最多遍历 200 个目录项、读取每文件 1 MiB、累计 8 MiB；events/reloads/workers 各保留最近 200/100/200 项。展示另有响应预算，缩小 limit 不会把不完整采集变成完整。越界链接、非法 schema、归属不一致、读写变化或超限会返回 invalid/partial 和原因；不返回原始日志。
 
-快照的 updatedAt 不是心跳：liveness 保持 unverified。sourceRevision 只有来源契约一致且实际提供时才比较；当前启动入口未持有与 MCP 全部输入同域的摘要，因此保留 null/unverified，不为诊断追加全量源码扫描。文件存在不能证明服务活着，文件缺失也不能证明它已停止。
+工具在 `runtimeEvidence` 中提供记录证据，进程存活和实际行为仍待验证。只有来源契约一致且实际提供 revision 时才比较源码新鲜度。当前启动入口没有覆盖 MCP 输入集的摘要，因此 sourceRevision 保留为 null。
 
 同一 owner 的更新按序合并，随机临时文件在成功/失败后清理。正常关闭写 stopped；启动时仅清理同项目、已 stopped 至少 24 小时且 PID 已不存在的记录，最多检查 200 项。未知归属、未知存活或非正常退出记录保留；达到上限时由宿主确认实际进程后手动清理对应文件。旧 `.vext/runtime/snapshot.json` 仅返回 legacy/unverified 提示，不参与 v2 证据判定。MCP 仍不启动/重启/停止业务服务，也不执行 Job。
 
@@ -173,6 +181,7 @@ MCP 遇到这种明显的根对象混用会要求补充或改正输入；项目�
 ## 生成后仍需验证的集成边界
 
 - 定时任务 Recipe 只生成显式 Cron 定义，一文件一个有限默认Job，业务数据由handler调用Service查询；不生成interval、队列或payload schema。使用createTestJobScheduler测试计划规则，再按实际部署分别验证内置Cluster或共享Redis协调。
+- MCP Jobs 检查返回公开声明的 `declaredEnabled` 及静态推导的时区和协调信息。实际调度状态保留为 `unknown`，由宿主在目标部署中验证。
 - 定时任务等待必要 onReady 成功；内置 Cluster 的 Worker 还需通过清单检查并获得 Master 激活后才注册 Timer。Master 收齐激活确认后报告整体就绪，不承诺所有 Worker 同时放行。单个内置 Cluster 无需 Redis，独立应用需要共同协调时显式共享 Jobs Redis；任务级 leaseTtl 优先于全局。静态检查不能证明实际就绪或执行，handler 仍需协作取消和业务幂等。
 - API 字段级 `{ type: "boolean" }`、`{ enum: ["draft", "published"] }` 要与真实运行校验一致，不能转换成带有 type/enum 子字段的对象。整个请求位置仍是 DSL 字段表；完整根 JSON Schema 不可与它混淆。
 - 若生成登录、编辑或图片页面，宿主仍需按业务验证退出/401 的状态清理、保存成功但刷新失败的反馈、SSR 图片早于 hydration 失败等场景；这些是消费者验收责任，不是 Recipe 自动提供的行为。

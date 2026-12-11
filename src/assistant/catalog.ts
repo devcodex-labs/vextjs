@@ -1,4 +1,7 @@
 import { createHash } from "node:crypto";
+import frameworkKnowledge from "./knowledge/framework.json" with { type: "json" };
+import officialRules from "./knowledge/official-rules.json" with { type: "json" };
+import { STRUCTURE_KNOWLEDGE } from "./structure-knowledge.js";
 import { catalogDomains } from "./catalog-domains.js";
 import {
   normalizeAnalysisDomain,
@@ -61,6 +64,9 @@ export interface VextMcpCatalogItem {
   body: string;
   status: "available" | "partial" | "planned";
   sourceRefs: string[];
+  localizedTitles?: { en: string; zh: string };
+  level?: string;
+  frameworkSupport?: FrameworkSupport;
   relatedIds?: string[];
   limitations?: string[];
   domains?: AnalysisDomain[];
@@ -108,157 +114,56 @@ export const VEXT_MCP_WORKFLOWS: VextMcpCatalogItem[] = [
   ),
 ];
 
-export const VEXT_MCP_CAPABILITIES: VextMcpCatalogItem[] = [
-  capability(
-    "C01",
-    "项目身份与固定根",
-    "固定服务根、版本、上下文修订和策略摘要。",
+export type FrameworkSupport =
+  | "supported"
+  | "partial"
+  | "experimental"
+  | "planned"
+  | "excluded"
+  | "removed"
+  | "unknown";
+
+const frameworkItems: VextMcpCatalogItem[] = frameworkKnowledge.map((item) => ({
+  id: item.id,
+  kind: item.id.startsWith("fw.") ? "capability" : "knowledge",
+  title: item.title,
+  summary: item.body,
+  body: item.body,
+  status: "available",
+  domains: [item.domain as AnalysisDomain],
+  sourceRefs: [
+    ...item.sources,
+    ...item.documents.flatMap((slug) =>
+      ["en", "zh"].map((locale) => `website/docs/${locale}/${slug}.md`),
+    ),
+  ],
+  ...(item.id.startsWith("fw.")
+    ? { frameworkSupport: "supported" as const }
+    : {}),
+  limitations: [item.limit],
+}));
+
+export const VEXT_MCP_CAPABILITIES = frameworkItems.filter(
+  (item) => item.kind === "capability",
+);
+
+const officialRuleItems: VextMcpCatalogItem[] = officialRules.map((item) => ({
+  id: item.id,
+  kind: "rule",
+  title: item.title.en,
+  localizedTitles: item.title,
+  summary: item.title.en,
+  body: `${item.id} [${item.level}] ${item.title.en} / ${item.title.zh}`,
+  level: item.level,
+  status: "available",
+  domains: [item.domain as AnalysisDomain],
+  sourceRefs: Object.values(item.sources).map(
+    (source) => `${source}#${item.anchor}`,
   ),
-  capability(
-    "C02",
-    "目录结构与角色发现",
-    "发现 routes/services/models/schemas/utils/shared-types/frontend/config/docs/mocks/jobs 等角色目录。",
-  ),
-  capability(
-    "C03",
-    "API 路由",
-    "识别 defineRoutes 路由、method/path/fullPath 与校验契约。",
-  ),
-  capability(
-    "C04",
-    "请求响应 schema",
-    "投影 schema-dsl、对象 schema 和 SymbolRef。",
-  ),
-  capability(
-    "C05",
-    "Service 与依赖图",
-    "识别 service 导出、嵌套 key 与服务依赖边。",
-  ),
-  capability(
-    "C06",
-    "Middleware",
-    "识别白名单、handler/factory、全局与路由挂载。",
-  ),
-  capability("C07", "Plugin", "识别插件 setup/onReady/onClose 与 app 扩展。"),
-  capability(
-    "C08",
-    "Models 与多数据库",
-    "识别 local/shared model、collection、pool/database、alias 和冲突。",
-  ),
-  capability(
-    "C09",
-    "Frontend 页面",
-    "识别 pages/layout/document/errors 与路由关联。",
-  ),
-  capability(
-    "C10",
-    "静态资源",
-    "识别 public/assets、构建产物边界和前后端隔离。",
-  ),
-  capability("C11", "Locales", "识别按功能模块组织的前后端 locales。"),
-  capability(
-    "C12",
-    "配置层",
-    "识别 default/profile/local/provider/CLI 配置来源。",
-  ),
-  capability(
-    "C13",
-    "OpenAPI 与 Docs",
-    "识别 OpenAPI、Docs 页面和机器可读文档入口。",
-  ),
-  capability(
-    "C14",
-    "Mock 数据与场景",
-    "识别 mock 数据、测试替身、HTTP/浏览器入口。",
-  ),
-  capability(
-    "C15",
-    "测试脚本",
-    "识别 unit/integration/e2e/build/typegen 等宿主执行脚本。",
-  ),
-  capability(
-    "C16",
-    "构建与 typegen",
-    "识别构建位置、类型生成、新鲜度与产物 owner。",
-  ),
-  capability(
-    "C17",
-    "Cluster 与重启",
-    "识别生产启动、rolling reload 和状态检查能力。",
-  ),
-  capability(
-    "C18",
-    "Runtime Bridge",
-    "读取框架运行时写入的项目内受管快照、worker 代次、reload 和事件。",
-  ),
-  capability("C19", "缓存", "识别 response-cache-kit 与路由缓存策略。"),
-  capability(
-    "C20",
-    "限流",
-    "识别 flex-rate-limit、内置 memory/redis store 和路由覆盖策略。",
-  ),
-  capability("C21", "安全与 CSRF", "识别 auth、csrf、安全头和 session 约束。"),
-  capability(
-    "C22",
-    "文件上传与 body parser",
-    "识别 multipart、bodyParser 和大小限制。",
-  ),
-  capability(
-    "C23",
-    "Monorepo workspace",
-    "识别 vext.workspace.json 服务、shared packages，并用于候选目录策略。",
-  ),
-  capability(
-    "C24",
-    "共享 contracts/models",
-    "识别共享包 sourceExports，并在候选校验中标注 shared package 来源。",
-  ),
-  capability("C25", "代码注释策略", "按项目语言和用户规范判断注释语言及密度。"),
-  capability(
-    "C26",
-    "变更草稿",
-    "为 17 条 Recipe 生成 create-only ChangeSet 候选并绑定项目身份。",
-  ),
-  capability(
-    "C27",
-    "候选校验",
-    "校验 changeSet/files 的身份、目录策略、已有文件、重复路径、编码、create-only 边界和生成内容质量，并返回文件级解释。",
-  ),
-  capability(
-    "C28",
-    "宿主操作流程",
-    "按项目静态诊断和候选目录角色输出启动、重启、测试、构建、部署等宿主流程建议；命令仍由宿主执行。",
-  ),
-  capability(
-    "C29",
-    "宿主配置同步",
-    "为 Codex/Claude/Cursor/VS Code/Grok 生成宿主 MCP 同步计划；当前可写 Codex 用户级配置、项目内 JSON/JSONC 宿主配置、TOML 受管块和 launcher，并返回写后回读校验与宿主刷新提示。",
-  ),
-  capability(
-    "C30",
-    "Skill/Workflow",
-    "提供可选逻辑 Skill 与 Tools-only 工作流等价路径；当前可通过 CLI 导出官方 Skill，并可通过 vext mcp sync --skill 写入项目内宿主 Skill 路径。",
-  ),
-  capability("C31", "资源与 Prompt", "注册固定 11 Resources 和 4 Prompts。"),
-  capability(
-    "C32",
-    "发布验收矩阵",
-    "维护发布前多平台、多宿主、同 tgz 验收证据；当前已接入同包 MCP stdio 安装烟测，真实宿主矩阵仍需发布阶段补齐。",
-    "partial",
-  ),
-  capability(
-    "C33",
-    "依赖知识",
-    "登记 schema-dsl、response-cache-kit、cache-hub、flex-rate-limit、esbuild、monsqlize、croner、ioredis、MCP SDK、React/ReactDOM 和 Oxc 的知识审查版本、实际安装适用性与 Vext 使用边界，可通过 knowledge 搜索。",
-  ),
-  capability(
-    "C34",
-    "Job",
-    "静态识别一文件一任务的有限 Cron 声明、自动 Local/内置 Cluster Master IPC/Redis 协调、单任务 leaseTtl、测试 helper 和文档入口；静态结果不证明实际握手、激活或运行；不提供队列、重试或停机补跑。",
-  ),
-];
+}));
 
 export const VEXT_MCP_RULES: VextMcpCatalogItem[] = [
+  ...officialRuleItems,
   rule(
     "R01",
     "fixed-root",
@@ -293,12 +198,16 @@ export const VEXT_MCP_RULES: VextMcpCatalogItem[] = [
 
 export function buildMcpCatalog() {
   const items = [
-    ...VEXT_MCP_CAPABILITIES,
+    ...frameworkItems,
+    ...STRUCTURE_KNOWLEDGE,
     ...VEXT_MCP_RULES,
     ...VEXT_MCP_KNOWLEDGE,
     ...VEXT_MCP_RECIPES,
     ...VEXT_MCP_WORKFLOWS,
-  ].map((item) => ({ ...item, domains: catalogDomains(item.id) }));
+  ].map((item) => ({
+    ...item,
+    domains: item.domains ?? catalogDomains(item.id),
+  }));
   const digest = createHash("sha256")
     .update(JSON.stringify(items))
     .digest("hex");
@@ -342,7 +251,7 @@ export function searchMcpCatalog(
   matches = matches.filter(
     (item) =>
       (!kinds.size || kinds.has(item.kind)) &&
-      (domain === "all" || catalogDomains(item.id).includes(domain)),
+      (domain === "all" || item.domains?.includes(domain)),
   );
   const locale = input.locale ?? "zh";
   return {
@@ -372,37 +281,21 @@ export function searchMcpCatalog(
         : item,
     ),
     unknownIds,
+    totalMatches: matches.length,
+    truncated: matches.length > limit,
   };
 }
 
 function scoreCatalogItem(item: VextMcpCatalogItem, query: string): number {
   if (!query) return 1;
   const haystack =
-    `${item.id} ${item.title} ${item.summary} ${item.body}`.toLowerCase();
+    `${item.id} ${item.title} ${item.summary} ${item.body} ${item.sourceRefs.join(" ")}`.toLowerCase();
   if (item.id.toLowerCase() === query) return 100;
   if (haystack.includes(query)) return 20 + query.length;
   return query
     .split(/\s+/)
     .filter(Boolean)
     .reduce((score, token) => score + (haystack.includes(token) ? 3 : 0), 0);
-}
-
-function capability(
-  id: string,
-  title: string,
-  summary: string,
-  status: VextMcpCatalogItem["status"] = "available",
-): VextMcpCatalogItem {
-  return {
-    id,
-    domains: catalogDomains(id),
-    kind: "capability",
-    title,
-    summary,
-    body: `${title}：${summary}`,
-    status,
-    sourceRefs: ["vext://catalog/capabilities"],
-  };
 }
 
 function rule(id: string, title: string, summary: string): VextMcpCatalogItem {

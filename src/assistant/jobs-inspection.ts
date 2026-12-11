@@ -17,6 +17,9 @@ import { defineJob } from "../lib/jobs/define-job.js";
 import { validateJobsConfig } from "../lib/config-loader.js";
 import type { VextJobDefinitionInput } from "../lib/jobs/types.js";
 
+export const MCP_JOBS_UNKNOWN_REASON =
+  "Effective Jobs configuration is unknown. Review the public declarations and static prerequisites, then verify scheduling in the selected deployment.";
+
 export function inspectStaticJobs(
   view: SourceView,
   projection: StaticConfigProjection,
@@ -37,7 +40,11 @@ export function inspectStaticJobs(
     fieldStates[key] = fact.state;
     if (fact.state === "known") value[key] = fact.value;
     else if (fact.state !== "absent")
-      warnings.push(`jobs.${key}: ${fact.state}; ${fact.reason ?? ""}`);
+      warnings.push(
+        projection.publicOnly
+          ? `jobs.${key}: ${fact.state}; review the public declaration.`
+          : `jobs.${key}: ${fact.state}; ${fact.reason ?? ""}`,
+      );
   }
   const source = projection.sourceFiles.at(-1);
   const issues: {
@@ -63,7 +70,10 @@ export function inspectStaticJobs(
       "config.jobs",
     );
   } catch (cause) {
-    error("VEXT_MCP_JOBS_CONFIG_INVALID", String(cause));
+    error(
+      "VEXT_MCP_JOBS_CONFIG_INVALID",
+      projection.publicOnly ? "Invalid Jobs configuration." : String(cause),
+    );
   }
   let directory = "src/jobs";
   try {
@@ -79,7 +89,10 @@ export function inspectStaticJobs(
       .split(path.sep)
       .join("/");
   } catch (cause) {
-    error("VEXT_MCP_JOBS_CONFIG_INVALID", String(cause));
+    error(
+      "VEXT_MCP_JOBS_CONFIG_INVALID",
+      projection.publicOnly ? "Invalid Jobs source directory." : String(cause),
+    );
   }
   const selection = {
     include: strings(value.include),
@@ -106,12 +119,16 @@ export function inspectStaticJobs(
         view.read(file.rootId, file.path)!,
         { graph, rootId: file.rootId },
       );
-      warnings.push(...inspection.warnings);
+      if (projection.publicOnly && inspection.warnings.length)
+        warnings.push(`${file.path}: Job declarations are incomplete.`);
+      else warnings.push(...inspection.warnings);
       moduleShapes.push({ sourceFile: file.path, ...inspection.moduleShape });
       if (inspection.moduleShape.state === "unsupported")
         error(
           "VEXT_MCP_JOBS_DEFINITION_INVALID",
-          `${file.path}: ${inspection.moduleShape.reason}`,
+          projection.publicOnly
+            ? `${file.path}: Unsupported Job source declaration.`
+            : `${file.path}: ${inspection.moduleShape.reason}`,
           file.path,
         );
       return inspection.definitions.map((metadata) => {
@@ -189,7 +206,11 @@ export function inspectStaticJobs(
         };
       });
     } catch (cause) {
-      warnings.push(`${file.path}: ${String(cause)}`);
+      warnings.push(
+        projection.publicOnly
+          ? `${file.path}: Job source could not be analyzed.`
+          : `${file.path}: ${String(cause)}`,
+      );
       return [];
     }
   });
@@ -205,7 +226,9 @@ export function inspectStaticJobs(
         if (previous)
           error(
             "VEXT_MCP_JOBS_DEFINITION_INVALID",
-            `Duplicate job name ${job.name}: ${previous} and ${job.sourceFile}. Disabled definitions also require unique names.`,
+            projection.publicOnly
+              ? "Job name duplicates another definition. Disabled definitions also require unique names."
+              : `Duplicate job name ${job.name}: ${previous} and ${job.sourceFile}. Disabled definitions also require unique names.`,
             job.sourceFile,
           );
         names.set(job.name, job.sourceFile);
@@ -250,7 +273,9 @@ export function inspectStaticJobs(
       } catch (cause) {
         error(
           "VEXT_MCP_JOBS_DEFINITION_INVALID",
-          `${job.sourceFile}#${job.exportName}: ${String(cause)}`,
+          projection.publicOnly
+            ? "Invalid Job declaration. Check the name, cron, timezone and handler in the source."
+            : `${job.sourceFile}#${job.exportName}: ${String(cause)}`,
           job.sourceFile,
         );
       }
@@ -263,13 +288,17 @@ export function inspectStaticJobs(
   const prerequisites: string[] = [];
   if (globallyDisabled)
     prerequisites.push(
-      "jobs.enabled is false; project scheduling is disabled.",
+      projection.publicOnly
+        ? "The public configuration declares jobs.enabled as false."
+        : "jobs.enabled is false; project scheduling is disabled.",
     );
   else {
     if (!active.length)
       prerequisites.push(
         jobs.length
-          ? "No statically known enabled job is present."
+          ? projection.publicOnly
+            ? "No public Job declaration is statically eligible for scheduling."
+            : "No statically known enabled job is present."
           : "No statically proven job definition is present.",
       );
     if (
@@ -318,15 +347,17 @@ export function inspectStaticJobs(
       .filter((issue) => issue.severity === "error")
       .map((issue) => issue.message),
   );
-  const state: "enabled" | "partial" | "unknown" = hasErrors
-    ? "partial"
-    : globallyDisabled
-      ? "unknown"
-      : warnings.length
-        ? "partial"
-        : active.length
-          ? "enabled"
-          : "unknown";
+  const state: "enabled" | "partial" | "unknown" = projection.publicOnly
+    ? "unknown"
+    : hasErrors
+      ? "partial"
+      : globallyDisabled
+        ? "unknown"
+        : warnings.length
+          ? "partial"
+          : active.length
+            ? "enabled"
+            : "unknown";
   return {
     jobs,
     moduleShapes,
@@ -352,8 +383,9 @@ export function inspectStaticJobs(
       projectState: state,
       missingPrerequisites: [...new Set(prerequisites)],
       runtimeVerified: false,
-      reason:
-        state === "enabled"
+      reason: projection.publicOnly
+        ? MCP_JOBS_UNKNOWN_REASON
+        : state === "enabled"
           ? "Enabled declarations and statically known startup prerequisites were found; host execution is unverified."
           : "Scheduling is disabled, absent, invalid or lacks static evidence. See missing prerequisites and diagnostics.",
     },

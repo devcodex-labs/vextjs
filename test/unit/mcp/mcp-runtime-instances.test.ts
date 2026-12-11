@@ -9,6 +9,7 @@ import {
   writeFile,
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
+import fs from "node:fs";
 import path from "node:path";
 import { expect, it, vi } from "vitest";
 import {
@@ -81,7 +82,7 @@ it("keeps application instances separate even in the same process and merges con
     const summary = await inspect();
     expect(summary.data.pageInfo.total).toBe(4);
     expect(summary.data.runtimeIdentity).toBeNull();
-    expect(summary.data.evidence).toMatchObject({
+    expect(summary.data.runtimeEvidence).toMatchObject({
       ownership: "verified",
       liveness: "unverified",
       sourceFreshness: "unverified",
@@ -98,7 +99,60 @@ it("keeps application instances separate even in the same process and merges con
     ).toHaveLength(4);
     expect(
       (await inspect({ instanceId: identities[0]!.instanceId })).data.snapshot,
-    ).toMatchObject({ summary: { key0: 0, key39: 39 } });
+    ).toMatchObject({ summary: { state: "ready" } });
+    expect(JSON.stringify(summary)).not.toContain("key39");
+  }));
+
+it("counts only eligible managed runtime records in the normal fixture", async () =>
+  fixture(async (rootDir, inspect) => {
+    const runtimeIdentity = createRuntimeSnapshotIdentity(
+      rootDir,
+      "development",
+    );
+    await writeRuntimeSnapshot({
+      rootDir,
+      runtimeIdentity,
+      summary: { state: "ready", port: 4100 },
+    });
+    const directory = path.join(rootDir, RUNTIME_SNAPSHOT_DIRECTORY);
+    const excluded = [
+      ["pending", path.join(directory, "pending.tmp")],
+      ["nonSnapshot", path.join(directory, "notes.txt")],
+      ["unregisteredName", path.join(directory, "status.json")],
+      [
+        "legacyWithCurrentSnapshot",
+        path.join(rootDir, ".vext/runtime/snapshot.json"),
+      ],
+    ] as const;
+    for (const [, file] of excluded) await writeFile(file, "{}");
+    const opens = vi.spyOn(fs, "openSync");
+    try {
+      const result = await inspect();
+      expect(result.data.snapshot).toMatchObject({
+        summary: { state: "ready", port: 4100 },
+      });
+      expect(result.data.availability).toBe("partial");
+      const count = (file: string) =>
+        opens.mock.calls.filter(([name]) => name === file).length;
+      const counts = {
+        current: count(
+          path.join(directory, runtimeIdentity.instanceId + ".json"),
+        ),
+        ...Object.fromEntries(
+          excluded.map(([category, file]) => [category, count(file)]),
+        ),
+      };
+      expect(counts).toEqual({
+        current: 1,
+        pending: 0,
+        nonSnapshot: 0,
+        unregisteredName: 0,
+        legacyWithCurrentSnapshot: 0,
+      });
+      console.info("MCP managed runtime file opens", counts);
+    } finally {
+      opens.mockRestore();
+    }
   }));
 
 it("binds cursors to project, snapshot contents, selected instance and section", async () =>
@@ -201,8 +255,9 @@ it("bounds instance inventory, collections, and individual response/file bytes",
       summary: { large: "x".repeat(270 * 1024) },
     });
     const large = await inspect();
-    expect(large.data.gap).toBe("VEXT_RESPONSE_LIMIT");
-    expect(large.data.snapshot).toBeNull();
+    expect(large.data.gap).toBeNull();
+    expect(large.data.snapshot).toMatchObject({ summary: {} });
+    expect(JSON.stringify(large)).not.toContain("xxxxx");
     expect(Buffer.byteLength(JSON.stringify(large))).toBeLessThan(4096);
     const dir = path.join(rootDir, RUNTIME_SNAPSHOT_DIRECTORY);
     await Promise.all(

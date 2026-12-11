@@ -1,0 +1,375 @@
+[
+  {
+    "id": "fw.runtime.app",
+    "domain": "runtime",
+    "title": "Application lifecycle / 应用生命周期",
+    "body": "createApp constructs the application and exposes hooks and services. bootstrap starts the configured server. Register extensions before readiness and release owned resources on close.",
+    "documents": [
+      "api/app",
+      "guide/hooks",
+      "guide/logger",
+      "guide/error-handling",
+      "guide/request-context"
+    ],
+    "sources": ["src/lib/app.ts", "src/lib/bootstrap.ts", "src/types/hooks.ts"],
+    "limit": "Use request context within the lifecycle; do not retain request-scoped state in singleton services."
+  },
+  {
+    "id": "fw.http.routes",
+    "domain": "routes",
+    "title": "HTTP routing / 路由",
+    "body": "Import defineRoutes from vextjs and default-export defineRoutes(app => { app.get('/ping', (req, res) => res.json({ ok: true })); }). The Loader combines a file prefix and the registered subpath. Request, Response, redirects, streaming and file sends use the selected adapter's public contract.",
+    "documents": ["api/route-definition"],
+    "sources": [
+      "src/lib/define-routes.ts",
+      "src/lib/router-loader.ts",
+      "src/types/request.ts",
+      "src/types/response.ts"
+    ],
+    "limit": "A business module can be explicitly imported or re-exported by a Loader facade. Its physical directory alone does not register a route."
+  },
+  {
+    "id": "fw.http.adapters",
+    "domain": "runtime",
+    "title": "HTTP adapters / HTTP 适配器",
+    "body": "The native, Hono, Fastify, Express and Koa adapters share the Vext request/response contract. A custom adapter implements VextAdapter and supplies the documented registration and lifecycle operations.",
+    "documents": ["guide/adapters"],
+    "sources": ["src/types/adapter.ts", "src/adapters/native/index.ts"],
+    "limit": "Adapter-specific transport behavior and optional dependencies follow the adapter guide. Exercise affected adapters when changing shared behavior."
+  },
+  {
+    "id": "fw.http.validation",
+    "domain": "routes",
+    "title": "Request validation / 请求验证",
+    "body": "Use RouteOptions.validate with a DSL field map for locations such as query and body, then consume req.valid(location). Use RouteOptions.responses for status-specific response schema, with the selector and serialization rules in the route reference.",
+    "documents": ["guide/validation", "api/route-definition"],
+    "sources": [
+      "src/lib/validate-middleware.ts",
+      "src/lib/schema-adapter.ts",
+      "src/lib/response-serializer.ts"
+    ],
+    "limit": "Body validation is optional. A whole-object JSON Schema is not a DSL field map; a different validator must be explicitly installed and verified."
+  },
+  {
+    "id": "fw.http.fetch",
+    "domain": "routes",
+    "title": "Fetch and proxy / 出站请求和代理",
+    "body": "app.fetch(input, init?) returns a Fetch Response. Use app.fetch.create(options) for reusable defaults and app.fetch.proxy() with a named configured target or a direct URL. Follow the timeout, retry and cancellation contract of the selected method.",
+    "documents": ["api/fetch"],
+    "sources": ["src/lib/fetch.ts"],
+    "limit": "Inspect the upstream status before consuming a normal Fetch Response and keep cancellation tied to the request lifecycle."
+  },
+  {
+    "id": "fw.http.upload",
+    "domain": "routes",
+    "title": "Multipart and body parsing / 上传与请求体",
+    "body": "Use the documented route multipart option for upload parsing. Apply body size and multipart limits and consume the request fields defined by the selected mode.",
+    "documents": ["api/route-definition"],
+    "sources": ["src/types/route.ts", "src/types/request.ts"],
+    "limit": "The ordinary body parser and multipart parsing have distinct contracts. Keep mutable uploads outside public assets."
+  },
+  {
+    "id": "fw.modules.services",
+    "domain": "services",
+    "title": "Service discovery / 服务加载",
+    "body": "The Service Loader registers service exports under nested keys derived from source files. Use app.services and the documented dependency declarations for startup ordering.",
+    "documents": ["guide/services"],
+    "sources": ["src/lib/service-loader.ts", "src/lib/service-dependencies.ts"],
+    "limit": "Keep local functions private unless consumers require a shared or public contract. Export files under the actual Loader root for convention registration."
+  },
+  {
+    "id": "fw.modules.middleware",
+    "domain": "middlewares",
+    "title": "Middleware / 中间件",
+    "body": "Define middleware with the documented handler or factory form. Register through the configured whitelist and select global or route mounting in the proper order.",
+    "documents": ["guide/middleware"],
+    "sources": ["src/lib/middleware-loader.ts"],
+    "limit": "A middleware definition only supplies an implementation. The mount and its options determine where it runs."
+  },
+  {
+    "id": "fw.modules.plugins",
+    "domain": "plugins",
+    "title": "Plugins and extensions / 插件与扩展",
+    "body": "Use definePlugin for framework lifecycle extensions. The Loader orders dependencies, then setup, readiness and close follow the documented plugin contract.",
+    "documents": ["guide/plugins", "guide/hooks"],
+    "sources": ["src/lib/plugin-loader.ts", "src/types/plugin.ts"],
+    "limit": "Use app.extend for documented app extension points. Close resources owned by the plugin and leave injected external clients to their owners."
+  },
+  {
+    "id": "fw.data.models",
+    "domain": "models",
+    "title": "Database and models / 模型与数据库",
+    "body": "Vext integrates MonSQLize through the configured database plugin. Resolve app.db and the exact Loader model key for the selected database/pool and collection. Consult K05 for the reviewed upstream contract.",
+    "documents": ["guide/database"],
+    "sources": ["src/lib/plugins/monsqlize"],
+    "limit": "An installed peer or a model file does not establish connectivity. Transaction and query guarantees depend on the actual upstream version and deployment."
+  },
+  {
+    "id": "fw.security.auth",
+    "domain": "middlewares",
+    "title": "Authentication and authorization / 认证与鉴权",
+    "body": "Use the route auth contract and app guard registration together. Public routes, named requirements and the permission-core example have distinct applicability. Security headers, CORS and CSRF have their own configuration.",
+    "documents": ["examples/permission-core-auth", "api/route-definition"],
+    "sources": [
+      "src/lib/auth.ts",
+      "src/lib/csrf.ts",
+      "src/lib/security-headers.ts"
+    ],
+    "limit": "OpenAPI security metadata and runtime guards serve different consumers. Session, CSRF and guard configuration must be assessed independently."
+  },
+  {
+    "id": "fw.security.sessions",
+    "domain": "middlewares",
+    "title": "Cookies and sessions / Cookie 与会话",
+    "body": "Use configured cookie/session behavior and the selected store. Route options and the server configuration define when session and CSRF assertions apply.",
+    "documents": ["guide/cookies-session"],
+    "sources": ["src/lib/session.ts"],
+    "limit": "A store declaration does not prove state is shared across processes. Verify expiry and revocation in the selected deployment."
+  },
+  {
+    "id": "fw.http.cache",
+    "domain": "configuration",
+    "title": "Response caching / 响应缓存",
+    "body": "Use the documented route cache option and app cache configuration. In-process caching and configured cache-hub storage have different sharing behavior.",
+    "documents": ["api/config", "api/route-definition"],
+    "sources": ["src/lib/middlewares/route-cache.ts"],
+    "limit": "Cache scope depends on keys, headers and deployment. Keep personalized responses out of shared cache unless the policy safely varies them."
+  },
+  {
+    "id": "fw.http.rate-limit",
+    "domain": "configuration",
+    "title": "Rate limiting / 限流",
+    "body": "Rate limiting supports the documented global and route overrides and built-in memory or Redis stores. Inspect the route and the configured store together.",
+    "documents": ["api/config"],
+    "sources": ["src/lib/rate-limit"],
+    "limit": "The memory store is process-local. A configured Redis store must be verified through the host in the applicable deployment."
+  },
+  {
+    "id": "fw.docs.openapi",
+    "domain": "docs",
+    "title": "OpenAPI and Docs / 文档与契约",
+    "body": "Route options contribute to OpenAPI operations. Separate docs metadata, runtime request/response schemas and the configured Docs sources. Docs source kinds use the public registry contract.",
+    "documents": ["guide/openapi"],
+    "sources": ["src/lib/openapi", "src/lib/docs/types.ts"],
+    "limit": "Runtime authorization and schemas continue to apply independently of documentation visibility."
+  },
+  {
+    "id": "fw.jobs.cron",
+    "domain": "jobs",
+    "title": "Scheduled Jobs / 定时任务",
+    "body": "Use one default defineJob({ name, cron, handler }) per source file. Cron uses job timezone, global timezone, then UTC. Single processes use local scheduling; trusted internal clusters can use Master IPC; independent replicas need a shared Redis target. Test with createTestJobScheduler.",
+    "documents": ["api/jobs", "guide/jobs", "specification/jobs"],
+    "sources": [
+      "src/lib/jobs/job-loader.ts",
+      "src/lib/jobs",
+      "src/testing/index.ts"
+    ],
+    "limit": "No queue, retry or downtime replay. A public declaration or static prerequisite cannot verify effective scheduling, coordination or side effects."
+  },
+  {
+    "id": "fw.frontend.render",
+    "domain": "frontend",
+    "title": "React rendering / React 页面渲染",
+    "body": "A Vext route owns the URL and calls res.render with a registered page ID. Supported rendering includes SSR, streaming or CSR as configured, plus hydration, nested layouts and navigation. Follow the selected data and error boundaries.",
+    "documents": ["frontend/data-flow", "frontend/render-data-and-cache"],
+    "sources": [
+      "src/frontend/index.ts",
+      "src/frontend/runtime/renderer.ts",
+      "src/frontend/tooling/render-registry-writer.ts"
+    ],
+    "limit": "A page filename does not create a URL. Use a real browser test for hydration and transitions; RSC, Server Actions and PPR are outside the framework contract."
+  },
+  {
+    "id": "fw.frontend.client",
+    "domain": "frontend",
+    "title": "Typed frontend client / 前端类型化客户端",
+    "body": "The generated client consumes the API contract. Follow frontend data-flow and client docs to integrate loading, error and revalidation behavior with the declared route and schemas.",
+    "documents": ["frontend/api-client-and-contracts"],
+    "sources": ["src/frontend/contract"],
+    "limit": "Do not import backend services or models into browser code. Type generation does not validate runtime data or browser behavior."
+  },
+  {
+    "id": "fw.frontend.assets",
+    "domain": "frontend",
+    "title": "Style and assets / 样式与资源",
+    "body": "Import styles and processed media through their documented entry points, including vextjs/style. Use publicDir for fixed URL files. The frontend build produces the client bundle and configured asset references.",
+    "documents": ["frontend/styles-and-assets", "frontend/build-and-deploy"],
+    "sources": [
+      "src/frontend/style",
+      "src/frontend/tooling",
+      "src/frontend/deploy"
+    ],
+    "limit": "Generated assets belong to the build. Configure deployment and verify URLs, integrity and caching in the deployment."
+  },
+  {
+    "id": "fw.frontend.i18n",
+    "domain": "i18n",
+    "title": "Frontend locale / 前端本地化",
+    "body": "frontend.i18n.source resolves relative to frontend.root. Frontend bundles expose the documented useVextI18n and client-loading modes; align server locale and hydration.",
+    "documents": ["frontend/i18n", "frontend/configuration"],
+    "sources": [
+      "src/frontend/tooling/config-resolver.ts",
+      "src/frontend/tooling/render-registry-writer.ts"
+    ],
+    "limit": "Directory placement does not enable frontend locale handling. Project configuration and runtime locale selection are separate."
+  },
+  {
+    "id": "fw.locale.backend",
+    "domain": "i18n",
+    "title": "Backend locale / 后端本地化",
+    "body": "The backend locale Loader resolves locale.directory using the backend configuration contract. Configure locale resolution and use the documented request translation API.",
+    "documents": ["guide/i18n"],
+    "sources": ["src/lib/i18n-loader.ts", "src/lib/project/layout.ts"],
+    "limit": "Backend locale data and frontend i18n.source are separate configuration and runtime consumers."
+  },
+  {
+    "id": "fw.config.layers",
+    "domain": "configuration",
+    "title": "Configuration layers / 配置层",
+    "body": "Framework defaults merge with the application's configured layers, provider and explicit runtime overrides as described by the Config Loader and bootstrap reference. createTestApp supports explicit test overrides.",
+    "documents": ["api/config", "frontend/configuration"],
+    "sources": [
+      "src/lib/config-loader.ts",
+      "src/lib/bootstrap-config.ts",
+      "src/types/app.ts"
+    ],
+    "limit": "Static inspection reports public declarations, sources and target only. Dynamic providers and private values remain unknown."
+  },
+  {
+    "id": "fw.project.workspace",
+    "domain": "structure",
+    "title": "Workspace ownership / 工作区归属",
+    "body": "Current app selection determines dependency resolution and the service root. vext.workspace.json declares known services and shared source exports; consumers import shared modules through the declared exports.",
+    "documents": ["guide/mcp-generation"],
+    "sources": [
+      "src/tooling/project-index/workspace-sources.ts",
+      "src/tooling/project-index/dependencies.ts"
+    ],
+    "limit": "Workspace declarations identify ownership and visibility. A facade or configured Loader is still required for convention registration."
+  },
+  {
+    "id": "fw.testing.app",
+    "domain": "testing",
+    "title": "Testing / 应用测试",
+    "body": "Import createTestApp or createTestJobScheduler from vextjs/testing. Run selected configured tests from the host and close the application or scheduler created by the fixture.",
+    "documents": ["api/testing-api"],
+    "sources": ["src/testing/index.ts"],
+    "limit": "Static facts cannot replace HTTP, browser, datastore or deployment evidence."
+  },
+  {
+    "id": "fw.cli.build",
+    "domain": "runtime",
+    "title": "Build and type generation / 构建与类型生成",
+    "body": "vext build emits application artifacts using the configured output. Type generation writes declarations from the supported sources; verify freshness before starting built output.",
+    "documents": ["guide/build", "guide/cli"],
+    "sources": ["src/cli/build.ts", "src/cli/typegen.ts"],
+    "limit": "Edit source contracts rather than generated declarations. Build and start have distinct requirements and options."
+  },
+  {
+    "id": "fw.runtime.cluster",
+    "domain": "runtime",
+    "title": "Cluster and process lifecycle / 集群运行",
+    "body": "The built-in Cluster coordinates worker readiness, health and rolling reload according to its CLI and configuration contract. Use the selected process management commands for the current deployment.",
+    "documents": ["guide/cluster", "guide/cli"],
+    "sources": ["src/lib/cluster", "src/cli/start.ts", "src/cli/reload.ts"],
+    "limit": "A runtime record describes framework observations, not the result of a real request or guaranteed service readiness."
+  },
+  {
+    "id": "fw.diagnostics.records",
+    "domain": "runtime",
+    "title": "Managed runtime records / 受管运行记录",
+    "body": "vext_runtime_inspect reads bounded framework-managed records for the selected app. Use Doctor for supported local diagnostics and inspect the actual startup/build mode.",
+    "documents": ["guide/cli", "guide/mcp-generation"],
+    "sources": ["src/mcp/runtime-snapshot-reader.ts", "src/cli/doctor.ts"],
+    "limit": "A record's existence, timestamp or identity does not verify behavior; runtime logs and execution remain with the Host."
+  },
+  {
+    "id": "cli.application",
+    "domain": "runtime",
+    "title": "Vext CLI / 命令行",
+    "body": "Use vext create to scaffold, vext dev for development, vext build before production startup, and vext doctor for diagnosis. Consult command help for actual flags and paths for the selected command.",
+    "documents": ["guide/cli"],
+    "sources": ["src/cli/index.ts"],
+    "limit": "Select the app's installed CLI. Existing project scripts and flags need verification before the Host runs them."
+  },
+  {
+    "id": "cli.mcp",
+    "domain": "runtime",
+    "title": "MCP and optional Skill / MCP 与可选 Skill",
+    "body": "vext mcp serves the fixed project over stdio. Use vext mcp sync --check or --dry-run to preview supported host configuration, and vext mcp skill check to inspect the bundled Skill.",
+    "documents": ["guide/cli", "guide/mcp-generation"],
+    "sources": ["src/cli/mcp.ts", "src/assistant/skill.ts"],
+    "limit": "Configuration, discovery, connection and actual Host use are separate observations. The Host owns execution and writes."
+  },
+  {
+    "id": "api.app",
+    "domain": "runtime",
+    "title": "Application API / 应用 API",
+    "body": "Use VextApp for the public application surface, including service access, app extension, lifecycle hooks and the configured validator. AppInternals describes internal bootstrap wiring; use the documented public factories for application code.",
+    "documents": ["api/app"],
+    "sources": ["src/types/app.ts", "src/index.ts"],
+    "limit": "A lower-level exported factory does not automatically initialize configured application features."
+  },
+  {
+    "id": "api.request-validation",
+    "domain": "routes",
+    "title": "Validated request data / 请求验证数据",
+    "body": "Define validate.query or validate.body using the selected validator's field schema and read data from req.valid('query') or req.valid('body') after validation. See route examples for required markers and status codes.",
+    "documents": ["api/route-definition", "guide/validation"],
+    "sources": ["src/types/request.ts", "src/lib/validate-middleware.ts"],
+    "limit": "Only validated locations are available through req.valid. Direct body or query parsing has a separate contract."
+  },
+  {
+    "id": "cfg.frontend",
+    "domain": "frontend",
+    "title": "Frontend settings / 前端配置",
+    "body": "frontend.root is project-relative, page settings and i18n.source are frontend-relative, and frontend.entry is project-relative. pages.document defaults under pages.dir. The default browser entry is generated.",
+    "documents": ["frontend/configuration"],
+    "sources": [
+      "src/lib/project/layout.ts",
+      "src/frontend/tooling/config-resolver.ts"
+    ],
+    "limit": "Static settings report the selected public source. Host build/runtime controls the effective version and output."
+  },
+  {
+    "id": "migration.framework",
+    "domain": "runtime",
+    "title": "Framework migration / 版本迁移",
+    "body": "Review MIGRATION.md and the installed Vext version before applying changes to released APIs, config or package entry points. Check supported Node and the appropriate ESM/CJS and optional peer contracts in the package manifest.",
+    "documents": [],
+    "sources": ["MIGRATION.md", "package.json"],
+    "limit": "The framework version, MCP output contract and declared dependency range identify different things."
+  },
+  {
+    "id": "boundary.framework",
+    "domain": "structure",
+    "title": "Framework boundaries / 框架边界",
+    "body": "The documented frontend uses route-owned React rendering; Jobs is Cron-only. MCP provides knowledge, facts and candidate assistance, while the Host implements, applies and runs the application.",
+    "documents": [
+      "specification/index",
+      "frontend/data-flow",
+      "guide/jobs",
+      "guide/mcp-generation"
+    ],
+    "sources": ["README.md", "src/frontend/index.ts", "src/lib/jobs"],
+    "limit": "No Server Actions, RSC, PPR, queue, automatic retries, arbitrary shell, or runtime behavior verification by MCP."
+  },
+  {
+    "id": "guide.mcp.recipes",
+    "domain": "structure",
+    "title": "MCP recipes and static checks / 配方与静态检查",
+    "body": "Use the existing recipes when a scaffold matches the work. Inspect relevant project structure, then review and validate the candidate with the Host's actual tests and checks.",
+    "documents": ["guide/mcp-generation"],
+    "sources": ["src/assistant/recipe-registry.ts", "src/mcp/server.ts"],
+    "limit": "A candidate or static result is development guidance. It grants no write authority and does not prove application behavior."
+  },
+  {
+    "id": "api.http-context",
+    "domain": "routes",
+    "title": "Request and response context / 请求响应上下文",
+    "body": "The handler uses VextRequest and VextPublicResponse. Read req.valid('query') after query validation and attach cancellation to req.signal. res.json applies the configured envelope and matching response schema; res.text, res.stream, res.download and res.redirect have their own signatures. stream(readable, contentType?) defaults to application/octet-stream; redirect(url, status?) defaults to 302 and supports 301, 302, 303, 307 and 308. res.status(code) is chainable.",
+    "documents": ["api/context"],
+    "sources": ["src/types/request.ts", "src/types/response.ts"],
+    "limit": "HEAD and 204 have no body. SSE and upgrade are optional plugin extensions. Use the documented parser and request shape instead of internal raw body hooks."
+  }
+]

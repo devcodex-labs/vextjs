@@ -138,8 +138,10 @@ describe("Vext MCP assistant contracts", () => {
       parseMcpToolInput("vext_knowledge_search", { query: "job" }).ok,
     ).toBe(true);
     expect(
-      parseMcpToolInput("vext_knowledge_search", { query: "job", ids: ["C34"] })
-        .ok,
+      parseMcpToolInput("vext_knowledge_search", {
+        query: "job",
+        ids: ["fw.jobs.cron"],
+      }).ok,
     ).toBe(false);
     expect(
       parseMcpToolInput("vext_generate_changes", {

@@ -10,6 +10,10 @@ import { inspectSourceQuality } from "../tooling/diagnostics/code-quality.js";
 import { isPathInside } from "../lib/path-boundary.js";
 import { existsSync } from "node:fs";
 import { canonicalPath, resolvePathInside } from "../lib/path-boundary.js";
+import {
+  isMcpPublicPath,
+  isMcpPublicSource,
+} from "../tooling/project-index/mcp-source-policy.js";
 import { parseSourceSyntax } from "../lib/source-syntax.js";
 import { normalizeSourcePath } from "../tooling/source-view/policy.js";
 import { overlaySourceView } from "../tooling/source-view/view.js";
@@ -369,18 +373,29 @@ function validateCandidateFiles(
         `${file.path} belongs to the protected ${protectedRole.id} role.`,
       );
     let identityPath = normalizeSourcePath(file.path);
-    if (project) {
+    const publicSource = isMcpPublicSource(file.path);
+    if (!publicSource)
+      fileIssues.push("Candidate must use an ordinary public source path.");
+    if (project && publicSource) {
       try {
         identityPath = canonicalPath(
           resolvePathInside(project.identity.rootDir, file.path, "candidate", {
             realpath: true,
           }),
         );
-      } catch (error) {
-        fileIssues.push(error instanceof Error ? error.message : String(error));
+        if (!isMcpPublicPath(project.identity.rootDir, identityPath))
+          fileIssues.push("Candidate must use an ordinary public source path.");
+      } catch {
+        fileIssues.push(
+          "Candidate path must remain inside the verified project root.",
+        );
       }
     }
-    if (project && existsSync(path.join(project.identity.rootDir, file.path))) {
+    if (
+      project &&
+      publicSource &&
+      existsSync(path.join(project.identity.rootDir, file.path))
+    ) {
       fileIssues.push(
         `${file.path} already exists; create-only candidates must not overwrite files.`,
       );
@@ -470,6 +485,7 @@ function validateCandidateFiles(
             );
             for (const item of collectProjectStaticDiagnostics(overlay, roles, {
               configTarget,
+              publicOnly: true,
             })) {
               if (
                 !changedFiles.has(item.sourceFile ?? "") &&
@@ -492,9 +508,9 @@ function validateCandidateFiles(
           diagnostics.push(...result.errors);
           missingEvidence.push(...result.missingEvidence);
         }
-      } catch (error) {
+      } catch {
         diagnostics.push(
-          error instanceof Error ? error.message : String(error),
+          "Candidate analysis could not be completed. Inspect the submitted paths and source.",
         );
       }
     }
@@ -630,8 +646,10 @@ function candidateSyntaxIssues(filePath: string, content: string): string[] {
     else if (filePath.endsWith(".json"))
       JSON.parse(content.replace(/^\uFEFF/u, ""));
     return [];
-  } catch (error) {
-    return [error instanceof Error ? error.message : String(error)];
+  } catch {
+    return [
+      `${filePath}: Invalid candidate syntax. Check this source in the host editor.`,
+    ];
   }
 }
 

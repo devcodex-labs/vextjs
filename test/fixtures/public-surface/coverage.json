@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "purpose": "B阶段公开面到现行文档的审核映射。C阶段必须逐项绑定知识能力；本文件不声明MCP已实现。新增/删除公开条目必须显式复审，检查器不自动更新此基线。",
+  "purpose": "Reviewed mapping from current framework contracts to bilingual official sources and stable assistant knowledge. Additions, removals and behavior changes require source review.",
   "groups": [
     {
       "document": "api/app",
@@ -56,7 +56,8 @@
         "symbol:vextjs#VextUserConfig",
         "symbol:vextjs#VextValidator",
         "symbol:vextjs#createApp"
-      ]
+      ],
+      "knowledgeRefs": ["api.app", "fw.runtime.app"]
     },
     {
       "document": "api/config",
@@ -294,6 +295,11 @@
         "config:trustProxy",
         "symbol:vextjs#VextPluginConfig",
         "config:adapter.supportsSocketHandoff"
+      ],
+      "knowledgeRefs": [
+        "fw.config.layers",
+        "fw.http.cache",
+        "fw.http.rate-limit"
       ]
     },
     {
@@ -313,7 +319,8 @@
         "symbol:vextjs#VextFetchProxyOptions",
         "symbol:vextjs#VextFetchProxyTargetConfig",
         "symbol:vextjs#createVextFetch"
-      ]
+      ],
+      "knowledgeRefs": ["fw.http.fetch"]
     },
     {
       "document": "api/jobs",
@@ -333,7 +340,8 @@
         "symbol:vextjs/testing#CreateTestJobSchedulerOptions",
         "symbol:vextjs/testing#TestJobScheduler",
         "symbol:vextjs/testing#createTestJobScheduler"
-      ]
+      ],
+      "knowledgeRefs": ["fw.jobs.cron"]
     },
     {
       "document": "api/route-definition",
@@ -353,6 +361,11 @@
         "symbol:vextjs#VextRequest",
         "symbol:vextjs#VextResponse",
         "symbol:vextjs#defineRoutes"
+      ],
+      "knowledgeRefs": [
+        "fw.http.routes",
+        "fw.http.validation",
+        "fw.http.upload"
       ]
     },
     {
@@ -372,7 +385,8 @@
         "symbol:vextjs/testing#TestResponse",
         "symbol:vextjs/testing#TestResponseHeaderValue",
         "symbol:vextjs/testing#createTestApp"
-      ]
+      ],
+      "knowledgeRefs": ["fw.testing.app"]
     },
     {
       "document": "examples/permission-core-auth",
@@ -400,7 +414,8 @@
         "symbol:vextjs#createInvalidAuthContext",
         "symbol:vextjs#normalizeAuthRequirement",
         "symbol:vextjs#setRequestAuth"
-      ]
+      ],
+      "knowledgeRefs": ["fw.security.auth"]
     },
     {
       "document": "frontend/api-client-and-contracts",
@@ -422,7 +437,8 @@
         "symbol:vextjs/frontend#VextSchemaIRV1",
         "symbol:vextjs/frontend#createVextApiClient",
         "symbol:vextjs/frontend#isVextApiError"
-      ]
+      ],
+      "knowledgeRefs": ["fw.frontend.client"]
     },
     {
       "document": "frontend/build-and-deploy",
@@ -436,7 +452,8 @@
         "symbol:vextjs/frontend#createMockDeployAdapter",
         "symbol:vextjs/frontend#deployFrontendAssets",
         "symbol:vextjs/frontend#joinUploadKey"
-      ]
+      ],
+      "knowledgeRefs": ["fw.frontend.assets"]
     },
     {
       "document": "frontend/configuration",
@@ -690,7 +707,8 @@
         "symbol:vextjs/frontend#createFrontendRenderMiddleware",
         "symbol:vextjs/frontend#createFrontendRenderer",
         "symbol:vextjs/frontend#defineFrontendAdapter"
-      ]
+      ],
+      "knowledgeRefs": ["cfg.frontend", "fw.frontend.i18n"]
     },
     {
       "document": "frontend/data-flow",
@@ -732,7 +750,8 @@
         "symbol:vextjs/frontend#useFetcher",
         "symbol:vextjs/frontend#useNavigation",
         "symbol:vextjs/frontend#useRouteData"
-      ]
+      ],
+      "knowledgeRefs": ["fw.frontend.render"]
     },
     {
       "document": "frontend/i18n",
@@ -743,7 +762,8 @@
         "symbol:vextjs/frontend#VextRenderContext",
         "symbol:vextjs/frontend#VextRenderProvider",
         "symbol:vextjs/frontend#useVextI18n"
-      ]
+      ],
+      "knowledgeRefs": ["fw.frontend.i18n"]
     },
     {
       "document": "frontend/render-data-and-cache",
@@ -762,7 +782,8 @@
         "symbol:vextjs/frontend#createFreshnessKeyDigest",
         "symbol:vextjs/frontend#getFrontendFreshnessStore",
         "symbol:vextjs/frontend#invalidateFrontendFreshness"
-      ]
+      ],
+      "knowledgeRefs": ["fw.frontend.render"]
     },
     {
       "document": "frontend/styles-and-assets",
@@ -801,7 +822,8 @@
         "symbol:vextjs/style#setVar",
         "symbol:vextjs/style#style",
         "symbol:vextjs/style#vars"
-      ]
+      ],
+      "knowledgeRefs": ["fw.frontend.assets"]
     },
     {
       "document": "guide/adapters",
@@ -824,7 +846,8 @@
         "symbol:vextjs/adapters/native#nativeAdapter",
         "symbol:vextjs#VextAdapterFactory",
         "symbol:vextjs#VextAdapterRuntimeContext"
-      ]
+      ],
+      "knowledgeRefs": ["fw.http.adapters"]
     },
     {
       "document": "guide/build",
@@ -860,7 +883,8 @@
         "symbol:vextjs#resolveEntryFile",
         "symbol:vextjs#setupShutdown",
         "symbol:vextjs#writeStartupProfileJson"
-      ]
+      ],
+      "knowledgeRefs": ["fw.cli.build"]
     },
     {
       "document": "guide/cli",
@@ -968,7 +992,8 @@
         "cli:typegen:--write-manifest",
         "cli:typegen:-C",
         "cli:typegen:-h"
-      ]
+      ],
+      "knowledgeRefs": ["cli.application", "cli.mcp"]
     },
     {
       "document": "guide/cluster",
@@ -1003,7 +1028,8 @@
         "symbol:vextjs#resolveWorkerCount",
         "symbol:vextjs#workerMain",
         "symbol:vextjs#writePidFile"
-      ]
+      ],
+      "knowledgeRefs": ["fw.runtime.cluster"]
     },
     {
       "document": "guide/cookies-session",
@@ -1040,7 +1066,8 @@
         "symbol:vextjs#serializeClearCookie",
         "symbol:vextjs#serializeCookie",
         "symbol:vextjs#session"
-      ]
+      ],
+      "knowledgeRefs": ["fw.security.sessions"]
     },
     {
       "document": "guide/database",
@@ -1054,7 +1081,8 @@
         "symbol:vextjs#VextMonSQLizeOptions",
         "symbol:vextjs#createMonSQLizePlugin",
         "symbol:vextjs#shouldLoadMonSQLize"
-      ]
+      ],
+      "knowledgeRefs": ["fw.data.models"]
     },
     {
       "document": "guide/error-handling",
@@ -1072,7 +1100,8 @@
         "symbol:vextjs#VextValidationFieldError",
         "symbol:vextjs#createDefaultThrow",
         "symbol:vextjs#createErrorHandler"
-      ]
+      ],
+      "knowledgeRefs": ["fw.runtime.app"]
     },
     {
       "document": "guide/hooks",
@@ -1087,13 +1116,15 @@
         "symbol:vextjs#VextResponseBeforePatch",
         "symbol:vextjs#VextResponseKind",
         "symbol:vextjs#VextRouteHookInfo"
-      ]
+      ],
+      "knowledgeRefs": ["fw.runtime.app"]
     },
     {
       "document": "guide/i18n",
       "contract": "后端locale目录投影、消息错误和每app隔离。",
       "limits": "支持语言需配置；可信全局DSL扩展不等于可隔离任意第三方全局修改。",
-      "items": ["symbol:vextjs#loadI18n"]
+      "items": ["symbol:vextjs#loadI18n"],
+      "knowledgeRefs": ["fw.locale.backend"]
     },
     {
       "document": "guide/jobs",
@@ -1120,7 +1151,8 @@
         "config:jobs.redis.namespace",
         "config:jobs.redis.keyPrefix",
         "config:jobs.redis.leaseTtl"
-      ]
+      ],
+      "knowledgeRefs": ["fw.jobs.cron"]
     },
     {
       "document": "guide/cli",
@@ -1138,7 +1170,8 @@
         "cli:mcp:--root",
         "cli:mcp:--skill",
         "cli:mcp:-h"
-      ]
+      ],
+      "knowledgeRefs": ["cli.application", "cli.mcp"]
     },
     {
       "document": "guide/logger",
@@ -1157,7 +1190,8 @@
         "symbol:vextjs#createStdoutSink",
         "symbol:vextjs#getLoggerLifecycle",
         "symbol:vextjs#normalizeVextLogger"
-      ]
+      ],
+      "knowledgeRefs": ["fw.runtime.app"]
     },
     {
       "document": "guide/middleware",
@@ -1202,7 +1236,8 @@
         "symbol:vextjs#responseWrapper",
         "symbol:vextjs#securityHeaders",
         "symbol:vextjs#validateMiddlewareRefs"
-      ]
+      ],
+      "knowledgeRefs": ["fw.modules.middleware"]
     },
     {
       "document": "guide/openapi",
@@ -1305,7 +1340,8 @@
         "docs-source:service",
         "docs-source:style",
         "docs-source:utils"
-      ]
+      ],
+      "knowledgeRefs": ["fw.docs.openapi"]
     },
     {
       "document": "guide/plugins",
@@ -1318,7 +1354,8 @@
         "symbol:vextjs#defineAppExtensions",
         "symbol:vextjs#definePlugin",
         "symbol:vextjs#loadPlugins"
-      ]
+      ],
+      "knowledgeRefs": ["fw.modules.plugins"]
     },
     {
       "document": "guide/request-context",
@@ -1327,7 +1364,8 @@
       "items": [
         "symbol:vextjs#RequestContextStore",
         "symbol:vextjs#requestContext"
-      ]
+      ],
+      "knowledgeRefs": ["fw.runtime.app"]
     },
     {
       "document": "guide/services",
@@ -1336,7 +1374,8 @@
       "items": [
         "symbol:vextjs#LoadServicesOptions",
         "symbol:vextjs#loadServices"
-      ]
+      ],
+      "knowledgeRefs": ["fw.modules.services"]
     },
     {
       "document": "guide/validation",
@@ -1356,7 +1395,113 @@
         "symbol:vextjs#VextValidationLocation",
         "symbol:vextjs#buildValidateMiddleware",
         "symbol:vextjs#schemaAdapter"
-      ]
+      ],
+      "knowledgeRefs": ["fw.http.validation"]
+    },
+    {
+      "document": "api/context",
+      "contract": "Handler request and public response members, including completion, optional extensions and response limits.",
+      "limits": "Raw body hooks are adapter/plugin internals; optional SSE and upgrade methods are present only when installed.",
+      "items": [
+        "member:VextPublicResponse#clearCookie",
+        "member:VextPublicResponse#cookie",
+        "member:VextPublicResponse#download",
+        "member:VextPublicResponse#headersSent",
+        "member:VextPublicResponse#json",
+        "member:VextPublicResponse#redirect",
+        "member:VextPublicResponse#render",
+        "member:VextPublicResponse#renderError",
+        "member:VextPublicResponse#setHeader",
+        "member:VextPublicResponse#sse",
+        "member:VextPublicResponse#status",
+        "member:VextPublicResponse#statusCode",
+        "member:VextPublicResponse#stream",
+        "member:VextPublicResponse#text",
+        "member:VextPublicResponse#upgrade",
+        "member:VextRequest#app",
+        "member:VextRequest#auth",
+        "member:VextRequest#body",
+        "member:VextRequest#cookie",
+        "member:VextRequest#cookies",
+        "member:VextRequest#csrfToken",
+        "member:VextRequest#files",
+        "member:VextRequest#headers",
+        "member:VextRequest#ip",
+        "member:VextRequest#locale",
+        "member:VextRequest#method",
+        "member:VextRequest#onClose",
+        "member:VextRequest#params",
+        "member:VextRequest#path",
+        "member:VextRequest#protocol",
+        "member:VextRequest#query",
+        "member:VextRequest#requestId",
+        "member:VextRequest#route",
+        "member:VextRequest#session",
+        "member:VextRequest#signal",
+        "member:VextRequest#t",
+        "member:VextRequest#url",
+        "member:VextRequest#valid"
+      ],
+      "knowledgeRefs": ["api.http-context"]
+    },
+    {
+      "document": "api/app",
+      "contract": "Application methods and registered extension contracts.",
+      "limits": "Internal bootstrap details and adapter-specific capabilities follow their own lifecycle and installation prerequisites.",
+      "items": [
+        "member:VextApp#adapter",
+        "member:VextApp#cache",
+        "member:VextApp#config",
+        "member:VextApp#delete",
+        "member:VextApp#extend",
+        "member:VextApp#fetch",
+        "member:VextApp#get",
+        "member:VextApp#getValidator",
+        "member:VextApp#head",
+        "member:VextApp#hooks",
+        "member:VextApp#logger",
+        "member:VextApp#onClose",
+        "member:VextApp#onReady",
+        "member:VextApp#options",
+        "member:VextApp#patch",
+        "member:VextApp#post",
+        "member:VextApp#put",
+        "member:VextApp#services",
+        "member:VextApp#setLogger",
+        "member:VextApp#setRateLimiter",
+        "member:VextApp#setRequestIdGenerator",
+        "member:VextApp#setThrow",
+        "member:VextApp#setValidator",
+        "member:VextApp#throw",
+        "member:VextApp#use"
+      ],
+      "knowledgeRefs": ["api.app", "fw.runtime.app", "fw.http.routes"]
+    },
+    {
+      "document": "guide/adapters",
+      "contract": "Custom adapter registration, listening and handler contracts.",
+      "limits": "Socket handoff is an adapter capability, not a universal deployment guarantee.",
+      "items": [
+        "member:VextAdapter#buildHandler",
+        "member:VextAdapter#listen",
+        "member:VextAdapter#name",
+        "member:VextAdapter#registerErrorHandler",
+        "member:VextAdapter#registerMiddleware",
+        "member:VextAdapter#registerNotFound",
+        "member:VextAdapter#registerRoute",
+        "member:VextAdapter#supportsSocketHandoff"
+      ],
+      "knowledgeRefs": ["fw.http.adapters"]
+    }
+  ],
+  "exclusions": [
+    {
+      "id": "member:VextRequest#_getRawBody",
+      "reason": "Adapter and custom parser internals marked @internal. Application handlers consume the documented request body and validated fields."
+    },
+    {
+      "id": "member:VextRequest#_getRawBodyBuffer",
+      "reason": "Adapter and custom parser internals marked @internal. Application handlers consume the documented request body and validated fields."
     }
   ]
 }

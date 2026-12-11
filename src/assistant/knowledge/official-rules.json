@@ -1,0 +1,772 @@
+[
+  {
+    "id": "VEXT-ARCH-001",
+    "domain": "structure",
+    "level": "must",
+    "title": {
+      "en": "Automatic entry points must follow their actual loader contracts",
+      "zh": "自动加载入口必须符合实际 Loader 合同"
+    },
+    "sources": {
+      "en": "website/docs/en/specification/architecture.md",
+      "zh": "website/docs/zh/specification/architecture.md"
+    },
+    "anchor": "vext-arch-001"
+  },
+  {
+    "id": "VEXT-ARCH-002",
+    "domain": "structure",
+    "level": "should",
+    "title": {
+      "en": "Organize ordinary modules around consumers and import them explicitly",
+      "zh": "普通模块按消费者组织并显式导入"
+    },
+    "sources": {
+      "en": "website/docs/en/specification/architecture.md",
+      "zh": "website/docs/zh/specification/architecture.md"
+    },
+    "anchor": "vext-arch-002"
+  },
+  {
+    "id": "VEXT-ARCH-003",
+    "domain": "structure",
+    "level": "should",
+    "title": {
+      "en": "Routes handle transport contracts; services organize reusable business logic",
+      "zh": "路由处理传输合同，服务组织可复用业务"
+    },
+    "sources": {
+      "en": "website/docs/en/specification/architecture.md",
+      "zh": "website/docs/zh/specification/architecture.md"
+    },
+    "anchor": "vext-arch-003"
+  },
+  {
+    "id": "VEXT-ARCH-004",
+    "domain": "structure",
+    "level": "must",
+    "title": {
+      "en": "Initialization code must respect when resources and services become available",
+      "zh": "初始化代码必须遵守资源与服务的可用时机"
+    },
+    "sources": {
+      "en": "website/docs/en/specification/architecture.md",
+      "zh": "website/docs/zh/specification/architecture.md"
+    },
+    "anchor": "vext-arch-004"
+  },
+  {
+    "id": "VEXT-ARCH-005",
+    "domain": "structure",
+    "level": "should",
+    "title": {
+      "en": "Resource creators should manage and release their resources",
+      "zh": "资源由创建者管理并在生命周期中释放"
+    },
+    "sources": {
+      "en": "website/docs/en/specification/architecture.md",
+      "zh": "website/docs/zh/specification/architecture.md"
+    },
+    "anchor": "vext-arch-005"
+  },
+  {
+    "id": "VEXT-ARCH-006",
+    "domain": "structure",
+    "level": "must",
+    "title": {
+      "en": "Job execution and page rendering use their own explicit entry points",
+      "zh": "任务运行与页面渲染使用各自的显式入口"
+    },
+    "sources": {
+      "en": "website/docs/en/specification/architecture.md",
+      "zh": "website/docs/zh/specification/architecture.md"
+    },
+    "anchor": "vext-arch-006"
+  },
+  {
+    "id": "VEXT-ARCH-007",
+    "domain": "structure",
+    "level": "should",
+    "title": {
+      "en": "Shared modules must respect browser and server dependency boundaries",
+      "zh": "共享模块保持浏览器与服务端依赖边界"
+    },
+    "sources": {
+      "en": "website/docs/en/specification/architecture.md",
+      "zh": "website/docs/zh/specification/architecture.md"
+    },
+    "anchor": "vext-arch-007"
+  },
+  {
+    "id": "VEXT-HTTP-001",
+    "domain": "routes",
+    "level": "must",
+    "title": {
+      "en": "A route module must provide a supported default export",
+      "zh": "路由模块必须提供受支持的默认导出"
+    },
+    "sources": {
+      "en": "website/docs/en/specification/http-and-routing.md",
+      "zh": "website/docs/zh/specification/http-and-routing.md"
+    },
+    "anchor": "vext-http-001"
+  },
+  {
+    "id": "VEXT-HTTP-002",
+    "domain": "routes",
+    "level": "must",
+    "title": {
+      "en": "A route factory must collect routes synchronously during loading",
+      "zh": "路由工厂必须在加载时同步收集路由"
+    },
+    "sources": {
+      "en": "website/docs/en/specification/http-and-routing.md",
+      "zh": "website/docs/zh/specification/http-and-routing.md"
+    },
+    "anchor": "vext-http-002"
+  },
+  {
+    "id": "VEXT-HTTP-003",
+    "domain": "routes",
+    "level": "should",
+    "title": {
+      "en": "Handlers should use validated and normalized data",
+      "zh": "处理器应使用已校验并归一化的数据"
+    },
+    "sources": {
+      "en": "website/docs/en/specification/http-and-routing.md",
+      "zh": "website/docs/zh/specification/http-and-routing.md"
+    },
+    "anchor": "vext-http-003"
+  },
+  {
+    "id": "VEXT-HTTP-004",
+    "domain": "routes",
+    "level": "must",
+    "title": {
+      "en": "Route middleware must use declared names",
+      "zh": "路由级中间件必须使用已声明名称"
+    },
+    "sources": {
+      "en": "website/docs/en/specification/http-and-routing.md",
+      "zh": "website/docs/zh/specification/http-and-routing.md"
+    },
+    "anchor": "vext-http-004"
+  },
+  {
+    "id": "VEXT-HTTP-005",
+    "domain": "routes",
+    "level": "must-not",
+    "title": {
+      "en": "Business code must not bypass the route-definition lifecycle to register HTTP methods",
+      "zh": "业务代码不得绕过路由定义生命周期直接注册 HTTP 方法"
+    },
+    "sources": {
+      "en": "website/docs/en/specification/http-and-routing.md",
+      "zh": "website/docs/zh/specification/http-and-routing.md"
+    },
+    "anchor": "vext-http-005"
+  },
+  {
+    "id": "VEXT-HTTP-006",
+    "domain": "routes",
+    "level": "should",
+    "title": {
+      "en": "Implement input validation separately from authorization and business constraints",
+      "zh": "输入校验与授权、业务约束应分别实现"
+    },
+    "sources": {
+      "en": "website/docs/en/specification/http-and-routing.md",
+      "zh": "website/docs/zh/specification/http-and-routing.md"
+    },
+    "anchor": "vext-http-006"
+  },
+  {
+    "id": "VEXT-HTTP-007",
+    "domain": "routes",
+    "level": "must",
+    "title": {
+      "en": "A route's normalized method and full path must be unique",
+      "zh": "路由的规范化方法与完整路径不能重复"
+    },
+    "sources": {
+      "en": "website/docs/en/specification/http-and-routing.md",
+      "zh": "website/docs/zh/specification/http-and-routing.md"
+    },
+    "anchor": "vext-http-007"
+  },
+  {
+    "id": "VEXT-HTTP-008",
+    "domain": "routes",
+    "level": "should",
+    "title": {
+      "en": "Declare runtime JSON response schemas separately from documentation details",
+      "zh": "JSON 响应应把运行时 Schema 与文档说明分别声明"
+    },
+    "sources": {
+      "en": "website/docs/en/specification/http-and-routing.md",
+      "zh": "website/docs/zh/specification/http-and-routing.md"
+    },
+    "anchor": "vext-http-008"
+  },
+  {
+    "id": "VEXT-HTTP-009",
+    "domain": "routes",
+    "level": "must-not",
+    "title": {
+      "en": "OpenAPI metadata must not be used as runtime access protection",
+      "zh": "OpenAPI 元数据不得作为运行时访问保护"
+    },
+    "sources": {
+      "en": "website/docs/en/specification/http-and-routing.md",
+      "zh": "website/docs/zh/specification/http-and-routing.md"
+    },
+    "anchor": "vext-http-009"
+  },
+  {
+    "id": "VEXT-HTTP-010",
+    "domain": "routes",
+    "level": "must",
+    "title": {
+      "en": "Route overrides must respect each setting's enablement conditions and units",
+      "zh": "路由覆盖必须遵守各配置项的启用条件与单位"
+    },
+    "sources": {
+      "en": "website/docs/en/specification/http-and-routing.md",
+      "zh": "website/docs/zh/specification/http-and-routing.md"
+    },
+    "anchor": "vext-http-010"
+  },
+  {
+    "id": "VEXT-CONTRACT-001",
+    "domain": "routes",
+    "level": "must-not",
+    "title": {
+      "en": "Do not treat Schema validation as authorization, business invariants, or database constraints",
+      "zh": "不得把 Schema 校验当作授权、业务不变量或数据库约束"
+    },
+    "sources": {
+      "en": "website/docs/en/specification/validation-and-contracts.md",
+      "zh": "website/docs/zh/specification/validation-and-contracts.md"
+    },
+    "anchor": "vext-contract-001"
+  },
+  {
+    "id": "VEXT-CONTRACT-002",
+    "domain": "routes",
+    "level": "must",
+    "title": {
+      "en": "Declare runtime validation at supported input locations",
+      "zh": "在支持的位置声明运行时校验"
+    },
+    "sources": {
+      "en": "website/docs/en/specification/validation-and-contracts.md",
+      "zh": "website/docs/zh/specification/validation-and-contracts.md"
+    },
+    "anchor": "vext-contract-002"
+  },
+  {
+    "id": "VEXT-CONTRACT-003",
+    "domain": "routes",
+    "level": "should",
+    "title": {
+      "en": "Business handlers should use validated data and check conversion semantics",
+      "zh": "业务处理使用校验后的数据并核实转换语义"
+    },
+    "sources": {
+      "en": "website/docs/en/specification/validation-and-contracts.md",
+      "zh": "website/docs/zh/specification/validation-and-contracts.md"
+    },
+    "anchor": "vext-contract-003"
+  },
+  {
+    "id": "VEXT-CONTRACT-004",
+    "domain": "routes",
+    "level": "should",
+    "title": {
+      "en": "Express types and documentation from the same runtime contract",
+      "zh": "类型和文档从同一份运行时合同表达"
+    },
+    "sources": {
+      "en": "website/docs/en/specification/validation-and-contracts.md",
+      "zh": "website/docs/zh/specification/validation-and-contracts.md"
+    },
+    "anchor": "vext-contract-004"
+  },
+  {
+    "id": "VEXT-CONTRACT-005",
+    "domain": "routes",
+    "level": "must",
+    "title": {
+      "en": "A custom validation engine implements the synchronous compilation and result contract",
+      "zh": "自定义校验引擎实现同步编译与结果合同"
+    },
+    "sources": {
+      "en": "website/docs/en/specification/validation-and-contracts.md",
+      "zh": "website/docs/zh/specification/validation-and-contracts.md"
+    },
+    "anchor": "vext-contract-005"
+  },
+  {
+    "id": "VEXT-CONTRACT-006",
+    "domain": "routes",
+    "level": "must",
+    "title": {
+      "en": "Declare runtime JSON response Schemas in responses",
+      "zh": "JSON 运行时响应 Schema 使用 responses 声明"
+    },
+    "sources": {
+      "en": "website/docs/en/specification/validation-and-contracts.md",
+      "zh": "website/docs/zh/specification/validation-and-contracts.md"
+    },
+    "anchor": "vext-contract-006"
+  },
+  {
+    "id": "VEXT-DATA-001",
+    "domain": "models",
+    "level": "must",
+    "title": {
+      "en": "Use app.db only after successful database initialization",
+      "zh": "仅在数据库初始化成功后使用 app.db"
+    },
+    "sources": {
+      "en": "website/docs/en/specification/data-access.md",
+      "zh": "website/docs/zh/specification/data-access.md"
+    },
+    "anchor": "vext-data-001"
+  },
+  {
+    "id": "VEXT-DATA-002",
+    "domain": "models",
+    "level": "must",
+    "title": {
+      "en": "Distinguish real collection names from model registration keys",
+      "zh": "区分真实集合名与模型注册键"
+    },
+    "sources": {
+      "en": "website/docs/en/specification/data-access.md",
+      "zh": "website/docs/zh/specification/data-access.md"
+    },
+    "anchor": "vext-data-002"
+  },
+  {
+    "id": "VEXT-DATA-003",
+    "domain": "models",
+    "level": "should",
+    "title": {
+      "en": "Choose a data access entry point based on required model behavior",
+      "zh": "按所需模型行为选择数据访问入口"
+    },
+    "sources": {
+      "en": "website/docs/en/specification/data-access.md",
+      "zh": "website/docs/zh/specification/data-access.md"
+    },
+    "anchor": "vext-data-003"
+  },
+  {
+    "id": "VEXT-DATA-004",
+    "domain": "models",
+    "level": "must",
+    "title": {
+      "en": "Verify connection pools, databases, and model scope explicitly",
+      "zh": "显式核实连接池、数据库与模型作用域"
+    },
+    "sources": {
+      "en": "website/docs/en/specification/data-access.md",
+      "zh": "website/docs/zh/specification/data-access.md"
+    },
+    "anchor": "vext-data-004"
+  },
+  {
+    "id": "VEXT-DATA-005",
+    "domain": "models",
+    "level": "should",
+    "title": {
+      "en": "Establish transactions and concurrency constraints at business boundaries",
+      "zh": "在业务边界显式建立事务与并发约束"
+    },
+    "sources": {
+      "en": "website/docs/en/specification/data-access.md",
+      "zh": "website/docs/zh/specification/data-access.md"
+    },
+    "anchor": "vext-data-005"
+  },
+  {
+    "id": "VEXT-DATA-006",
+    "domain": "models",
+    "level": "must",
+    "title": {
+      "en": "Distinguish database query caches from HTTP response caches",
+      "zh": "区分数据库查询缓存与 HTTP 响应缓存"
+    },
+    "sources": {
+      "en": "website/docs/en/specification/data-access.md",
+      "zh": "website/docs/zh/specification/data-access.md"
+    },
+    "anchor": "vext-data-006"
+  },
+  {
+    "id": "VEXT-SEC-001",
+    "domain": "middlewares",
+    "level": "must",
+    "title": {
+      "en": "Connect identity verification to route authorization explicitly",
+      "zh": "将身份识别和路由授权显式连接"
+    },
+    "sources": {
+      "en": "website/docs/en/specification/security-and-resources.md",
+      "zh": "website/docs/zh/specification/security-and-resources.md"
+    },
+    "anchor": "vext-sec-001"
+  },
+  {
+    "id": "VEXT-SEC-002",
+    "domain": "middlewares",
+    "level": "must-not",
+    "title": {
+      "en": "Do not treat documentation, input validation, or CORS as authorization",
+      "zh": "不得把文档声明、输入校验或 CORS 当作授权"
+    },
+    "sources": {
+      "en": "website/docs/en/specification/security-and-resources.md",
+      "zh": "website/docs/zh/specification/security-and-resources.md"
+    },
+    "anchor": "vext-sec-002"
+  },
+  {
+    "id": "VEXT-SEC-003",
+    "domain": "middlewares",
+    "level": "must",
+    "title": {
+      "en": "Configure each protection according to its enablement conditions",
+      "zh": "按各机制的启用条件配置保护"
+    },
+    "sources": {
+      "en": "website/docs/en/specification/security-and-resources.md",
+      "zh": "website/docs/zh/specification/security-and-resources.md"
+    },
+    "anchor": "vext-sec-003"
+  },
+  {
+    "id": "VEXT-SEC-004",
+    "domain": "middlewares",
+    "level": "should",
+    "title": {
+      "en": "Check rate-limit keys and cross-process state at the actual execution point",
+      "zh": "在实际执行位置核对限流键与跨进程状态"
+    },
+    "sources": {
+      "en": "website/docs/en/specification/security-and-resources.md",
+      "zh": "website/docs/zh/specification/security-and-resources.md"
+    },
+    "anchor": "vext-sec-004"
+  },
+  {
+    "id": "VEXT-SEC-005",
+    "domain": "middlewares",
+    "level": "should",
+    "title": {
+      "en": "Partition response caches by access identity and data differences",
+      "zh": "响应缓存按访问身份和数据差异划分"
+    },
+    "sources": {
+      "en": "website/docs/en/specification/security-and-resources.md",
+      "zh": "website/docs/zh/specification/security-and-resources.md"
+    },
+    "anchor": "vext-sec-005"
+  },
+  {
+    "id": "VEXT-RESOURCE-001",
+    "domain": "middlewares",
+    "level": "should",
+    "title": {
+      "en": "Assign a creator and cleanup responsibility to each long-lived resource",
+      "zh": "给每个长期资源确定创建者与关闭职责"
+    },
+    "sources": {
+      "en": "website/docs/en/specification/security-and-resources.md",
+      "zh": "website/docs/zh/specification/security-and-resources.md"
+    },
+    "anchor": "vext-resource-001"
+  },
+  {
+    "id": "VEXT-RESOURCE-002",
+    "domain": "middlewares",
+    "level": "must",
+    "title": {
+      "en": "Extension names and storage namespaces follow their owning contracts",
+      "zh": "扩展名称和存储命名空间遵循所属合同"
+    },
+    "sources": {
+      "en": "website/docs/en/specification/security-and-resources.md",
+      "zh": "website/docs/zh/specification/security-and-resources.md"
+    },
+    "anchor": "vext-resource-002"
+  },
+  {
+    "id": "VEXT-RESOURCE-003",
+    "domain": "middlewares",
+    "level": "should",
+    "title": {
+      "en": "Set resource budgets and parsing placement before accepting uploads",
+      "zh": "在接收上传前确定资源预算和解析位置"
+    },
+    "sources": {
+      "en": "website/docs/en/specification/security-and-resources.md",
+      "zh": "website/docs/zh/specification/security-and-resources.md"
+    },
+    "anchor": "vext-resource-003"
+  },
+  {
+    "id": "VEXT-JOB-001",
+    "domain": "jobs",
+    "level": "must",
+    "title": {
+      "en": "Application startup",
+      "zh": "应用启动集成"
+    },
+    "sources": {
+      "en": "website/docs/en/specification/jobs.md",
+      "zh": "website/docs/zh/specification/jobs.md"
+    },
+    "anchor": "vext-job-001"
+  },
+  {
+    "id": "VEXT-JOB-002",
+    "domain": "jobs",
+    "level": "must",
+    "title": {
+      "en": "Schedule definitions",
+      "zh": "调度定义"
+    },
+    "sources": {
+      "en": "website/docs/en/specification/jobs.md",
+      "zh": "website/docs/zh/specification/jobs.md"
+    },
+    "anchor": "vext-job-002"
+  },
+  {
+    "id": "VEXT-JOB-003",
+    "domain": "jobs",
+    "level": "must",
+    "title": {
+      "en": "Execution and overlap",
+      "zh": "执行与重叠"
+    },
+    "sources": {
+      "en": "website/docs/en/specification/jobs.md",
+      "zh": "website/docs/zh/specification/jobs.md"
+    },
+    "anchor": "vext-job-003"
+  },
+  {
+    "id": "VEXT-JOB-004",
+    "domain": "jobs",
+    "level": "must",
+    "title": {
+      "en": "Replica configuration",
+      "zh": "多副本配置"
+    },
+    "sources": {
+      "en": "website/docs/en/specification/jobs.md",
+      "zh": "website/docs/zh/specification/jobs.md"
+    },
+    "anchor": "vext-job-004"
+  },
+  {
+    "id": "VEXT-JOB-005",
+    "domain": "jobs",
+    "level": "must",
+    "title": {
+      "en": "Trigger deduplication",
+      "zh": "触发去重"
+    },
+    "sources": {
+      "en": "website/docs/en/specification/jobs.md",
+      "zh": "website/docs/zh/specification/jobs.md"
+    },
+    "anchor": "vext-job-005"
+  },
+  {
+    "id": "VEXT-JOB-006",
+    "domain": "jobs",
+    "level": "must",
+    "title": {
+      "en": "Running leases",
+      "zh": "运行租约"
+    },
+    "sources": {
+      "en": "website/docs/en/specification/jobs.md",
+      "zh": "website/docs/zh/specification/jobs.md"
+    },
+    "anchor": "vext-job-006"
+  },
+  {
+    "id": "VEXT-JOB-007",
+    "domain": "jobs",
+    "level": "must",
+    "title": {
+      "en": "Redis failures",
+      "zh": "Redis 故障"
+    },
+    "sources": {
+      "en": "website/docs/en/specification/jobs.md",
+      "zh": "website/docs/zh/specification/jobs.md"
+    },
+    "anchor": "vext-job-007"
+  },
+  {
+    "id": "VEXT-JOB-008",
+    "domain": "jobs",
+    "level": "must",
+    "title": {
+      "en": "Feature scope",
+      "zh": "功能范围"
+    },
+    "sources": {
+      "en": "website/docs/en/specification/jobs.md",
+      "zh": "website/docs/zh/specification/jobs.md"
+    },
+    "anchor": "vext-job-008"
+  },
+  {
+    "id": "VEXT-JOB-009",
+    "domain": "jobs",
+    "level": "must",
+    "title": {
+      "en": "Shutdown and side effects",
+      "zh": "关闭与副作用"
+    },
+    "sources": {
+      "en": "website/docs/en/specification/jobs.md",
+      "zh": "website/docs/zh/specification/jobs.md"
+    },
+    "anchor": "vext-job-009"
+  },
+  {
+    "id": "VEXT-JOB-010",
+    "domain": "jobs",
+    "level": "must",
+    "title": {
+      "en": "Testing and development",
+      "zh": "测试与开发"
+    },
+    "sources": {
+      "en": "website/docs/en/specification/jobs.md",
+      "zh": "website/docs/zh/specification/jobs.md"
+    },
+    "anchor": "vext-job-010"
+  },
+  {
+    "id": "VEXT-JOB-011",
+    "domain": "jobs",
+    "level": "must",
+    "title": {
+      "en": "Discovery and documentation selection",
+      "zh": "发现与文档选取"
+    },
+    "sources": {
+      "en": "website/docs/en/specification/jobs.md",
+      "zh": "website/docs/zh/specification/jobs.md"
+    },
+    "anchor": "vext-job-011"
+  },
+  {
+    "id": "VEXT-JOB-012",
+    "domain": "jobs",
+    "level": "must",
+    "title": {
+      "en": "Static evidence and project state",
+      "zh": "静态证据与项目状态"
+    },
+    "sources": {
+      "en": "website/docs/en/specification/jobs.md",
+      "zh": "website/docs/zh/specification/jobs.md"
+    },
+    "anchor": "vext-job-012"
+  },
+  {
+    "id": "VEXT-OPS-001",
+    "domain": "runtime",
+    "level": "should",
+    "title": {
+      "en": "Verify types, behavior, and deployable artifacts separately",
+      "zh": "分别验证类型、行为和可部署产物"
+    },
+    "sources": {
+      "en": "website/docs/en/specification/operations.md",
+      "zh": "website/docs/zh/specification/operations.md"
+    },
+    "anchor": "vext-ops-001"
+  },
+  {
+    "id": "VEXT-OPS-002",
+    "domain": "runtime",
+    "level": "must",
+    "title": {
+      "en": "Distinguish runtime mode, configuration profile, and build-time replacement",
+      "zh": "区分运行模式、配置 profile 与构建时替换"
+    },
+    "sources": {
+      "en": "website/docs/en/specification/operations.md",
+      "zh": "website/docs/zh/specification/operations.md"
+    },
+    "anchor": "vext-ops-002"
+  },
+  {
+    "id": "VEXT-OPS-003",
+    "domain": "runtime",
+    "level": "must",
+    "title": {
+      "en": "Start from valid, matching build output",
+      "zh": "从有效且匹配的构建输出启动"
+    },
+    "sources": {
+      "en": "website/docs/en/specification/operations.md",
+      "zh": "website/docs/zh/specification/operations.md"
+    },
+    "anchor": "vext-ops-003"
+  },
+  {
+    "id": "VEXT-OPS-004",
+    "domain": "runtime",
+    "level": "must",
+    "title": {
+      "en": "Deliver complete runtime artifacts for enabled features",
+      "zh": "交付启用功能需要的完整运行产物"
+    },
+    "sources": {
+      "en": "website/docs/en/specification/operations.md",
+      "zh": "website/docs/zh/specification/operations.md"
+    },
+    "anchor": "vext-ops-004"
+  },
+  {
+    "id": "VEXT-OPS-005",
+    "domain": "runtime",
+    "level": "should",
+    "title": {
+      "en": "Design multi-worker deployment around state ownership",
+      "zh": "根据状态归属设计多 worker 部署"
+    },
+    "sources": {
+      "en": "website/docs/en/specification/operations.md",
+      "zh": "website/docs/zh/specification/operations.md"
+    },
+    "anchor": "vext-ops-005"
+  },
+  {
+    "id": "VEXT-OPS-006",
+    "domain": "runtime",
+    "level": "should",
+    "title": {
+      "en": "Verify readiness, health, and bounded shutdown",
+      "zh": "验证就绪、健康与有界关闭"
+    },
+    "sources": {
+      "en": "website/docs/en/specification/operations.md",
+      "zh": "website/docs/zh/specification/operations.md"
+    },
+    "anchor": "vext-ops-006"
+  }
+]

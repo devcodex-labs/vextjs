@@ -16,6 +16,9 @@ import {
 } from "../../../src/assistant/project-inspector.js";
 import { collectAssistantSources } from "../../../src/tooling/project-index/analysis-source.js";
 import { resolveAssistantRoles } from "../../../src/tooling/project-index/roles.js";
+import { projectStaticConfig } from "../../../src/tooling/project-index/config-projection.js";
+import { projectAssistantSection } from "../../../src/assistant/section-projection.js";
+import { runDoctor } from "../../../src/tooling/doctor/index.js";
 
 let root: string;
 let parent: string;
@@ -95,7 +98,12 @@ describe("MCP source evidence", () => {
         dependencies: { vextjs: "2.0.0", "@fixture/models": "workspace:*" },
       }),
     );
-    await put("apps/api/src/config/default.ts", "export default {};");
+    const approvedModels = join(root, "workspace-models");
+    await put(
+      "apps/api/src/config/default.ts",
+      `export default ${JSON.stringify({ database: { models: { dir: approvedModels } } })};`,
+    );
+    await put("workspace-models/order.ts", "export default { name: 'order' };");
     await put(
       "apps/peer/src/services/private.ts",
       "throw new Error('not this service');",
@@ -115,6 +123,18 @@ describe("MCP source evidence", () => {
     });
     expect(project.identity.sourceState).toBe("complete");
     expect(project.assistant.workspace?.rootDir).toBe(root);
+    expect(project.snapshot.sections.models).toMatchObject({
+      state: "known",
+      readRootId: "configured-models",
+      fileCount: 1,
+    });
+    expect(
+      getInspectionSources(project)?.record("configured-models", "order.ts"),
+    ).toBeDefined();
+    expect(
+      project.structureDecisions.find((decision) => decision.role === "models")
+        ?.editable,
+    ).toBe(false);
     expect(getInspectionSources(project)?.roots()).toContainEqual(
       expect.objectContaining({
         packageName: "@fixture/models",
@@ -191,7 +211,7 @@ describe("MCP source evidence", () => {
     });
   });
 
-  it("seals explicitly configured external models as read-only content inputs", async () => {
+  it("keeps an out-of-scope configured directory unread while retaining public project sources", async () => {
     const target = await mkdtemp(join(parent, "vext-mcp-declared-models-"));
     externalRoots.push(target);
     await writeFile(
@@ -202,23 +222,23 @@ describe("MCP source evidence", () => {
       "src/config/default.ts",
       `export default ${JSON.stringify({ database: { models: { dir: target } } })};`,
     );
+    await put("src/routes/index.ts", "export default app => {};");
+    const opens = vi.spyOn(fs, "openSync");
     const before = await inspect();
-    expect(before.identity.sourceState).toBe("complete");
+    expect(before.identity.sourceState).toBe("partial");
     expect(before.snapshot.sections.models).toMatchObject({
-      fileCount: 1,
-      readRootId: "configured-models",
+      fileCount: 0,
+      state: "unknown",
     });
+    expect(before.snapshot.sections.routes).toMatchObject({ fileCount: 1 });
     expect(
-      before.structureDecisions.find((entry) => entry.role === "models")
-        ?.editable,
-    ).toBe(false);
-    await writeFile(
-      join(target, "post.ts"),
-      "export default { name: 'user' };",
-    );
-    expect((await inspect()).identity.contextRevision).not.toBe(
-      before.identity.contextRevision,
-    );
+      opens.mock.calls.filter(([file]) => file === join(target, "post.ts")),
+    ).toHaveLength(0);
+    expect(
+      opens.mock.calls.filter(
+        ([file]) => file === join(root, "src/routes/index.ts"),
+      ).length,
+    ).toBeGreaterThan(0);
   });
 
   it("does not grant external-root status to an undeclared default-directory link", async () => {
@@ -234,7 +254,93 @@ describe("MCP source evidence", () => {
       "src/config/default.ts",
       "export default { database: { models: { dir: 'models' } } };",
     );
-    expect((await inspect()).identity.sourceState).toBe("complete");
+    expect((await inspect()).snapshot.sections.models?.state).toBe("unknown");
+  });
+
+  it("skips synthetic local and environment files in both MCP passes while Doctor retains local layers", async () => {
+    await put("src/config/default.ts", "export default { port: 4100 };");
+    await put("src/config/local.ts", "export default { port: 4200 };");
+    await put("src/config/settings.private.ts", "export default {};");
+    await put("src/utils/.env.fixture.json", "{}");
+    await put("src/utils/.env-fixture.json", "{}");
+    await put("src/services/local.ts", "export default () => ({});");
+    await put("src/utils/private/labels.ts", "export const status = 'ready';");
+    await put("src/utils/format.private.ts", "export const label = 'ready';");
+    await put(
+      "src/routes/index.ts",
+      "import { defineRoutes } from 'vextjs'; export default defineRoutes(app => {});",
+    );
+    const opens = vi.spyOn(fs, "openSync");
+    const mcp = await inspect();
+    const view = getInspectionSources(mcp)!;
+    expect(
+      projectStaticConfig(view, { publicOnly: true }).field("port").value,
+    ).toBe(4100);
+    for (const file of [
+      "src/services/local.ts",
+      "src/utils/private/labels.ts",
+      "src/utils/format.private.ts",
+    ])
+      expect(view.record("project", file)).toBeDefined();
+    for (const file of [
+      "src/config/local.ts",
+      "src/config/settings.private.ts",
+      "src/utils/.env.fixture.json",
+      "src/utils/.env-fixture.json",
+    ])
+      expect(
+        opens.mock.calls.filter(([name]) => name === join(root, file)),
+      ).toHaveLength(0);
+    expect(
+      opens.mock.calls.filter(
+        ([name]) => name === join(root, "src/config/default.ts"),
+      ).length,
+    ).toBeGreaterThan(1);
+    expect(
+      opens.mock.calls.filter(
+        ([name]) => name === join(root, "src/routes/index.ts"),
+      ).length,
+    ).toBeGreaterThan(0);
+    opens.mockClear();
+    await runDoctor({ rootDir: root, target: "all" });
+    expect(
+      opens.mock.calls.filter(
+        ([name]) => name === join(root, "src/config/local.ts"),
+      ).length,
+    ).toBeGreaterThan(0);
+  });
+
+  it("counts reads of the managed diagnostic manifest and skips other generated files", async () => {
+    const manifest = ".vext/manifest/services.json";
+    const excluded = [
+      ".vext/manifest/services.tmp",
+      ".vext/manifest/notes.json",
+      ".vext/notes.json",
+    ];
+    await put(manifest, '{"complete":false}');
+    for (const file of excluded) await put(file, "{}");
+    const opens = vi.spyOn(fs, "openSync");
+    const project = await inspect();
+    expect(project.diagnostics).toContainEqual(
+      expect.objectContaining({
+        code: "VEXT_MCP_SERVICE_DEPENDENCY_ANALYSIS_INCOMPLETE",
+        sourceFile: manifest,
+        recommendedAction: expect.stringContaining("Doctor"),
+      }),
+    );
+    const reads = Object.fromEntries(
+      [manifest, ...excluded].map((file) => [
+        file,
+        opens.mock.calls.filter(([name]) => name === join(root, file)).length,
+      ]),
+    );
+    expect(reads).toEqual({
+      [manifest]: 1,
+      ".vext/manifest/services.tmp": 0,
+      ".vext/manifest/notes.json": 0,
+      ".vext/notes.json": 0,
+    });
+    console.info("MCP managed diagnostic file opens", reads);
   });
 
   it("does not claim a baseline when a loader directory is dynamic or default config is missing", async () => {
@@ -302,7 +408,7 @@ describe("MCP source evidence", () => {
     });
   });
 
-  it("includes declared workspace service and shared package source in revisions", async () => {
+  it("includes declared shared source but does not index another app's business source", async () => {
     await put(
       "vext.workspace.json",
       JSON.stringify({
@@ -343,9 +449,165 @@ describe("MCP source evidence", () => {
       before.identity.contextRevision,
     );
     await put("apps/api/src/services/blog.ts", "export const version = 2;");
-    expect((await inspect()).identity.contextRevision).not.toBe(
+    expect((await inspect()).identity.contextRevision).toBe(
       sharedEdit.identity.contextRevision,
     );
+  });
+
+  it("separates feature placement, Loader registration and ownership", async () => {
+    await put(
+      "vext.workspace.json",
+      JSON.stringify({
+        schemaVersion: 1,
+        services: [{ id: "api", root: "." }],
+        policyDefaults: { roles: { routes: "src/modules/billing" } },
+      }),
+    );
+    await put(
+      "src/modules/billing/list.ts",
+      'import { defineRoutes } from "vextjs"; export default defineRoutes(app => { app.get("/", (req, res) => res.json({ ok: true })); });',
+    );
+    await put(
+      "src/routes/invoices.ts",
+      'export { default } from "../modules/billing/list.js";',
+    );
+    const project = await inspect();
+    const structure = projectAssistantSection(project, "structure");
+    expect(structure.items).toHaveLength(48);
+    expect(
+      structure.items.find((item) => item.role === "routes"),
+    ).toMatchObject({
+      placementPath: "src/modules/billing",
+      loaderPath: "src/routes",
+      owner: "api",
+      contract: { id: "struct.routes" },
+    });
+    expect(structure.metadata.specialFiles).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ id: "struct.file.package-preload" }),
+        expect.objectContaining({ id: "struct.file.frontend-layout" }),
+      ]),
+    );
+    const routes = projectAssistantSection(project, "routes");
+    expect(routes.items).toHaveLength(1);
+    expect(routes.items[0]).toMatchObject({
+      loaderFile: "src/routes/invoices.ts",
+      definitionFile: "src/modules/billing/list.ts",
+      path: "/invoices",
+      owner: "api",
+    });
+    await put(
+      "src/routes/invoices/index.ts",
+      'import { defineRoutes } from "vextjs"; export default defineRoutes(app => { app.get("/", (req, res) => res.json({ ok: true })); });',
+    );
+    const conflicting = projectAssistantSection(await inspect(), "routes");
+    expect(conflicting.state).toBe("partial");
+    expect(conflicting.items.map((item) => item.loaderFile)).toEqual([
+      "src/routes/invoices.ts",
+      "src/routes/invoices/index.ts",
+    ]);
+  });
+
+  it("uses the selected configuration layout for models, frontend files and locales", async () => {
+    await put(
+      "src/config/default.ts",
+      'export default { database: { models: { dir: "models-dev" } }, frontend: { enabled: true, root: "src/ui", i18n: { source: "strings" }, styles: { entry: "styles/main.css" } } };',
+    );
+    await put(
+      "src/config/production.ts",
+      'export default { database: { models: { dir: "models-prod" } }, frontend: { i18n: { source: "production-strings" } } };',
+    );
+    await put(
+      "src/models-prod/commerce/invoice.ts",
+      'export default { collection: "invoices", key: "InvoiceAlias", schema: {} };',
+    );
+    await put(
+      "src/models-dev/local.ts",
+      'export default { collection: "localRows", schema: {} };',
+    );
+    await put(
+      "src/ui/pages/billing/index.tsx",
+      "export default function Page() { return null; }",
+    );
+    await put(
+      "src/ui/pages/billing/layout.tsx",
+      "export default function Layout() { return null; }",
+    );
+    await put(
+      "src/ui/components/card.tsx",
+      "export default function Card() { return null; }",
+    );
+    await put(
+      "src/ui/pages/error/404.tsx",
+      "export default function Page() { return null; }",
+    );
+    await put("src/ui/styles/main.css", ":root { color: black; }");
+    await put("src/ui/production-strings/en.json", '{"title":"Billing"}');
+    await put(
+      "src/routes/billing.ts",
+      'import { defineRoutes } from "vextjs"; export default defineRoutes(app => { app.get("/", (req, res) => res.render("billing/index")); });',
+    );
+    const development = await inspect();
+    expect(development.snapshot.sections.models?.loaderPath).toBe(
+      "src/models-dev",
+    );
+    expect(development.snapshot.sections["frontend-locales"]?.loaderPath).toBe(
+      "src/ui/strings",
+    );
+    const production = await inspectVextProject({
+      rootDir: root,
+      frameworkVersion: "2.1.0",
+      configTarget: "production",
+    });
+    expect(production.snapshot.sections.models?.loaderPath).toBe(
+      "src/models-prod",
+    );
+    const models = projectAssistantSection(production, "models");
+    expect(models.items).toHaveLength(1);
+    expect(models.items[0]).toMatchObject({
+      model: {
+        state: "known",
+        registryKey: "CommerceInvoice",
+        alias: "InvoiceAlias",
+        collection: "invoices",
+        database: "commerce",
+        pool: null,
+      },
+    });
+    const frontend = projectAssistantSection(production, "frontend");
+    expect(frontend.metadata).toMatchObject({
+      localeDirectory: "src/ui/production-strings",
+      generatedEntry: ".vext/generated/frontend/browser-entry.tsx",
+    });
+    expect(frontend.items).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          sourceFile: "src/ui/pages/billing/index.tsx",
+          frontendRole: "page",
+          urlOwner: "route",
+        }),
+        expect.objectContaining({
+          frontendRole: "layout",
+          renderId: "billing",
+        }),
+        expect.objectContaining({
+          frontendRole: "ordinary-source",
+          sourceFile: "src/ui/components/card.tsx",
+        }),
+        expect.objectContaining({
+          frontendRole: "error-page",
+          renderId: "error/404",
+        }),
+        expect.objectContaining({ frontendRole: "frontend-style-entry" }),
+        expect.objectContaining({ frontendRole: "locale-source" }),
+      ]),
+    );
+    expect(
+      projectAssistantSection(production, "routes").items[0],
+    ).toMatchObject({
+      path: "/billing",
+      render: { pageIds: ["billing/index"], dynamic: false },
+    });
   });
 
   it("rejects escaped linked directories without reading the linked content", async () => {

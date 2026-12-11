@@ -142,11 +142,19 @@ Run `vext mcp sync --root . --check --skill --json` from the service root. The a
 
 Matching files do not prove host adoption. TOML evidence is managed-block text matching, not whole-file host parsing. Discovery, connection, and taskUsage remain unverified until actual host evidence exists. Call vext_project_inspect through the host and compare rootDir, projectId, and implementation.loadedDigest. Retain actual Tool results, candidate SHA values, host commands and outcomes. Missing task history cannot establish whether an earlier task used MCP.
 
-The scaffolded `src/config/bootstrap.ts` defaults to `defineBootstrapConfig({ providers: [] })`. That zero-provider entry does not hide a static `dev.mcp` declaration or block `vext mcp sync` from writing host configuration. MCP keeps configuration facts unknown only when bootstrap providers are non-empty, dynamic, or not statically proven empty.
+The scaffolded `src/config/bootstrap.ts` defaults to `defineBootstrapConfig({ providers: [] })`, so the public `dev.mcp` declaration can be inspected. MCP reports public configuration declarations and leaves effective configuration unknown. It skips private configuration and environment files and does not execute providers. Project and workspace source facts, script names, and managed runtime status remain available. Full configuration objects, script bodies, and raw runtime messages stay on the host.
 
 Managed builds publish `dist/.implementation.json` last. MCP captures its loaded digest; a changed manifest requires reconnecting, while missing/building/invalid evidence remains unverified and prevents apply-ready candidates. For framework development, npm run build emits ESM+CJS; build:esm and dev/watch emit ESM, and build:cjs requires current ESM inputs. Use build for complete local package behavior. Direct tsc execution does not publish a completed implementation manifest.
 
 CLI sourceBuild checks source/build inputs only when framework sources exist. Changed inputs report build-required; installed production packages need no src directory. Normal MCP requests read only the small manifest. It records managed builds, rather than auditing manually modified dist files. Reconnect and compare the actual Tool's loaded digest; Vext does not terminate host processes.
+
+## Framework knowledge and project evidence
+
+Use `vext_knowledge_search` with stable IDs such as `fw.http.routes`, `api.http-context`, `struct.routes`, or `VEXT-ARCH-001`. Results state the knowledge version and cite framework source and official documentation. Official rule references retain the original level and both language sources.
+
+`vext_project_inspect` supports `configTarget: "development"` or `"production"`. For structure, `placementPath` shows the suggested or project-selected location and `loaderPath` shows the statically known source directory the Loader uses. Route results show the Loader file, the resolved definition file and any statically identified render target. Frontend page IDs identify render inputs. Registered routes own the URLs.
+
+`vext_capability_check` reports `frameworkSupport` at the knowledge version alongside `applicability`, `projectState`, `analysisCoverage` and `runtimeEvidence`. Applicability without evaluated Graph conditions remains unknown. Project facts distinguish the declared dependency range, the version resolved from a local import entry, and a missing or unverifiable installation. Public configuration can describe an explicit disablement for the selected target. Private layers, dynamic values and runtime overrides still need host evidence.
 
 ## Multiple runtime instances
 
@@ -156,7 +164,7 @@ Use vext_runtime_inspect with section summary to page through instances, then se
 
 Inspection visits at most 200 directory entries, reads at most 1 MiB per file and 8 MiB total. Events/reloads/workers retain 200/100/200 items. Responses also have a byte budget; reducing limit cannot turn incomplete collection into complete evidence. Unsafe links, invalid schema/ownership, concurrent changes and limits produce invalid/partial evidence with reasons.
 
-updatedAt is not a heartbeat; liveness remains unverified. Source freshness requires a supplied revision with the same input contract. Current startup owners lack a revision covering the MCP input set, so sourceRevision remains null/unverified rather than performing a full source scan at startup. Neither presence nor absence proves process health or shutdown.
+The tool reports record evidence in `runtimeEvidence`. Liveness and behavior verification remain unverified. Source freshness requires a supplied revision with the same input contract. Current startup owners leave sourceRevision null because it does not cover the MCP input set.
 
 Updates for one owner are serialized and random temporary files are cleaned on success/failure. Graceful shutdown records stopped. Startup cleanup considers at most 200 records and removes only same-project snapshots stopped for at least 24 hours whose PID is absent; unknown ownership/liveness and abnormal exits are retained. At the inventory limit, the host must establish actual process state before manually removing specific records. Legacy snapshot.json is only a legacy/unverified notice. MCP does not start, restart, stop services or execute Jobs.
 
@@ -169,6 +177,7 @@ MCP asks for corrected inputs or explicit integration when it detects this root-
 ## Additional boundaries verified by business consumers
 
 - Scheduled Job Recipes generate an explicit Cron and one finite default Job per file. Handlers derive business input through Services; no interval, queue or payload schema is generated. Test plan rules with createTestJobScheduler, then verify real built-in Cluster or shared Redis coordination for the actual deployment.
+- MCP Jobs inspection reports the public `declaredEnabled` flag and statically derived timezone and coordination facts. Effective scheduling stays `unknown` until the deployment is verified.
 - Jobs waits for necessary onReady success; built-in Workers must also pass manifest checks and obtain Master activation before registering timers. Master reports overall readiness after activation acknowledgements, without a second simultaneous release. One built-in Cluster needs no Redis; independent applications explicitly share Jobs Redis when they need coordination. Per-task leaseTtl overrides the global value. Static evidence does not prove readiness/execution; handlers still need cooperative cancellation and business idempotency.
 - Field-level `{ type: "boolean" }` and `{ enum: ["draft", "published"] }` must retain the runtime meaning, rather than becoming objects with type/enum subfields. Each request location still receives a DSL field map, not a whole-object JSON Schema.
 - For generated login, editing, or image pages, the host must verify business behavior: logout or 401 clears token, legacy storage, data, and editing state; distinguish a committed save from a failed refresh. SSR images can fail before hydration, so check the mounted native image's `complete`/`naturalWidth` as well as `onError`. These are consumer acceptance responsibilities, not automatic Recipe behavior.

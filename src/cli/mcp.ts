@@ -29,15 +29,28 @@ export async function mcpCommand(args: string[] = []): Promise<void> {
     await mcpSkillCommand(args.slice(1));
     return;
   }
-  const options = parseMcpCliArgs(args);
+  let options: ReturnType<typeof parseMcpCliArgs>;
+  try {
+    options = parseMcpCliArgs(args);
+  } catch (error) {
+    console.error(
+      error instanceof Error
+        ? error.message
+        : "[vextjs] Invalid MCP arguments. Run vext mcp --help.",
+    );
+    process.exitCode = 2;
+    return;
+  }
   if (options.help) {
     printMcpHelp();
     return;
   }
   try {
     await serveVextMcpStdio({ rootDir: options.rootDir });
-  } catch (error) {
-    console.error(error instanceof Error ? error.message : String(error));
+  } catch {
+    console.error(
+      "[vextjs] MCP startup failed. Check that --root points to an accessible Vext project containing package.json.",
+    );
     process.exitCode = 2;
   }
 }

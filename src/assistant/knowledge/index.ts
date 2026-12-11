@@ -212,7 +212,7 @@ export const DEPENDENCY_KNOWLEDGE: DependencyKnowledgeEntry[] = [
     [
       "SDK v2 server 包与旧 @modelcontextprotocol/sdk 的导入表面不同，不能复制 v1 transport/context 示例。",
       "宿主执行文件应用、启动、重启、测试、构建与部署；MCP 返回事实、候选、规则和流程，不接受任意 cwd/root/shell。",
-      "Skill 导出或配置同步成功不等于宿主已加载，更不等于任务已调用 MCP。Tools-only 和 Skill 路径都要 inspect→knowledge→generate/validate→host verification。",
+      "分别记录 Skill 导出、配置同步、实际连接和任务采用。宿主可按任务选择最相关的知识查询、项目事实、生成和静态检查，并自行完成验证。",
       "取消信号和分页不应改变分析总判定；unknown/incomplete 不能投影为通过。协议 JSON schemaVersion 与 npm 框架版本是不同身份。",
       "Recipe 的 JSON-safe RouteOptions、configTarget 和 capability 状态属于运行时 Tool 契约；代码组织、注释、mock/locale 职责和 MonSQLize 使用边界属于 Skill/知识的生成指导，二者都要随需求同步更新。",
     ],

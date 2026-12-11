@@ -38,6 +38,8 @@ export async function collectSourceView(
     readonly signal?: AbortSignal;
     /** 在封存前复读已选内容以发现采集期间修改；仍不承诺跨文件原子快照。 */
     readonly verifyUnchanged?: boolean;
+    /** Optional consumer restriction checked again at each content read. */
+    readonly acceptRealPath?: (root: RootRef, absolute: string) => boolean;
     /** 仅扩展声明的读取清单；新增项仍通过同一根、去重、字节与数量校验。 */
     readonly dependencies?: (
       input: SourceInput,
@@ -97,7 +99,13 @@ export async function collectSourceView(
         limits.maxFileBytes,
         limits.maxTotalBytes - totalBytes,
       );
-      const bytes = readProjectFile(root.realPath, ref.path, remaining);
+      const bytes = readProjectFile(
+        root.realPath,
+        ref.path,
+        remaining,
+        options.acceptRealPath &&
+          ((absolute) => options.acceptRealPath!(root, absolute)),
+      );
       if (bytes === null) {
         throw new SourceViewError(
           "VEXT_SOURCE_CHANGED",
@@ -128,6 +136,8 @@ export async function collectSourceView(
           root.realPath,
           input.path,
           limits.maxFileBytes,
+          options.acceptRealPath &&
+            ((absolute) => options.acceptRealPath!(root, absolute)),
         );
         if (latest === null || !latest.equals(Buffer.from(input.bytes))) {
           throw new SourceViewError(

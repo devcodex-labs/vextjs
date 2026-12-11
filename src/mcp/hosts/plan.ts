@@ -77,6 +77,7 @@ export async function createVextMcpHostSyncPlan(
   const project = await inspectVextProject({
     rootDir: options.rootDir,
     frameworkVersion: options.frameworkVersion,
+    publicOnly: false,
   });
   const rootDir = project.identity.rootDir;
   const serviceKey = createServiceKey(project);

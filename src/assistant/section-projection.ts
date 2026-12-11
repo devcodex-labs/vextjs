@@ -7,11 +7,14 @@ import {
 import { analyzeIndexedServiceDependencies } from "../tooling/diagnostics/service-deps.js";
 import { StaticModuleGraph } from "../tooling/project-index/static-module-graph.js";
 import { inspectRouteFacts } from "../tooling/project-index/route-facts.js";
+import { resolveModelEntry } from "../lib/plugins/monsqlize/model-loader.js";
 import { buildRouteIndexFromSourceView } from "../tooling/project-index/scan-routes.js";
 import { createStaticModuleFromText } from "../tooling/project-index/static-module-graph.js";
 import {
   staticFact,
   readStaticExpression,
+  readStaticDefault,
+  staticMember,
   unwrapStaticExpression,
 } from "../tooling/project-index/static-values.js";
 import {
@@ -21,11 +24,21 @@ import {
 import {
   getInspectionSources,
   getInspectionConfig,
+  getInspectionLayout,
   inspectVextProjectJobDetails,
   type VextMcpProjectInspection,
 } from "./project-inspector.js";
 import { ASSISTANT_SOURCE_ROOT } from "../tooling/project-index/analysis-source.js";
 import { isInRole } from "../tooling/project-index/roles.js";
+import { publicFact, publicRouteSchema } from "./public-facts.js";
+import {
+  SPECIAL_FILE_CONTRACTS,
+  STRUCTURE_CONTRACTS,
+} from "./structure-knowledge.js";
+import {
+  publicAssistantContext,
+  publicAssistantPolicy,
+} from "./project-inspector.js";
 
 export interface AssistantSectionProjection {
   state: "complete" | "partial" | "absent";
@@ -46,10 +59,19 @@ export function projectAssistantSection(
     metadata: {},
     missingEvidence: source ? [] : ["Project source snapshot is unavailable."],
   };
-  if (!source) return result;
+  if (!source) {
+    if (section === "jobs") {
+      const { jobs: _jobs, ...metadata } =
+        inspectVextProjectJobDetails(project);
+      result.metadata = metadata;
+      result.missingEvidence.push(...metadata.warnings);
+    }
+    return result;
+  }
   if (project.snapshot.sections[section]?.state === "unknown")
     result.missingEvidence.push(...project.snapshot.sections[section]!.notes);
   const directory = (role: string) =>
+    project.snapshot.sections[role]?.loaderPath ??
     project.snapshot.sections[role]?.resolvedPath;
   const options: ProjectSourceOptions = {
     rootId: ASSISTANT_SOURCE_ROOT,
@@ -66,6 +88,30 @@ export function projectAssistantSection(
   );
   const records = source.list();
   const workspace = project.assistant.workspace?.config;
+  const workspaceRoot = project.assistant.workspace?.rootDir;
+  const owner =
+    workspace?.services?.find(
+      (service) =>
+        workspaceRoot &&
+        path.relative(
+          path.resolve(workspaceRoot, service.root),
+          project.identity.rootDir,
+        ) === "",
+    )?.id ?? "project";
+  const layout = getInspectionLayout(project);
+  const sourceEntries = Object.entries(layout?.files ?? {}).map(
+    ([role, entry]) => {
+      const file = relativeSource(project, entry.absolutePath);
+      return {
+        role,
+        file,
+        sourceRefs: entry.sourceRefs,
+        state: source.record(ASSISTANT_SOURCE_ROOT, file)
+          ? "known"
+          : "not-detected",
+      };
+    },
+  );
   try {
     if (section === "routes") {
       const graph = new StaticModuleGraph(view);
@@ -80,8 +126,10 @@ export function projectAssistantSection(
           view,
           options,
         );
-      } catch (error) {
-        result.missingEvidence.push(String(error));
+      } catch {
+        result.missingEvidence.push(
+          "Route schema projection is incomplete. Inspect the route declarations.",
+        );
       }
       for (const file of view.list({
         rootId: ASSISTANT_SOURCE_ROOT,
@@ -93,7 +141,9 @@ export function projectAssistantSection(
           { graph, rootId: file.rootId },
         );
         if (facts.state !== "complete")
-          result.missingEvidence.push(`${file.path}: ${facts.reason}`);
+          result.missingEvidence.push(
+            `${file.path}: Route declaration could not be fully verified.`,
+          );
         const prefix = projectRouteFilePrefix(
           path.join(project.identity.rootDir, file.path),
           routeDir,
@@ -112,15 +162,33 @@ export function projectAssistantSection(
           result.items.push({
             key: `${file.path}:${String(fact.start).padStart(10, "0")}`,
             sourceFile: file.path,
+            loaderFile: file.path,
+            owner,
             prefix,
             path: routePath,
             ...fact,
-            schema: contract?.schema ?? null,
-            freshness: contract?.freshness ?? null,
+            fields: Object.fromEntries(
+              Object.entries(fact.fields).map(([key, field]) => [
+                key,
+                publicFact(field),
+              ]),
+            ),
+            schema: contract?.schema
+              ? publicRouteSchema(contract.schema)
+              : null,
+            freshness: contract?.freshness
+              ? {
+                  mode: contract.freshness.mode,
+                  revalidate: contract.freshness.revalidate,
+                  hydration: contract.freshness.hydration,
+                  clientOnly: contract.freshness.clientOnly,
+                }
+              : null,
           });
           if (
             fact.subPath === null ||
             fact.responses === "unknown" ||
+            fact.render?.dynamic ||
             (fact.returnsJson === null && fact.responses === "absent")
           )
             result.missingEvidence.push(
@@ -144,6 +212,7 @@ export function projectAssistantSection(
           ...entry,
           key: entry.propertyKey,
           sourceFile: relativeSource(project, entry.pluginFile),
+          owner,
         }));
         for (const file of view.list({ roles: ["plugin"] }))
           if (!result.items.some((entry) => entry.sourceFile === file.path))
@@ -152,6 +221,7 @@ export function projectAssistantSection(
               sourceFile: file.path,
               extensions: [],
               projection: "no-static-extension",
+              owner,
             });
         result.missingEvidence.push(
           ...(index.appExtensionIncompleteFiles ?? []).map(
@@ -160,16 +230,32 @@ export function projectAssistantSection(
           ),
         );
       } else {
-        result.items = index.serviceEntries.map((entry) => ({
-          key: entry.serviceKey,
-          serviceKey: entry.serviceKey,
-          keySegments: entry.keySegments,
-          sourceFile: relativeSource(project, entry.filePath),
-          callPath: "app.services." + entry.serviceKey,
-          dependencies: [
-            ...(dependencies.graph.get(entry.serviceKey) ?? []),
-          ].sort(),
-        }));
+        const graph = new StaticModuleGraph(view);
+        result.items = index.serviceEntries.map((entry) => {
+          const file = relativeSource(project, entry.filePath);
+          let definitionFile: string | null = null;
+          try {
+            definitionFile = graph.exported(ASSISTANT_SOURCE_ROOT, file).module
+              .path;
+          } catch {
+            result.missingEvidence.push(
+              `${file}: Service export could not be resolved statically.`,
+            );
+          }
+          return {
+            key: entry.serviceKey,
+            serviceKey: entry.serviceKey,
+            keySegments: entry.keySegments,
+            sourceFile: file,
+            loaderFile: file,
+            definitionFile,
+            owner,
+            callPath: "app.services." + entry.serviceKey,
+            dependencies: [
+              ...(dependencies.graph.get(entry.serviceKey) ?? []),
+            ].sort(),
+          };
+        });
         result.missingEvidence.push(
           ...dependencies.incompleteFiles.map(
             (file) =>
@@ -192,12 +278,16 @@ export function projectAssistantSection(
         profile: config?.profile,
         mode: config?.mode,
         providerState: config?.providerState,
-        workspaceConfig: project.assistant.workspace,
+        sourceFiles: config?.sourceFiles ?? [],
+        workspaceConfig: publicAssistantContext(project).workspace,
+        declarationScope: "public-source",
+        effectiveState: "unknown",
       };
       for (const field of [
         "port",
         "host",
         "adapter",
+        "server.port",
         "database",
         "rateLimit",
         "cache",
@@ -208,16 +298,35 @@ export function projectAssistantSection(
         "locale",
         "middlewares",
         "dev",
+        "frontend.enabled",
+        "openapi.enabled",
+        "jobs.enabled",
+        "session.enabled",
+        "cache.enabled",
+        "rateLimit.enabled",
       ]) {
         const fact = config?.field(field);
+        const value = fact?.state === "known" ? fact.value : undefined;
+        const publicValue =
+          ((field === "port" || field === "server.port") &&
+            Number.isSafeInteger(value) &&
+            (value as number) >= 0 &&
+            (value as number) <= 65535) ||
+          (field.endsWith(".enabled") && typeof value === "boolean") ||
+          (field === "adapter" &&
+            typeof value === "string" &&
+            ["native", "fastify", "express", "hono", "koa"].includes(value))
+            ? value
+            : undefined;
+        const projected = publicFact(fact, publicValue);
         result.items.push({
           key: field,
           field,
-          ...(fact ?? { state: "unknown" }),
+          ...projected,
         });
         if (!fact || fact.state === "unknown" || fact.state === "invalid")
           result.missingEvidence.push(
-            `${field}: ${fact?.reason ?? "Configuration is unavailable."}`,
+            `${field}: ${projected.reason ?? "Configuration is unavailable."}`,
           );
       }
     } else if (section === "scripts") {
@@ -226,23 +335,38 @@ export function projectAssistantSection(
       );
       const scripts: unknown = pkg.scripts;
       if (scripts && typeof scripts === "object" && !Array.isArray(scripts))
-        result.items = Object.entries(scripts).map(([name, command]) => ({
-          key: name,
-          name,
-          command,
-          sourceFile: "package.json",
-          execution: "not-run",
-        }));
+        result.items = Object.entries(scripts)
+          .filter(
+            ([name, command]) =>
+              /^[a-zA-Z0-9:_-]{1,80}$/u.test(name) &&
+              typeof command === "string",
+          )
+          .map(([name]) => ({
+            key: name,
+            name,
+            sourceFile: "package.json",
+            execution: "not-run",
+          }));
       result.metadata.packageManager = project.snapshot.packageManager;
-      result.metadata.policyScripts = project.policy.patch.scripts ?? {};
     } else if (section === "ownership" || section === "structure") {
       result.items = project.structureDecisions.map((entry) => ({
         key: entry.role,
         ...entry,
+        owner,
+        placementPath: project.snapshot.sections[entry.role]?.resolvedPath,
+        loaderPath: project.snapshot.sections[entry.role]?.loaderPath,
+        loaderSourceRefs:
+          project.snapshot.sections[entry.role]?.loaderSourceRefs,
+        readRootId: project.snapshot.sections[entry.role]?.readRootId,
         loading: project.snapshot.sections[entry.role]?.loading,
+        contract: STRUCTURE_CONTRACTS.find((role) => role.role === entry.role),
       }));
-      result.metadata.workspace = project.assistant.workspace;
-      result.metadata.policy = project.policy;
+      result.metadata.workspace = publicAssistantContext(project).workspace;
+      result.metadata.policy = publicAssistantPolicy(project.policy);
+      result.metadata.specialFiles = SPECIAL_FILE_CONTRACTS;
+      result.metadata.configuredEntries = sourceEntries;
+      result.metadata.configTarget = getInspectionConfig(project)?.mode;
+      result.missingEvidence.push(...Object.values(layout?.unknown ?? {}));
     } else if (section === "jobs") {
       const details = inspectVextProjectJobDetails(project);
       const { jobs, ...metadata } = details;
@@ -259,9 +383,10 @@ export function projectAssistantSection(
               role.startsWith("frontend"),
             )
           : [section];
-      const directories = selectedRoles.flatMap((role) =>
-        directory(role) ? [directory(role)!] : [],
-      );
+      const directories = selectedRoles.flatMap((role) => {
+        const roleFact = project.snapshot.sections[role];
+        return roleFact ? [directory(role)!, roleFact.resolvedPath] : [];
+      });
       result.items = records
         .filter((file) =>
           project.snapshot.sections[section]?.readRootId &&
@@ -270,46 +395,107 @@ export function projectAssistantSection(
             ? file.rootId === project.snapshot.sections[section]!.readRootId
             : file.rootId === ASSISTANT_SOURCE_ROOT &&
               (directories.some((dir) => isInRole(file.path, dir)) ||
-                (section === "frontend" && file.role.startsWith("frontend"))),
+                (section === "frontend" &&
+                  (file.role.startsWith("frontend") ||
+                    sourceEntries.some((entry) => entry.file === file.path)))),
         )
         .map((file) => {
           const entry: Record<string, unknown> = {
             key: file.rootId + ":" + file.path,
             rootId: file.rootId,
+            owner: file.rootId === ASSISTANT_SOURCE_ROOT ? owner : file.rootId,
             sourceFile: file.path,
             role: file.role,
             sha256: file.sha256,
             byteLength: file.byteLength,
           };
+          if (section === "frontend")
+            Object.assign(
+              entry,
+              frontendSourceRole(project, file.path, sourceEntries),
+            );
           if (
             /\.[cm]?[jt]sx?$/u.test(file.path) &&
             !file.path.endsWith(".d.ts")
           ) {
             try {
-              entry.module = moduleSummary(
-                file.path,
-                source.read(file.rootId, file.path)!,
-              );
-            } catch (error) {
+              const text = source.read(file.rootId, file.path)!;
+              entry.module = moduleSummary(file.path, text);
+              if (section === "models") {
+                const settings = project.snapshot.sections.models;
+                const relative =
+                  file.rootId === ASSISTANT_SOURCE_ROOT && settings?.loaderPath
+                    ? path.posix.relative(settings.loaderPath, file.path)
+                    : file.path;
+                const inLoader =
+                  file.rootId !== ASSISTANT_SOURCE_ROOT ||
+                  (settings?.loaderPath &&
+                    isInRole(file.path, settings.loaderPath));
+                entry.model = inLoader
+                  ? projectModelDeclaration(relative, text)
+                  : { state: "not-detected" };
+              }
+            } catch {
               entry.state = "invalid";
-              result.missingEvidence.push(`${file.path}: ${String(error)}`);
+              result.missingEvidence.push(
+                `${file.path}: Module declaration could not be parsed.`,
+              );
             }
           }
           return entry;
         });
+      if (section === "middlewares") {
+        const fact = getInspectionConfig(project)?.field("middlewares");
+        result.metadata.mounts = publicFact(
+          fact,
+          fact?.state === "known" && Array.isArray(fact.value)
+            ? fact.value.flatMap((entry: unknown) => {
+                const name =
+                  typeof entry === "string"
+                    ? entry
+                    : entry && typeof entry === "object" && "name" in entry
+                      ? entry.name
+                      : null;
+                return typeof name === "string" && publicDeclarationName(name)
+                  ? [name]
+                  : [];
+              })
+            : undefined,
+        );
+      }
       if (section === "models")
         result.metadata.sharedModelPackages = (
           workspace?.sharedPackages ?? []
         ).filter((item) => item.kind === "models");
-      if (section === "frontend")
-        result.metadata.configuration =
-          getInspectionConfig(project)?.field("frontend");
+      if (section === "frontend") {
+        const config = getInspectionConfig(project);
+        const enabled = config?.field("frontend.enabled");
+        result.metadata.configuration = publicFact(
+          enabled,
+          enabled?.state === "known" && typeof enabled.value === "boolean"
+            ? enabled.value
+            : undefined,
+        );
+        result.metadata.configuredEntries = sourceEntries;
+        result.metadata.registryScope = "static-source";
+        result.metadata.pagesDirectory =
+          project.snapshot.sections["frontend-pages"]?.loaderPath ?? null;
+        result.metadata.localeDirectory =
+          project.snapshot.sections["frontend-locales"]?.loaderPath ?? null;
+        result.metadata.generatedEntry =
+          config?.field("frontend.entry").state === "absent"
+            ? ".vext/generated/frontend/browser-entry.tsx"
+            : null;
+      }
       if (section === "docs")
-        result.metadata.openapi =
-          getInspectionConfig(project)?.field("openapi");
+        result.metadata.openapi = publicFact(
+          getInspectionConfig(project)?.field("openapi"),
+        );
     }
-  } catch (error) {
-    result.missingEvidence.push(String(error));
+  } catch {
+    result.missingEvidence.push(
+      "Section projection is incomplete. Inspect its source declarations.",
+    );
   }
   result.items.sort((a, b) => String(a.key).localeCompare(String(b.key), "en"));
   result.missingEvidence = [...new Set(result.missingEvidence)];
@@ -330,6 +516,115 @@ function relativeSource(
     : file;
 }
 
+function publicDeclarationName(value: string) {
+  return /^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,127}$/u.test(value);
+}
+
+function projectModelDeclaration(relative: string, text: string) {
+  if (
+    !/\.(?:ts|js|mjs|cjs)$/u.test(relative) ||
+    /(?:^|\/)\.[^/]+|(?:^|\/)_([^/]+)$|\.(?:d|test|spec)\.[^/]+$/u.test(
+      relative,
+    )
+  )
+    return { state: "not-detected" };
+  const value = readStaticDefault(relative, text);
+  if (value.kind !== "object") return { state: "unknown" };
+  const definition: Record<string, unknown> = {};
+  for (const field of ["name", "collection", "key"] as const) {
+    const fact = staticFact(staticMember(value, field), []);
+    if (fact.state === "absent") continue;
+    if (
+      fact.state !== "known" ||
+      typeof fact.value !== "string" ||
+      !publicDeclarationName(fact.value)
+    )
+      return { state: "unknown" };
+    definition[field] = fact.value;
+  }
+  const connection = staticMember(value, "connection");
+  if (connection) {
+    if (connection.kind !== "object") return { state: "unknown" };
+    const fields: Record<string, string> = {};
+    for (const key of ["pool", "database"]) {
+      const field = staticFact(staticMember(connection, key), []);
+      if (field.state === "absent") continue;
+      if (
+        field.state !== "known" ||
+        typeof field.value !== "string" ||
+        !publicDeclarationName(field.value)
+      )
+        return { state: "unknown" };
+      fields[key] = field.value;
+    }
+    definition.connection = fields;
+  }
+  const resolved = resolveModelEntry(relative, definition);
+  if (!resolved || !publicDeclarationName(resolved.registryKey))
+    return { state: "unknown" };
+  const declaredConnection = resolved.finalDef.connection as
+    | Record<string, unknown>
+    | undefined;
+  return {
+    state: "known",
+    registration: "static-declaration",
+    registryKey: resolved.registryKey,
+    alias: definition.key ?? null,
+    collection:
+      resolved.finalDef.collection ??
+      resolved.finalDef.name ??
+      resolved.registryKey,
+    pool: declaredConnection?.pool ?? null,
+    database: declaredConnection?.database ?? null,
+  };
+}
+
+function frontendSourceRole(
+  project: VextMcpProjectInspection,
+  file: string,
+  entries: ReadonlyArray<{ file: string; role: string }>,
+) {
+  const named = entries.find((entry) => entry.file === file);
+  if (named) return { frontendRole: named.role };
+  const layout = getInspectionLayout(project);
+  const errors = layout?.directories["frontend-errors"];
+  const pages = project.snapshot.sections["frontend-pages"]?.loaderPath;
+  const locales = project.snapshot.sections["frontend-locales"]?.loaderPath;
+  if (locales && isInRole(file, locales))
+    return { frontendRole: "locale-source" };
+  const extension = path.posix.extname(file);
+  const configured = getInspectionConfig(project)?.field(
+    "frontend.pages.extensions",
+  );
+  const extensions =
+    configured?.state === "absent"
+      ? [".tsx", ".jsx", ".ts", ".js"]
+      : configured?.state === "known" && Array.isArray(configured.value)
+        ? configured.value
+        : [];
+  if (
+    file.split("/").some((segment) => segment.startsWith(".")) ||
+    !extensions.includes(extension) ||
+    /\.(?:d|test|spec)\.[^/]+$/u.test(file)
+  )
+    return { frontendRole: "ordinary-source" };
+  const errorDirectory = errors && relativeSource(project, errors.absolutePath);
+  if (errorDirectory && isInRole(file, errorDirectory)) {
+    const id = path.posix
+      .relative(errorDirectory, file)
+      .slice(0, -extension.length);
+    return { frontendRole: "error-page", renderId: "error/" + id };
+  }
+  if (pages && isInRole(file, pages)) {
+    const id = path.posix.relative(pages, file).slice(0, -extension.length);
+    if (path.posix.basename(id) === "layout")
+      return { frontendRole: "layout", renderId: path.posix.dirname(id) };
+    if (path.posix.basename(id) !== "_document")
+      return { frontendRole: "page", renderId: id, urlOwner: "route" };
+  }
+  return { frontendRole: "ordinary-source" };
+}
+
 function moduleSummary(file: string, text: string) {
   const module = createStaticModuleFromText(file, text);
   const exports: string[] = [];
@@ -340,9 +635,11 @@ function moduleSummary(file: string, text: string) {
       const node = unwrapStaticExpression(statement.declaration);
       defaultExport = {
         kind: node.type,
-        ...staticFact(
-          readStaticExpression(node, module.bindings, module.invalid),
-          [file],
+        ...publicFact(
+          staticFact(
+            readStaticExpression(node, module.bindings, module.invalid),
+            [file],
+          ),
         ),
       };
     }

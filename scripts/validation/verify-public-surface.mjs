@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import ts from "typescript";
+import { parseSpecificationRules } from "../../website/scripts/specification-rules.mjs";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
 const portable = (file) => path.relative(root, file).replaceAll("\\", "/");
@@ -50,6 +51,27 @@ export function collectPublicSurface() {
       add(
         `symbol:${entry}#${symbol.name}`,
         target.declarations?.[0]?.getSourceFile().fileName ?? file,
+      );
+    }
+  }
+  // Export names alone miss changes to the handler, adapter and application APIs.
+  for (const [typeName, relative] of [
+    ["VextApp", "src/types/app.ts"],
+    ["VextRequest", "src/types/request.ts"],
+    ["VextPublicResponse", "src/types/response.ts"],
+    ["VextAdapter", "src/types/adapter.ts"],
+  ]) {
+    const source = program.getSourceFile(path.join(root, relative));
+    const symbol = checker
+      .getExportsOfModule(source.symbol)
+      .find((entry) => entry.name === typeName);
+    if (!symbol) throw new Error(`Missing public interface: ${typeName}`);
+    const type = checker.getDeclaredTypeOfSymbol(symbol);
+    for (const member of checker.getPropertiesOfType(type)) {
+      const declaration = member.declarations?.[0];
+      add(
+        `member:${typeName}#${member.name}`,
+        declaration?.getSourceFile().fileName ?? source.fileName,
       );
     }
   }
@@ -175,10 +197,66 @@ export function collectPublicSurface() {
   return [...result.values()].sort((a, b) => a.id.localeCompare(b.id));
 }
 
+function readKnowledge(file) {
+  return JSON.parse(
+    fs.readFileSync(path.join(root, "src/assistant/knowledge", file), "utf8"),
+  );
+}
+
 export function validatePublicSurface(surface, coverage) {
   const failures = [];
   const indexed = new Map(surface.map((item) => [item.id, item]));
   const mapped = new Set();
+  const entries = readKnowledge("framework.json");
+  const knowledge = new Map(entries.map((item) => [item.id, item]));
+  if (knowledge.size !== entries.length)
+    failures.push("Duplicate framework knowledge ID");
+  for (const item of entries) {
+    if (!item.body || !item.limit || !item.sources.length)
+      failures.push(`Incomplete framework knowledge: ${item.id}`);
+    for (const source of item.sources)
+      if (!fs.existsSync(path.join(root, source)))
+        failures.push(`Missing knowledge source: ${item.id} (${source})`);
+    for (const slug of item.documents)
+      for (const locale of ["en", "zh"])
+        if (
+          !fs.existsSync(path.join(root, "website/docs", locale, slug + ".md"))
+        )
+          failures.push(
+            `Missing knowledge document: ${item.id} (${locale}/${slug})`,
+          );
+  }
+  const officialRules = readKnowledge("official-rules.json");
+  const rulesById = new Map(officialRules.map((rule) => [rule.id, rule]));
+  if (officialRules.length !== rulesById.size)
+    failures.push("Duplicate official rule ID");
+  for (const locale of ["en", "zh"]) {
+    const directory = path.join("website/docs", locale, "specification");
+    const seen = new Set();
+    for (const filename of fs.readdirSync(path.join(root, directory))) {
+      if (!filename.endsWith(".md")) continue;
+      const source = path.join(directory, filename).replaceAll("\\", "/");
+      for (const rule of parseSpecificationRules(
+        fs.readFileSync(path.join(root, source), "utf8"),
+        source,
+      )) {
+        const entry = rulesById.get(rule.id);
+        seen.add(rule.id);
+        if (
+          entry?.sources[locale] !== source ||
+          entry.title[locale] !== rule.title ||
+          entry.level !== rule.level ||
+          entry.anchor !== rule.anchor
+        )
+          failures.push(
+            `Official rule metadata differs from ${source}: ${rule.id}`,
+          );
+      }
+    }
+    for (const id of rulesById.keys())
+      if (!seen.has(id))
+        failures.push(`Missing ${locale} official rule: ${id}`);
+  }
   for (const group of coverage.groups ?? []) {
     for (const locale of ["en", "zh"]) {
       const file = path.join(
@@ -192,12 +270,32 @@ export function validatePublicSurface(surface, coverage) {
     }
     if (!group.contract || !group.limits)
       failures.push(`Missing behavior/limitations: ${group.document}`);
+    const references = group.knowledgeRefs ?? [];
+    if (!references.length)
+      failures.push(`Missing knowledge mapping: ${group.document}`);
+    for (const id of references)
+      if (!knowledge.has(id))
+        failures.push(`Unknown knowledge reference: ${id}`);
+    if (
+      !references.some((id) =>
+        knowledge.get(id)?.documents.includes(group.document),
+      )
+    )
+      failures.push(
+        `Knowledge does not cite reviewed document: ${group.document}`,
+      );
     for (const id of group.items) {
       if (mapped.has(id)) failures.push(`Duplicate mapping: ${id}`);
       if (!indexed.has(id))
         failures.push(`Removed surface still mapped: ${id}`);
       mapped.add(id);
     }
+  }
+  for (const { id, reason } of coverage.exclusions ?? []) {
+    if (!reason) failures.push(`Missing exclusion rationale: ${id}`);
+    if (mapped.has(id)) failures.push(`Duplicate mapping: ${id}`);
+    if (!indexed.has(id)) failures.push(`Removed surface still mapped: ${id}`);
+    mapped.add(id);
   }
   for (const item of surface)
     if (!mapped.has(item.id))

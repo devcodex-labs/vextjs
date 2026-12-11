@@ -95,6 +95,7 @@ export interface VextProjectInputPolicy {
 }
 export interface VextProjectInspectInput extends VextProjectInputPolicy {
   section?: string;
+  configTarget?: "development" | "production";
   sourceMode?: "auto" | "baseline";
   refresh?: boolean;
   limit?: number;
@@ -111,6 +112,7 @@ export interface VextKnowledgeSearchInput {
 }
 export interface VextCapabilityCheckInput extends VextProjectInputPolicy {
   capability: string;
+  configTarget?: "development" | "production";
 }
 export interface VextGenerateChangesInput extends VextProjectInputPolicy {
   recipeId: string;
@@ -187,6 +189,7 @@ export const VEXT_MCP_TOOL_INPUT_SCHEMAS: Record<
     additionalProperties: false,
     properties: {
       section: { type: "string", enum: PROJECT_INSPECT_SECTIONS },
+      configTarget: { type: "string", enum: ["development", "production"] },
       sourceMode: { type: "string", enum: ["auto", "baseline"] },
       refresh: { type: "boolean" },
       limit: { type: "integer", minimum: 1, maximum: 200 },
@@ -225,6 +228,7 @@ export const VEXT_MCP_TOOL_INPUT_SCHEMAS: Record<
     properties: {
       expectedIdentity: expectedIdentitySchema,
       capability: { type: "string", minLength: 1 },
+      configTarget: { type: "string", enum: ["development", "production"] },
       policyPatch: { type: "object", additionalProperties: true },
     },
   },
@@ -348,8 +352,7 @@ export function normalizeDevMcpConfig(
     "sync",
     "http",
   ]);
-  if (unknownKey)
-    return invalid(`dev.mcp contains unknown field ${unknownKey}.`);
+  if (unknownKey) return invalid("dev.mcp contains an unsupported field.");
   if (value.enabled !== undefined && typeof value.enabled !== "boolean")
     return invalid("dev.mcp.enabled must be a boolean.");
   const sync =
@@ -392,8 +395,7 @@ export function normalizePolicyPatch(
     "sourceRefs",
   ];
   const unknownKey = firstUnknownKey(value, allowed);
-  if (unknownKey)
-    return invalid(`PolicyPatch contains unknown field ${unknownKey}.`);
+  if (unknownKey) return invalid("PolicyPatch contains an unsupported field.");
   const patch: VextAssistantPolicyPatch = {};
   if (value.outputLanguage !== undefined) {
     const outputLanguage = enumValue(value.outputLanguage, ["en", "zh"]);
@@ -426,7 +428,7 @@ export function normalizePolicyPatch(
       if (
         !ASSISTANT_ROLES.some((role) => role.id === canonicalAssistantRole(key))
       )
-        return invalid(`Unknown role: ${key}.`);
+        return invalid("roles contains an unsupported role.");
     }
     const roles = normalizeStringRecord(value.roles, "roles", (value) => {
       try {
@@ -497,7 +499,7 @@ export function normalizeWorkspaceConfig(
     "policyDefaults",
   ]);
   if (unknownKey)
-    return invalid(`Workspace config contains unknown field ${unknownKey}.`);
+    return invalid("Workspace config contains an unsupported field.");
   if (value.schemaVersion !== 1)
     return invalid("Workspace schemaVersion must be 1.");
   const warnings: string[] = [];
@@ -584,6 +586,7 @@ export function createAssistantFailure(
 function parseProjectInspect(value: Record<string, unknown>) {
   const unknownKey = firstUnknownKey(value, [
     "section",
+    "configTarget",
     "sourceMode",
     "refresh",
     "limit",
@@ -591,11 +594,14 @@ function parseProjectInspect(value: Record<string, unknown>) {
     "expectedIdentity",
   ]);
   if (unknownKey)
-    return invalid(
-      `vext_project_inspect contains unknown field ${unknownKey}.`,
-    );
+    return invalid("vext_project_inspect contains an unsupported field.");
   const section = optionalEnum(value.section, PROJECT_INSPECT_SECTIONS);
   if (!section.ok) return section;
+  const configTarget = optionalEnum(value.configTarget, [
+    "development",
+    "production",
+  ]);
+  if (!configTarget.ok) return configTarget;
   const sourceMode = optionalEnum(value.sourceMode, ["auto", "baseline"]);
   if (!sourceMode.ok) return sourceMode;
   const limit = optionalInteger(value.limit, 1, 200, "limit");
@@ -610,6 +616,7 @@ function parseProjectInspect(value: Record<string, unknown>) {
     return invalid("cursor must not exceed 2048 characters.");
   return ok({
     section: section.value,
+    configTarget: configTarget.value,
     sourceMode: sourceMode.value,
     refresh: refresh.value,
     limit: limit.value,
@@ -628,9 +635,7 @@ function parseKnowledgeSearch(value: Record<string, unknown>) {
     "limit",
   ]);
   if (unknownKey)
-    return invalid(
-      `vext_knowledge_search contains unknown field ${unknownKey}.`,
-    );
+    return invalid("vext_knowledge_search contains an unsupported field.");
   const query = optionalBoundedString(value.query, "query", 1, 500);
   if (!query.ok) return query;
   const ids = optionalStringArray(value.ids, "ids", 10);
@@ -654,7 +659,7 @@ function parseKnowledgeSearch(value: Record<string, unknown>) {
   if (!domain.ok) return domain;
   const normalizedDomain = normalizeAnalysisDomain(domain.value);
   if (!normalizedDomain)
-    return invalid(`Unknown knowledge domain: ${domain.value}.`);
+    return invalid("Unknown knowledge domain. Choose a supported domain.");
   return ok({
     query: query.value,
     ids: ids.value,
@@ -666,11 +671,13 @@ function parseKnowledgeSearch(value: Record<string, unknown>) {
 }
 
 function parseCapabilityCheck(value: Record<string, unknown>) {
-  const unknownKey = firstUnknownKey(value, ["capability", "expectedIdentity"]);
+  const unknownKey = firstUnknownKey(value, [
+    "capability",
+    "configTarget",
+    "expectedIdentity",
+  ]);
   if (unknownKey)
-    return invalid(
-      `vext_capability_check contains unknown field ${unknownKey}.`,
-    );
+    return invalid("vext_capability_check contains an unsupported field.");
   const capability = optionalBoundedString(
     value.capability,
     "capability",
@@ -679,10 +686,16 @@ function parseCapabilityCheck(value: Record<string, unknown>) {
   );
   if (!capability.ok || !capability.value)
     return invalid("capability is required.");
+  const configTarget = optionalEnum(value.configTarget, [
+    "development",
+    "production",
+  ]);
+  if (!configTarget.ok) return configTarget;
   const expectedIdentity = optionalExpectedIdentity(value.expectedIdentity);
   if (!expectedIdentity.ok) return expectedIdentity;
   return ok({
     capability: capability.value,
+    configTarget: configTarget.value,
     expectedIdentity: expectedIdentity.value,
   });
 }
@@ -695,9 +708,7 @@ function parseGenerateChanges(value: Record<string, unknown>) {
     "expectedIdentity",
   ]);
   if (unknownKey)
-    return invalid(
-      `vext_generate_changes contains unknown field ${unknownKey}.`,
-    );
+    return invalid("vext_generate_changes contains an unsupported field.");
   const recipeId = optionalBoundedString(value.recipeId, "recipeId", 1, 120);
   if (!recipeId.ok || !recipeId.value) return invalid("recipeId is required.");
   const name = optionalBoundedString(value.name, "name", 1, 120);
@@ -725,9 +736,7 @@ function parseValidateChanges(value: Record<string, unknown>) {
     "expectedIdentity",
   ]);
   if (unknownKey)
-    return invalid(
-      `vext_validate_changes contains unknown field ${unknownKey}.`,
-    );
+    return invalid("vext_validate_changes contains an unsupported field.");
   const profile = optionalEnum(value.profile, ["syntax", "standard", "strict"]);
   if (!profile.ok) return profile;
   const configTarget = optionalEnum(value.configTarget, [
@@ -774,7 +783,7 @@ function parseProjectCheck(value: Record<string, unknown>) {
     "expectedIdentity",
   ]);
   if (unknownKey)
-    return invalid(`vext_project_check contains unknown field ${unknownKey}.`);
+    return invalid("vext_project_check contains an unsupported field.");
   const profile = optionalEnum(value.profile, ["quick", "standard", "strict"]);
   if (!profile.ok) return profile;
   const configTarget = optionalEnum(value.configTarget, [
@@ -796,7 +805,7 @@ function parseProjectCheck(value: Record<string, unknown>) {
   if (!domain.ok) return domain;
   const normalizedDomain = normalizeAnalysisDomain(domain.value);
   if (normalizedDomain === undefined)
-    return invalid(`Unknown project check domain: ${domain.value}.`);
+    return invalid("Unknown project check domain. Choose a supported domain.");
   const refresh = optionalBoolean(value.refresh, "refresh");
   if (!refresh.ok) return refresh;
   return ok({
@@ -818,9 +827,7 @@ function parseRuntimeInspect(value: Record<string, unknown>) {
     "expectedIdentity",
   ]);
   if (unknownKey)
-    return invalid(
-      `vext_runtime_inspect contains unknown field ${unknownKey}.`,
-    );
+    return invalid("vext_runtime_inspect contains an unsupported field.");
   const section = optionalEnum(value.section, [
     "summary",
     "workers",
@@ -859,8 +866,7 @@ function normalizeHttp(
   if (value === undefined) return ok({ enabled: false, port: 3980 });
   if (!isRecord(value)) return invalid("dev.mcp.http must be an object.");
   const unknownKey = firstUnknownKey(value, ["enabled", "port"]);
-  if (unknownKey)
-    return invalid(`dev.mcp.http contains unknown field ${unknownKey}.`);
+  if (unknownKey) return invalid("dev.mcp.http contains an unsupported field.");
   if (value.enabled !== undefined && typeof value.enabled !== "boolean")
     return invalid("dev.mcp.http.enabled must be a boolean.");
   const enabled = typeof value.enabled === "boolean" ? value.enabled : false;
@@ -884,7 +890,7 @@ function normalizeHosts(
   const hosts: VextMcpHostId[] = [];
   for (const item of value) {
     const host = enumValue(item, VEXT_MCP_HOST_IDS);
-    if (!host) return invalid(`Unknown MCP host ${String(item)}.`);
+    if (!host) return invalid("hosts contains an unsupported MCP host.");
     if (hosts.includes(host))
       warnings.push(`Duplicate MCP host ${host} was ignored.`);
     else hosts.push(host);
@@ -901,10 +907,11 @@ function normalizeRules(value: unknown) {
     if (!isRecord(item)) return invalid("rules entries must be objects.");
     const unknownKey = firstUnknownKey(item, ["id", "level"]);
     if (unknownKey)
-      return invalid(`rules entry contains unknown field ${unknownKey}.`);
+      return invalid("rules entry contains an unsupported field.");
     const id = optionalBoundedString(item.id, "rule.id", 1, 120);
     if (!id.ok || !id.value) return invalid("rule.id is required.");
-    if (seen.has(id.value)) return invalid(`Duplicate rule id ${id.value}.`);
+    if (seen.has(id.value))
+      return invalid("rules contains a duplicate rule id.");
     const level = enumValue(item.level, ["off", "info", "warning", "error"]);
     if (!level)
       return invalid("rule.level must be off, info, warning, or error.");
@@ -921,8 +928,7 @@ function normalizeArchitecture(
 > {
   if (!isRecord(value)) return invalid("architecture must be an object.");
   const unknownKey = firstUnknownKey(value, ["style", "featureRoot", "notes"]);
-  if (unknownKey)
-    return invalid(`architecture contains unknown field ${unknownKey}.`);
+  if (unknownKey) return invalid("architecture contains an unsupported field.");
   const style = enumValue(value.style, ["layered", "feature", "custom"]);
   if (!style)
     return invalid("architecture.style must be layered, feature, or custom.");
@@ -953,8 +959,7 @@ function normalizeNaming(
 > {
   if (!isRecord(value)) return invalid("naming must be an object.");
   const unknownKey = firstUnknownKey(value, ["file", "component", "service"]);
-  if (unknownKey)
-    return invalid(`naming contains unknown field ${unknownKey}.`);
+  if (unknownKey) return invalid("naming contains an unsupported field.");
   const file = optionalEnum(value.file, [
     "kebab-case",
     "camelCase",
@@ -982,11 +987,11 @@ function normalizeServices(value: unknown) {
   for (const item of value) {
     if (!isRecord(item)) return invalid("services entries must be objects.");
     const unknownKey = firstUnknownKey(item, ["id", "root", "sharedPackages"]);
-    if (unknownKey)
-      return invalid(`service contains unknown field ${unknownKey}.`);
+    if (unknownKey) return invalid("service contains an unsupported field.");
     const id = workspaceId(item.id, "service.id");
     if (!id.ok) return id;
-    if (seen.has(id.value)) return invalid(`Duplicate service id ${id.value}.`);
+    if (seen.has(id.value))
+      return invalid("services contains a duplicate service id.");
     const root = workspacePath(item.root, "service.root");
     if (!root.ok) return root;
     const sharedPackages = optionalWorkspaceIdArray(
@@ -1022,11 +1027,11 @@ function normalizeSharedPackages(value: unknown) {
       "sourceExports",
     ]);
     if (unknownKey)
-      return invalid(`sharedPackage contains unknown field ${unknownKey}.`);
+      return invalid("sharedPackage contains an unsupported field.");
     const id = workspaceId(item.id, "sharedPackage.id");
     if (!id.ok) return id;
     if (seen.has(id.value))
-      return invalid(`Duplicate shared package id ${id.value}.`);
+      return invalid("sharedPackages contains a duplicate package id.");
     const root = workspacePath(item.root, "sharedPackage.root");
     if (!root.ok) return root;
     const kind = enumValue(item.kind, [
@@ -1074,7 +1079,7 @@ function optionalExpectedIdentity(
   if (!isRecord(value)) return invalid("expectedIdentity must be an object.");
   const unknownKey = firstUnknownKey(value, ["projectId", "contextRevision"]);
   if (unknownKey)
-    return invalid(`expectedIdentity contains unknown field ${unknownKey}.`);
+    return invalid("expectedIdentity contains an unsupported field.");
   if (
     typeof value.projectId !== "string" ||
     !SHA256_PATTERN.test(value.projectId)
@@ -1124,8 +1129,7 @@ function optionalEnumArray<const T extends readonly string[]>(
   const items: T[number][] = [];
   for (const item of value) {
     const parsed = enumValue(item, allowed);
-    if (!parsed)
-      return invalid(`${label} contains invalid value ${String(item)}.`);
+    if (!parsed) return invalid(`${label} contains an unsupported value.`);
     items.push(parsed);
   }
   return ok(items);
@@ -1216,7 +1220,7 @@ function normalizeStringRecord(
   const result: Record<string, string> = {};
   for (const [key, child] of Object.entries(value)) {
     if (typeof child !== "string" || !predicate(child))
-      return invalid(`${label}.${key} is invalid.`);
+      return invalid(`${label} contains an invalid entry.`);
     result[key] = child;
   }
   return ok(sortRecord(result));

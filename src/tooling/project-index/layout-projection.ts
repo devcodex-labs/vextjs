@@ -3,10 +3,13 @@ import {
   resolveFrontendLayout,
   resolveModelsDirectory,
   resolveLocaleDirectory,
+  resolveProjectRolePath,
   type FrontendLayoutInput,
 } from "../../lib/project/layout.js";
 import { resolveJobsDirectory } from "../../lib/jobs/job-loader.js";
 import type { StaticConfigProjection } from "./config-projection.js";
+import { isMcpPublicPath } from "./mcp-source-policy.js";
+import { isPathInside } from "../../lib/path-boundary.js";
 
 export interface ConfiguredSourceLayout {
   directories: Record<
@@ -21,6 +24,7 @@ export interface ConfiguredSourceLayout {
 export function projectConfiguredSourceLayout(
   rootDir: string,
   config: StaticConfigProjection,
+  mcpWorkspaceRoot?: string,
 ): ConfiguredSourceLayout {
   const result: ConfiguredSourceLayout = {
     directories: {},
@@ -43,7 +47,7 @@ export function projectConfiguredSourceLayout(
     ) {
       for (const role of roles)
         result.unknown[role] =
-          `${field}: ${fact.reason ?? "Expected a statically known non-empty directory string."}`;
+          `${field}: ${mcpWorkspaceRoot ? "Expected a statically known non-empty directory string." : (fact.reason ?? "Expected a statically known non-empty directory string.")}`;
       return undefined;
     }
     for (const role of roles) explicit.add(role);
@@ -58,6 +62,16 @@ export function projectConfiguredSourceLayout(
       };
   };
   const src = path.join(rootDir, "src");
+  // Placement policy does not move fixed convention loaders.
+  if (mcpWorkspaceRoot)
+    for (const role of [
+      "routes",
+      "services",
+      "middlewares",
+      "plugins",
+      "config",
+    ])
+      add(role, path.join(src, role));
   add(
     "models",
     resolveModelsDirectory(
@@ -80,7 +94,9 @@ export function projectConfiguredSourceLayout(
       resolveJobsDirectory(src, select("jobs.dir", ["jobs"]), rootDir),
     );
   } catch (error) {
-    result.unknown.jobs = String(error);
+    result.unknown.jobs = mcpWorkspaceRoot
+      ? "Jobs layout could not be resolved from public configuration."
+      : String(error);
   }
   const frontendRoles = [
     "frontend",
@@ -106,8 +122,13 @@ export function projectConfiguredSourceLayout(
     entry: select("frontend.entry", ["frontend"]),
     indexHtml: select("frontend.indexHtml", ["frontend"]),
   };
+  const localeSource = select("frontend.i18n.source", ["frontend-locales"]);
   try {
-    const layout = resolveFrontendLayout(rootDir, input, "development");
+    const layout = resolveFrontendLayout(
+      rootDir,
+      input,
+      config.mode === "production" ? "production" : "development",
+    );
     for (const [role, directory] of Object.entries({
       frontend: layout.root,
       "frontend-pages": layout.pagesDir,
@@ -116,10 +137,19 @@ export function projectConfiguredSourceLayout(
       "frontend-assets": layout.assetsDir,
       "frontend-hooks": path.join(layout.root, "hooks"),
       "frontend-lib": path.join(layout.root, "lib"),
-      "frontend-locales": path.join(layout.root, "locales"),
       public: layout.publicDir,
     }))
       add(role, directory);
+    if (!result.unknown["frontend-locales"])
+      add(
+        "frontend-locales",
+        resolveProjectRolePath(
+          rootDir,
+          layout.root,
+          localeSource ?? "locales",
+          "config.frontend.i18n.source",
+        ),
+      );
     if (!result.unknown["frontend-pages"])
       result.directories["frontend-errors"] = {
         absolutePath: layout.errorDir,
@@ -143,7 +173,31 @@ export function projectConfiguredSourceLayout(
     }
   } catch (error) {
     for (const role of [...frontendRoles, "public"])
-      result.unknown[role] = String(error);
+      result.unknown[role] = mcpWorkspaceRoot
+        ? "Frontend layout could not be resolved from public configuration."
+        : String(error);
+  }
+  if (mcpWorkspaceRoot) {
+    for (const [role, entry] of Object.entries(result.directories)) {
+      if (
+        isPathInside(mcpWorkspaceRoot, entry.absolutePath, true) &&
+        isMcpPublicPath(mcpWorkspaceRoot, entry.absolutePath)
+      )
+        continue;
+      delete result.directories[role];
+      result.unknown[role] =
+        "Configured source directory is outside the MCP public read scope.";
+    }
+    for (const [role, entry] of Object.entries(result.files)) {
+      if (
+        isPathInside(rootDir, entry.absolutePath) &&
+        isMcpPublicPath(rootDir, entry.absolutePath)
+      )
+        continue;
+      delete result.files[role];
+      result.unknown[role] =
+        "Configured source file is outside the MCP public read scope.";
+    }
   }
   return result;
 }

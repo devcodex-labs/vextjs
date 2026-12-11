@@ -3,6 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { inspectProjectDependencies } from "../../../src/tooling/project-index/dependencies.js";
+import { inspectVextProject } from "../../../src/assistant/project-inspector.js";
 
 let root: string;
 const manifest = { name: "app", dependencies: { vextjs: "^2.0.0" } };
@@ -28,6 +29,58 @@ afterEach(() => {
 });
 
 describe("dependency identity", () => {
+  it("distinguishes app-local resolved entry, an incomplete install and a hoisted version mismatch", async () => {
+    const app = "apps/catalog";
+    pkg(app, "catalog", "1.0.0", { dependencies: manifest.dependencies });
+    fs.writeFileSync(
+      path.join(root, "vext.workspace.json"),
+      JSON.stringify({
+        schemaVersion: 1,
+        services: [{ id: "catalog", root: app }],
+      }),
+    );
+    const appRoot = path.join(root, app);
+    const inspect = () =>
+      inspectVextProject({ rootDir: appRoot, frameworkVersion: "2.1.0" });
+    expect((await inspect()).framework).toMatchObject({
+      knowledgeVersion: "2.1.0",
+      declaredRange: "^2.0.0",
+      installation: "not-installed",
+      installedVersion: null,
+    });
+    const exports = { ".": { import: "./entry.mjs" } };
+    pkg("node_modules/vextjs", "vextjs", "2.0.9", { exports });
+    expect((await inspect()).framework).toMatchObject({
+      installation: "unknown",
+      installedVersion: null,
+    });
+    fs.writeFileSync(
+      path.join(root, "node_modules/vextjs/entry.mjs"),
+      "export const version = '2.0.9';",
+    );
+    expect((await inspect()).framework).toMatchObject({
+      installation: "version-mismatch",
+      installedVersion: "2.0.9",
+      nextStep: expect.stringContaining("reconnect"),
+    });
+    pkg(app + "/node_modules/vextjs", "vextjs", "2.1.0", { exports });
+    fs.writeFileSync(
+      path.join(appRoot, "node_modules/vextjs/entry.mjs"),
+      "export const version = '2.1.0';",
+    );
+    expect((await inspect()).framework).toMatchObject({
+      installation: "matched",
+      installedVersion: "2.1.0",
+      nextStep: null,
+    });
+    pkg(app + "/node_modules/vextjs", "vextjs", "2.1.0", {
+      exports: { ".": { import: "./pending.mjs" } },
+    });
+    expect((await inspect()).framework).toMatchObject({
+      installation: "unknown",
+      installedVersion: null,
+    });
+  });
   it("keeps the framework's native API version separate from a consumer's direct import", () => {
     pkg("node_modules/vextjs", "vextjs", "2.0.1", {
       dependencies: { monsqlize: "^1.0.0" },

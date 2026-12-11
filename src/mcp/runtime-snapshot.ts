@@ -1,3 +1,4 @@
+import path from "node:path";
 import type { VextRuntimeInspectInput } from "../assistant/contracts.js";
 import type { VextMcpProjectInspection } from "../assistant/project-inspector.js";
 import { paginateAssistantItems } from "../assistant/pagination.js";
@@ -5,8 +6,110 @@ import {
   RUNTIME_SNAPSHOT_DIRECTORY,
   LEGACY_RUNTIME_SNAPSHOT_PATH,
   isRuntimeRecord,
+  type VextRuntimeSnapshot,
 } from "../lib/runtime-snapshot-contract.js";
 import { readRuntimeInstances } from "./runtime-snapshot-reader.js";
+import { isPathInside } from "../lib/path-boundary.js";
+import { isMcpPublicSource } from "../tooling/project-index/mcp-source-policy.js";
+
+const RUNTIME_STATES = [
+  "starting",
+  "ready",
+  "stopped",
+  "failed",
+  "degraded",
+  "stopping",
+  "draining",
+  "dead",
+];
+const RUNTIME_EVENTS = [
+  "ready",
+  "shutdown",
+  "fatal-capacity-loss",
+  "startup-failed",
+  "worker-ready",
+  "worker-exit",
+  "worker-stopping",
+  "reload-complete",
+  "frontend-rebuild",
+  "soft-reload",
+];
+const NUMERIC_FIELDS = [
+  "pid",
+  "port",
+  "workers",
+  "totalWorkers",
+  "exitCode",
+  "workerId",
+  "slotId",
+  "generation",
+  "startTime",
+  "lastHeartbeat",
+  "restartCount",
+  "durationMs",
+];
+
+/** Project-owned records may contain arbitrary diagnostic context; expose known runtime facts only. */
+function publicRuntimeRecord(value: Record<string, unknown>, rootDir: string) {
+  const result: Record<string, unknown> = {};
+  for (const field of NUMERIC_FIELDS)
+    if (Number.isSafeInteger(value[field])) result[field] = value[field];
+  for (const field of ["cluster", "built", "softReload"])
+    if (typeof value[field] === "boolean") result[field] = value[field];
+  for (const [field, allowed] of [
+    ["state", RUNTIME_STATES],
+    ["status", ["success", "failed"]],
+    ["type", RUNTIME_EVENTS],
+    ["lastOperation", ["reload", "restart", "frontend-rebuild"]],
+  ] as const) {
+    const candidate = value[field];
+    if (
+      typeof candidate === "string" &&
+      (allowed as readonly string[]).includes(candidate)
+    )
+      result[field] = candidate;
+  }
+  if (
+    typeof value.at === "string" &&
+    /^\d{4}-\d{2}-\d{2}T[0-9:.]+Z$/u.test(value.at)
+  )
+    result.at = value.at;
+  if (Array.isArray(value.files)) {
+    result.fileCount = value.files.length;
+    result.files = value.files.slice(0, 50).flatMap((file) => {
+      if (
+        typeof file !== "string" ||
+        file.length > 260 ||
+        /\p{Cc}/u.test(file) ||
+        !/\.(?:[cm]?[jt]sx?|jsonc?|css|s[ac]ss|html)$/iu.test(file)
+      )
+        return [];
+      const absolute = path.resolve(rootDir, file);
+      if (!isPathInside(rootDir, absolute)) return [];
+      const relative = path
+        .relative(rootDir, absolute)
+        .split(path.sep)
+        .join("/");
+      return isMcpPublicSource(relative) ? [relative] : [];
+    });
+  }
+  return result;
+}
+
+function publicRuntimeIdentity(
+  identity: VextRuntimeSnapshot["runtimeIdentity"],
+) {
+  const { instanceId, projectId, mode, pid, startedAt, sourceRevision } =
+    identity;
+  return {
+    instanceId,
+    projectId,
+    mode,
+    pid,
+    startedAt: new Date(startedAt).toISOString(),
+    sourceRevision,
+  };
+}
 
 export interface VextRuntimeSnapshotResult {
   schemaVersion: 2;
@@ -26,7 +129,8 @@ export interface VextRuntimeSnapshotResult {
     instances: unknown[];
     items: unknown[];
     events: unknown[];
-    evidence: {
+    runtimeEvidence: {
+      behaviorVerified: false;
       ownership: "verified" | "unverified";
       liveness: "unverified";
       sourceFreshness: "current" | "stale" | "unverified";
@@ -67,9 +171,9 @@ export async function inspectRuntimeSnapshot(input: {
     const source = snapshot.runtimeIdentity.sourceRevision;
     return {
       instanceId: snapshot.runtimeIdentity.instanceId,
-      runtimeIdentity: snapshot.runtimeIdentity,
-      updatedAt: snapshot.updatedAt,
-      summary: snapshot.summary,
+      runtimeIdentity: publicRuntimeIdentity(snapshot.runtimeIdentity),
+      updatedAt: new Date(snapshot.updatedAt).toISOString(),
+      summary: publicRuntimeRecord(snapshot.summary, input.rootDir),
       counts: {
         workers: snapshot.workers.length,
         reloads: snapshot.reloads.length,
@@ -87,12 +191,20 @@ export async function inspectRuntimeSnapshot(input: {
       },
     };
   });
-  const items =
+  const items: Array<Record<string, unknown>> =
     section === "summary"
       ? evidence
       : snapshots.flatMap((snapshot) =>
-          snapshot[section].map((item) => ({
-            ...(isRuntimeRecord(item) ? item : {}),
+          snapshot[section].map((item, index) => ({
+            ...(isRuntimeRecord(item)
+              ? publicRuntimeRecord(item, input.rootDir)
+              : {}),
+            id:
+              section === "workers" &&
+              isRuntimeRecord(item) &&
+              Number.isSafeInteger(item.id)
+                ? item.id
+                : `${snapshot.runtimeIdentity.instanceId}:${section}:${index}`,
             instanceId: snapshot.runtimeIdentity.instanceId,
           })),
         );
@@ -111,8 +223,7 @@ export async function inspectRuntimeSnapshot(input: {
   const stale = evidence.some(
     (item) => item.evidence.sourceFreshness === "stale",
   );
-  const legacy =
-    !snapshots.length && !input.options?.instanceId && read.legacy !== null;
+  const legacy = !snapshots.length && !input.options?.instanceId && read.legacy;
   let reason: string | null = !page.ok
     ? page.failure.message
     : read.issues.length
@@ -152,7 +263,8 @@ export async function inspectRuntimeSnapshot(input: {
       instances: section === "summary" && page.ok ? page.value.items : [],
       items: page.ok ? page.value.items : [],
       events: section === "events" && page.ok ? page.value.items : [],
-      evidence: {
+      runtimeEvidence: {
+        behaviorVerified: false,
         ownership: snapshots.length ? "verified" : "unverified",
         liveness: "unverified",
         sourceFreshness: stale
@@ -166,7 +278,7 @@ export async function inspectRuntimeSnapshot(input: {
       },
       pageInfo: {
         limit,
-        cursor,
+        cursor: page.ok ? cursor : null,
         nextCursor: page.ok ? page.value.nextCursor : null,
         total: items.length,
         truncated: page.ok ? page.value.truncated : false,
