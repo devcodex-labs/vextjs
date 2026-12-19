@@ -138,6 +138,16 @@ dependency hoisting. Existing project directories are not moved, renamed, or
 deleted, and `vext typegen` continues to own only `src/types/generated/`.
 Runtime configuration for both frontend and backend remains in `src/config/`.
 
+## Upgrading to 2.2.1
+
+Vext pins `monsqlize@4.0.1` with `mongodb@7.9.1` and keeps its Node.js range
+`^20.19.0 || >=22.12.0`. Applications that import `monsqlize` directly should
+align that dependency with Vext so the Model registry is shared.
+
+Review any MongoDB driver `timeoutMS` or `timeoutMode` options. The driver no
+longer applies them. Vext's existing `database.maxTimeMS` controls server-side
+query execution. See the [monSQLize driver migration notes](https://github.com/devcodex-labs/monSQLize/blob/v4.0.1/docs/en/mongodb-driver-compatibility.md).
+
 ## Migrating from 2.0 to 2.1
 
 These notes cover the 2.1.0 minor release (see `changelogs/v2.1.0.md`).

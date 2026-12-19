@@ -61,9 +61,10 @@ assert(
   "schema-dsl must be an exact v3 version",
 );
 assert(
-  typeof monsqlizeVersion === "string" &&
-    /^3\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/.test(monsqlizeVersion),
-  "monsqlize must be an exact v3+ version",
+  monsqlizeVersion === "4.0.1" ||
+    (typeof monsqlizeVersion === "string" &&
+      /^3\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/.test(monsqlizeVersion)),
+  "monsqlize must be an exact v3 version or 4.0.1",
 );
 assert(files.has("MIGRATION.md"), "package files must include MIGRATION.md");
 assert(existsSync(path.join(root, "MIGRATION.md")), "MIGRATION.md is missing");

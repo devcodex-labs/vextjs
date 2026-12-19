@@ -48,7 +48,10 @@ assert(
   isExactVersion(expected.monsqlize),
   "monsqlize must use an exact version",
 );
-assert(expected.monsqlize?.startsWith("3."), "monsqlize must be on v3+");
+assert(
+  expected.monsqlize?.startsWith("3.") || expected.monsqlize === "4.0.1",
+  "monsqlize must be on v3 or 4.0.1",
+);
 assert(
   lockRoot?.version === pkg.version,
   "package-lock root version must match package.json",

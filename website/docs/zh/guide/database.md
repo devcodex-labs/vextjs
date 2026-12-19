@@ -424,7 +424,7 @@ export default {
 } satisfies VextUserConfig;
 ```
 
-公开类型 `VextMonSQLizeOptions` 直接从固定的 `monsqlize@3.3.3`
+公开类型 `VextMonSQLizeOptions` 直接从固定的 `monsqlize@4.0.1`
 `MonSQLizeOptions` 中取型；运行时使用同一 allowlist：
 
 - `schemaDsl`
@@ -791,7 +791,7 @@ symbol。需要 MonSQLize 专属类或类型时，请直接从 `monsqlize` 导�
 ### 手动注册的类型化 descriptor（3.3.0）
 
 MonSQLize 3.3.0 可以从对象字面量 schema 推导 Model 文档类型。应用代码需要导入
-这一包级 API 时，应将与 Vext 所用版本兼容的 `monsqlize` 声明为应用的直接依赖，并确认解析为同一份 Model registry，而不是依赖包管理器碰巧提升传递依赖。这里的 3.3.3 是当前仓库核对的上游版本，不是要求固定 Vext 的安装版本。请先一次性注册 descriptor，再通过原始实例获取 Model：
+这一包级 API 时，应将与 Vext 所用版本兼容的 `monsqlize` 声明为应用的直接依赖，并确认解析为同一份 Model registry。Vext 2.2.1 固定使用 `monsqlize@4.0.1`。请先一次性注册 descriptor，再通过原始实例获取 Model：
 
 ```typescript
 import { defineModel, Model } from "monsqlize";

@@ -979,13 +979,16 @@ export default {
 
 Providing a nonempty `database` object activates Vext's built-in MonSQLize
 lifecycle. There is no `database.enabled` off switch: omission, `null`, or
-an empty object skips it. The repository currently checks MonSQLize 3.3.3;
-this does not pin the Vext installation version. The lifecycle includes
+an empty object skips it. Vext 2.2.1 pins `monsqlize@4.0.1`. The lifecycle includes
 connection normalization, logger bridging, model loading, raw `app.db`
 mounting, and shutdown cleanup. Use the first-class fields for
 those owned concerns. `database.monsqlizeOptions` is a typed, runtime-validated
 escape hatch for the documented advanced allowlist; protected or unknown keys
 fail before the upstream constructor runs.
+
+The MongoDB driver in `monsqlize@4.0.1` no longer applies `timeoutMS` or
+`timeoutMode`. Vext's `database.maxTimeMS` controls server-side query execution.
+See the [driver migration notes](https://github.com/devcodex-labs/monSQLize/blob/v4.0.1/docs/en/mongodb-driver-compatibility.md).
 
 ```typescript
 export default {

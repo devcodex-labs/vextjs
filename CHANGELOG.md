@@ -12,7 +12,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [2.2.0] - 2026-12-19
+## [2.2.1] - 2026-12-19
+
+- Pins `monsqlize@4.0.1` for the MongoDB driver security update and
+  `sharp@0.35.6` for its safe `semver` dependency range.
+- Delivers the static Models Docs sources from the unpublished 2.2.0 candidate.
+- See the [release notes](./changelogs/v2.2.1.md) and
+  [migration guide](./MIGRATION.md#upgrading-to-221).
+
+## [2.2.0] - Unpublished candidate
 
 - Adds opt-in static Models Docs sources through `openapi.docs.code.models.parsers`.
   The built-in Prisma parser covers a static schema subset. Custom parsers
@@ -106,7 +114,8 @@ change list, migration checklist, reliability fixes, and release qualification.
 - [Contributing Guide](./CONTRIBUTING.md)
 - [Detailed Changelogs](./changelogs/)
 
-[Unreleased]: https://github.com/devcodex-labs/vextjs/compare/v2.2.0...HEAD
+[Unreleased]: https://github.com/devcodex-labs/vextjs/compare/v2.2.1...HEAD
+[2.2.1]: https://github.com/devcodex-labs/vextjs/compare/v2.1.0...v2.2.1
 [2.2.0]: https://github.com/devcodex-labs/vextjs/compare/v2.1.0...v2.2.0
 [2.0.0]: https://github.com/devcodex-labs/vextjs/compare/v1.0.2...v2.0.0
 [1.0.2]: https://github.com/devcodex-labs/vextjs/compare/v1.0.1...v1.0.2

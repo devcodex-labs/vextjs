@@ -889,10 +889,14 @@ export default {
 
 ### 数据库配置 (`database`)
 
-提供非空 `database` 时，会启用 Vext 内置的 `monsqlize@3.3.3` 生命周期；当前没有database.enabled关闭开关，未配置、null或空对象才会跳过。生命周期包括连接归一化、
+提供非空 `database` 时，会启用 Vext 内置的 `monsqlize@4.0.1` 生命周期。没有
+`database.enabled` 开关，未配置、`null` 或空对象会跳过。生命周期包括连接归一化、
 日志桥接、Model 加载、挂载原始 `app.db` 以及关闭清理。这些由
 Vext 管理的能力继续使用一等字段配置。`database.monsqlizeOptions` 是带类型且
 经过运行时校验的高级 allowlist 入口；受保护或未知字段会在上游构造函数运行前失败。
+
+MongoDB 驱动已不再应用 `timeoutMS` 或 `timeoutMode`。Vext 的 `database.maxTimeMS`
+继续限制服务端查询执行时间。参见[驱动迁移说明](https://github.com/devcodex-labs/monSQLize/blob/v4.0.1/docs/zh/mongodb-driver-compatibility.md)。
 
 ```typescript
 export default {
