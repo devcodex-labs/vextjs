@@ -176,8 +176,23 @@ export interface VextCodeDocItem {
   job?: VextJobDetails;
 }
 
+export interface DeclaredModelDetails extends Omit<
+  ModelDocsModel,
+  "path" | "line"
+> {
+  sourceId: string;
+  parserId: string;
+}
+
+export interface DeclaredModelDocItem extends Omit<VextCodeDocItem, "model"> {
+  kind: "model";
+  model: DeclaredModelDetails;
+}
+
+export type CodeDocsItem = VextCodeDocItem | DeclaredModelDocItem;
+
 export interface VextCodeDocsDocument {
-  items: VextCodeDocItem[];
+  items: CodeDocsItem[];
   generatedAt?: string;
 }
 
@@ -206,7 +221,7 @@ export interface ResolvedVextCodeDocsConfig {
   enabled: boolean | "auto";
   services: boolean | VextCodeDocsSourceConfig;
   utils: boolean | VextCodeDocsSourceConfig;
-  models: boolean | VextCodeDocsSourceConfig;
+  models: boolean | ResolvedModelDocsSourceConfig;
   components: boolean | VextCodeDocsSourceConfig;
   jobs: boolean | VextCodeDocsSourceConfig;
   plugins: boolean | VextCodeDocsSourceConfig;
@@ -308,6 +323,84 @@ export interface VextCodeDocsSourceConfig {
   title?: string;
 }
 
+export interface VextModelDocsSourceConfig extends VextCodeDocsSourceConfig {
+  parsers?: readonly ModelDocsSourceEntry[];
+}
+
+export type ModelDocsSourceEntry =
+  | "monsqlize"
+  | "prisma"
+  | {
+      id?: string;
+      parser: "prisma" | ModelDocsParser;
+      root?: string;
+      include?: readonly string[];
+      exclude?: readonly string[];
+    };
+
+export interface ModelDocsFile {
+  path: string;
+  text: string;
+}
+
+export interface ModelDocsParser {
+  readonly id: string;
+  readonly include: readonly string[];
+  parse(
+    files: readonly Readonly<ModelDocsFile>[],
+  ): ModelDocsParseResult | Promise<ModelDocsParseResult>;
+}
+
+export type ModelDocsParseStatus = "complete" | "partial" | "unavailable";
+
+export interface ModelDocsField {
+  name: string;
+  type?: string;
+  kind?: "scalar" | "relation" | "composite";
+  nullable?: boolean;
+  isList?: boolean;
+  mappedName?: string;
+  nativeType?: string;
+  hasDefault?: boolean;
+  enum?: readonly string[];
+  description?: string;
+}
+
+export interface ModelDocsModel {
+  name: string;
+  path: string;
+  line?: number;
+  parseStatus: ModelDocsParseStatus;
+  fields?: readonly ModelDocsField[];
+  storage?: { kind?: "table" | "collection"; name: string };
+  primaryKey?: readonly string[];
+  indexes?: readonly { fields: readonly string[]; unique?: boolean }[];
+}
+
+export interface ModelDocsDiagnostic {
+  code: "unrecognized" | "partial" | "parse-failed";
+  path?: string;
+  line?: number;
+}
+
+export interface ModelDocsParseResult {
+  models: readonly ModelDocsModel[];
+  diagnostics?: readonly ModelDocsDiagnostic[];
+}
+
+export interface ResolvedModelDocsSource {
+  id: string;
+  parserId: string;
+  root: string;
+  matches?: (path: string) => boolean;
+  matchesDotDirectory?: (path: string) => boolean;
+  parse: ModelDocsParser["parse"];
+}
+
+export interface ResolvedModelDocsSourceConfig extends VextCodeDocsSourceConfig {
+  parsers?: readonly ("monsqlize" | ResolvedModelDocsSource)[];
+}
+
 export interface VextDocsUiConfig {
   title?: string;
   tryItOut?: boolean;
@@ -326,7 +419,7 @@ export interface VextDocsConfig {
     enabled?: boolean | "auto";
     services?: boolean | VextCodeDocsSourceConfig;
     utils?: boolean | VextCodeDocsSourceConfig;
-    models?: boolean | VextCodeDocsSourceConfig;
+    models?: boolean | VextModelDocsSourceConfig;
     components?: boolean | VextCodeDocsSourceConfig;
     jobs?: boolean | VextCodeDocsSourceConfig;
     plugins?: boolean | VextCodeDocsSourceConfig;

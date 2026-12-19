@@ -5,6 +5,7 @@ import {
   DEFAULT_DOCS_RENDERER,
   DEFAULT_OPENAPI_SPEC_PATH,
 } from "./config.js";
+import { resolveModelDocsSources } from "./model-docs-config.js";
 import type {
   ResolvedVextCodeDocsConfig,
   ResolvedVextDocsAccessConfig,
@@ -31,6 +32,17 @@ function normalizeCodeSource(
     return value as VextCodeDocsSourceConfig;
   }
   return defaultEnabled;
+}
+
+function normalizeModelSource(
+  value: unknown,
+): ResolvedVextCodeDocsConfig["models"] {
+  const legacy = normalizeCodeSource(value, true);
+  if (!isRecord(value) || value.parsers === undefined) return legacy;
+  return {
+    ...(legacy as VextCodeDocsSourceConfig),
+    parsers: resolveModelDocsSources(value.parsers),
+  };
 }
 
 function joinAssetPath(base: string, file: string): string {
@@ -153,7 +165,7 @@ export function normalizeDocsConfig(
     enabled: openapi.docs?.code?.enabled ?? "auto",
     services: normalizeCodeSource(code.services, true),
     utils: normalizeCodeSource(code.utils, true),
-    models: normalizeCodeSource(code.models, true),
+    models: normalizeModelSource(code.models),
     components: normalizeCodeSource(code.components, true),
     jobs: normalizeCodeSource(code.jobs, true),
     plugins: normalizeCodeSource(code.plugins, true),

@@ -1,0 +1,13 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DOCS_FAKE_CONNECTION")
+}
+
+enum Tier {
+  FREE
+  PAID @map("paid")
+}

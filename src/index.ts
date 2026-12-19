@@ -150,6 +150,18 @@ export type {
 } from "./types/index.js";
 
 // Keep the root declaration file visibly tied to the request/response type modules.
+export type {
+  ModelDocsDiagnostic,
+  ModelDocsField,
+  ModelDocsFile,
+  ModelDocsModel,
+  ModelDocsParseResult,
+  ModelDocsParseStatus,
+  ModelDocsParser,
+  ModelDocsSourceEntry,
+  VextModelDocsSourceConfig,
+} from "./lib/docs/types.js";
+
 export type {} from "./types/request.js";
 export type {} from "./types/response.js";
 

@@ -56,6 +56,7 @@ export function registerDocsEndpoints(
     rootDir: config.rootDir,
     srcDir: config.srcDir,
     modelsDir: config.modelsDir,
+    reportModels: (message) => app.logger.warn(message),
     jobsConfig: app.config?.jobs,
     config: docsConfig,
   });
@@ -256,6 +257,12 @@ function createPublicDocsConfig(
   config: ResolvedVextDocsConfig,
   sources: ResolvedVextDocsSource[],
 ) {
+  const models = config.code.models;
+  let code = config.code;
+  if (typeof models === "object" && models.parsers !== undefined) {
+    const { parsers: _parsers, ...publicModels } = models;
+    code = { ...code, models: publicModels };
+  }
   const publicConfig: Record<string, unknown> = {
     path: config.path,
     assetsPath: config.assetsPublicPath,
@@ -263,7 +270,7 @@ function createPublicDocsConfig(
     specPublicPath: config.specPublicPath,
     endpoints: config.publicEndpoints,
     ui: config.ui,
-    code: config.code,
+    code,
     tryItOut: config.tryItOut,
     access: {
       mode: config.access.mode,

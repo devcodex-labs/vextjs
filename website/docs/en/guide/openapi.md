@@ -149,7 +149,7 @@ The header separates search, UI controls, filters, and Authorize into clear rows
 
 Pages are detected from route handlers that call `res.render()` or `res.renderError()`. Services / Utils / Components are generated from standard JSDoc without importing user code.
 
-Models are listed from recognizable model files even when no JSDoc is present; root-level models are shown directly under Models instead of under an artificial `root` group, and nested model files are grouped by source directory.
+By default, Models lists recognizable monSQLize files even when no JSDoc is present; root-level models are shown directly under Models instead of under an artificial `root` group, and nested model files are grouped by source directory.
 
 The renderer statically reads supported model definition shapes to show registry key, name, collection, connection, schema fields, enums, options, indexes, methods, hooks, and usage without importing or executing model code.
 
@@ -157,7 +157,7 @@ Plugins and middlewares are scanned from `src/plugins` and `src/middlewares` to 
 
 Locales, Config, Styles, and Preload static source docs are optional advanced sources that can be enabled explicitly through `openapi.docs.code.*`; they are not part of the default top-level documentation surface.
 
-On local loopback docs pages, code docs entries can include an `Open source` link that redirects to `vscode://file/...`; the link is hidden for non-local access.
+On local loopback docs pages, code docs entries can include an `Open source` link that redirects to `vscode://file/...`; the link is hidden for non-local access. New declared-model entries show their location without that action.
 
 Route-level `docs.tags` is deprecated and ignored with a warning; operation tags are inferred automatically from route path/source and are tucked into collapsed Metadata instead of being shown as primary badges.
 
@@ -229,7 +229,7 @@ export default {
 
 `options.docs.access` is emitted as `x-vext-docs-access`. To apply operation `visible: false`, `tryItOut: false`, and resolver decisions in the docs UI, set `openapi.docs.access.mode` to `"visibility-only"` or `"enforce"`; the default `"off"` does not filter operations. Once enabled, the resolver receives a `kind: "operation"` descriptor with its `access` field. Hiding an entry or disabling Try it out does not change the actual API's access control. See “Control by environment” for the difference between these modes at canonical `/openapi.json`.
 
-`source.code.include` / `source.code.exclude` opt a non-`All` source into Code JSDoc items; otherwise it exposes only OpenAPI entries. Code filters match item ID, title, and source file, so patterns such as `models/*` and `services/sdk/**` can scope source files.
+`source.code.include` / `source.code.exclude` opt a non-`All` source into Code JSDoc items; otherwise it exposes only OpenAPI entries. Code filters match item ID, title, and source file, so patterns such as `models/*` and `services/sdk/**` can scope source files. In a project with zero operations, the default `all` view is available when `docs.sources` is omitted. With explicit views, a zero-operation non-`all` view needs a nonempty `code.include` or `code.exclude` and still follows view access rules. A visible view may contain zero entries. `default: true` selects the initial view.
 
 ### Try it out request hook
 
@@ -376,7 +376,34 @@ export default {
 
 `apiKey` schemes may use `in: "cookie"`, and `validate.cookie` is rendered as OpenAPI cookie parameters. Browser Try it out cannot set the forbidden `Cookie` header directly; use same-origin browser cookies or an HTTP client such as cURL when you need manual cookie values.
 
-Code docs scan `src/services`, `src/utils`, the configured models directory, `src/frontend/components`, `src/plugins`, and `src/middlewares` without importing or executing user code. Services, utils, and components require standard JSDoc on exported symbols. Models are listed from recognizable model files even without JSDoc, and JSDoc above the default export enriches the generated entry. Supported model definitions also expose schema fields, enums, options, indexes, methods, hooks, and a usage snippet in the default UI. Plugins expose inferred plugin name, dependencies, lifecycle hooks, global middleware registration, app extensions, and setup usage. Middlewares expose inferred middleware/factory type and route usage snippets. When `vext start` runs built output, Vext prefers `<project>/src` if source files are present so top-level JSDoc and local source links are preserved; if the source tree is not deployed, it falls back to the runtime directory.
+Code docs scan `src/services`, `src/utils`, the configured models directory, `src/frontend/components`, `src/plugins`, and `src/middlewares` without importing or executing user code. Services, utils, and components require standard JSDoc on exported symbols. The default monSQLize scan lists recognizable model files even without JSDoc, and JSDoc above the default export enriches the generated entry. Supported model definitions also expose schema fields, enums, options, indexes, methods, hooks, and a usage snippet in the default UI. Plugins expose inferred plugin name, dependencies, lifecycle hooks, global middleware registration, app extensions, and setup usage. Middlewares expose inferred middleware/factory type and route usage snippets. When `vext start` runs built output, Vext prefers `<project>/src` if source files are present so top-level JSDoc and local source links are preserved; if the source tree is not deployed, it falls back to the runtime directory.
+
+### Static Models documentation
+
+With Docs enabled, omitting `openapi.docs.code.models.parsers` keeps the existing monSQLize Models documentation, including its `dir`, `include` and `exclude` rules, JSDoc, source links and `app.db` examples. For a Prisma schema in `<project>/prisma`, opt in explicitly:
+
+```ts
+import type { VextUserConfig } from "vextjs";
+
+export default {
+  openapi: {
+    enabled: true,
+    docs: {
+      code: {
+        models: { parsers: [{ parser: "prisma", root: "prisma" }] },
+      },
+    },
+  },
+} satisfies VextUserConfig;
+```
+
+The built-in Prisma parser reads a static subset of Prisma 6 schema syntax. It can read multiple models per file and resolve known types across the selected files. It documents fields, optional and list types, enums, relations and composite types, key order, static mappings, native type names, default presence and recognizable indexes. Unsupported or damaged declarations can yield partial or unavailable entries and bounded server-side diagnostics. An em dash indicates unknown metadata. Docs can show a model without an HTTP route, Prisma Client or a database connection. Default expressions and connection settings stay out of the response.
+
+List `"monsqlize"` alongside other sources to keep its entries in a mixed project. Each new source has a unique ID, its own project-relative root, and rules described in the [configuration reference](/api/config#models-docs-sources). Keep third-party JS/TS declarations outside the directory used by the monSQLize runtime loader and hot reloader. Legacy Docs can fall back to the built runtime directory when `src` is absent. Include the source declarations at their configured location when deploying new sources. The page displays their project-relative path and declaration line. The existing `Open source` action remains available for eligible legacy entries on loopback.
+
+Custom parsers implement the public `ModelDocsParser` type and receive selected source text without importing the declarations. The [Sequelize 6 reference parser](https://github.com/devcodex-labs/vextjs/blob/main/test/fixtures/docs-models/sequelize-parser.ts) illustrates direct [JS `sequelize.define`](https://github.com/devcodex-labs/vextjs/blob/main/test/fixtures/docs-models/sequelize/users.js) and [TS `Model.init`](https://github.com/devcodex-labs/vextjs/blob/main/test/fixtures/docs-models/sequelize/invoice.ts). It is a separate example with a limited syntax scope. TypeORM and Mongoose are descriptor-shape examples. Their parsers are outside the built-in scope.
+
+Models page search matches declaration names, fields, types, field mappings and storage names in the visible view. Model source selection controls which files are scanned. `docs.sources[].code` filters view contents, and the existing Docs access resolver controls visibility. For a declared model the exact `modelKey` is `sourceId + ":" + encodeURIComponent(name)`, such as `billing:Order%20%23A%2FB`. Legacy model keys stay the same. Copy link retains the current view for multi-view Docs and uses the existing bare hash form for a single view.
 
 ### Routing level document configuration
 

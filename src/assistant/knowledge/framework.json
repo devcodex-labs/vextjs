@@ -148,10 +148,14 @@
     "id": "fw.docs.openapi",
     "domain": "docs",
     "title": "OpenAPI and Docs / 文档与契约",
-    "body": "Route options contribute to OpenAPI operations. Separate docs metadata, runtime request/response schemas and the configured Docs sources. Docs source kinds use the public registry contract.",
-    "documents": ["guide/openapi"],
-    "sources": ["src/lib/openapi", "src/lib/docs/types.ts"],
-    "limit": "Runtime authorization and schemas continue to apply independently of documentation visibility."
+    "body": "Route options contribute to OpenAPI operations. Docs source kinds use the public registry contract. Models keeps the default monSQLize scan. Set openapi.docs.code.models.parsers to select built-in static Prisma schema parsing or trusted ModelDocsParser callbacks. Each declared source has its own project-relative root and filters. View filters and Docs access rules still apply, and the parser config stays on the server.",
+    "documents": ["guide/openapi", "api/config"],
+    "sources": [
+      "src/lib/openapi",
+      "src/lib/docs/types.ts",
+      "src/lib/docs/model-docs-config.ts"
+    ],
+    "limit": "Static parsing covers a Prisma syntax subset. Sequelize is an independent reference parser. MCP project analysis does not run Docs callbacks or treat Docs sources as runtime model registrations. Runtime authorization, schemas and database configuration retain their own contracts."
   },
   {
     "id": "fw.jobs.cron",

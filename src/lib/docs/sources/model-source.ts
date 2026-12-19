@@ -2,7 +2,18 @@ import { existsSync } from "node:fs";
 import fg from "../../safe-glob.js";
 import { resolveModelsDirectory } from "../../project/layout.js";
 import { resolveModelEntry } from "../../plugins/monsqlize/model-loader.js";
-import type { VextCodeDocItem, VextCodeDocsSourceConfig } from "../types.js";
+import { createCodeDocAccessDescriptor } from "../access/filter.js";
+import type {
+  CodeDocsItem,
+  ResolvedModelDocsSourceConfig,
+  VextCodeDocItem,
+  VextCodeDocsSourceConfig,
+} from "../types.js";
+import {
+  loadDeclaredModelSource,
+  modelDocsReporter,
+  type ReportModelDocs,
+} from "./declared-model-source.js";
 import { parseJSDocSymbols } from "./jsdoc-parser.js";
 import {
   isSourceEnabled,
@@ -14,17 +25,61 @@ import { extractStaticModelDocs } from "./model-static-parser.js";
 
 export interface ModelDocsSourceOptions {
   srcDir: string;
+  rootDir?: string;
   modelsDir?: string;
-  source: boolean | VextCodeDocsSourceConfig;
+  source: boolean | ResolvedModelDocsSourceConfig;
+  reportModels?: ReportModelDocs;
 }
 
 export async function loadModelCodeDocs(
   options: ModelDocsSourceOptions,
-): Promise<VextCodeDocItem[]> {
+): Promise<CodeDocsItem[]> {
   if (!isSourceEnabled(options.source)) {
     return [];
   }
 
+  const sources =
+    typeof options.source === "object" ? options.source.parsers : undefined;
+  if (sources === undefined) return loadLegacyModels(options);
+
+  const legacy = sources.includes("monsqlize")
+    ? await loadLegacyModels(options)
+    : [];
+  const reservedIds = new Set(legacy.map((item) => item.id));
+  const reservedKeys = new Set(
+    legacy.flatMap((item) => {
+      const descriptor = createCodeDocAccessDescriptor(item);
+      return descriptor.kind === "model" ? [descriptor.modelKey] : [];
+    }),
+  );
+  const items: CodeDocsItem[] = [...legacy];
+  for (const source of sources) {
+    if (source === "monsqlize") continue;
+    for (const item of await loadDeclaredModelSource(
+      options.rootDir,
+      source,
+      options.reportModels,
+    )) {
+      const descriptor = createCodeDocAccessDescriptor(item);
+      if (
+        reservedIds.has(item.id) ||
+        (descriptor.kind === "model" && reservedKeys.has(descriptor.modelKey))
+      ) {
+        modelDocsReporter(
+          source.id,
+          options.reportModels,
+        )("legacy-model-conflict");
+        continue;
+      }
+      items.push(item);
+    }
+  }
+  return items;
+}
+
+async function loadLegacyModels(
+  options: ModelDocsSourceOptions,
+): Promise<VextCodeDocItem[]> {
   const config = sourceConfig(options.source);
   const modelsDir = resolveModelsDirectory(
     options.srcDir,

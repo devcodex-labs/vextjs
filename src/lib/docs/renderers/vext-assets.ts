@@ -1694,6 +1694,8 @@ export const VEXT_DOCS_APP_JS: string = `
 
   const text = (value) => String(value ?? "");
 
+  const isDeclaredModel = (doc) => doc && doc.kind === "model" && doc.model && typeof doc.model.sourceId === "string";
+
   const clampSidebarWidth = (value) => Math.min(SIDEBAR_MAX_WIDTH, Math.max(SIDEBAR_MIN_WIDTH, Math.round(value)));
 
   const currentSidebarWidth = () => {
@@ -2270,6 +2272,7 @@ export const VEXT_DOCS_APP_JS: string = `
   };
 
   const sourceLinkHref = (doc) => {
+    if (isDeclaredModel(doc)) return "";
     const location = doc && doc.sourceLocation ? doc.sourceLocation : null;
     if (!isLocalDocsPage() || !config.endpoints || !config.endpoints.source || !location || !location.file) {
       return "";
@@ -2445,9 +2448,36 @@ export const VEXT_DOCS_APP_JS: string = `
     parent.appendChild(section);
   };
 
+  const appendDeclaredModelDetails = (parent, model) => {
+    const yesNo = (value) => value === undefined ? "—" : value ? "yes" : "no";
+    const primaryKey = model.primaryKey;
+    const rows = [
+      ["Name", model.name],
+      ["Source", model.sourceId],
+      ["Parse status", model.parseStatus],
+      ["Primary key", primaryKey === undefined ? "—" : primaryKey.join(", ") || "None"],
+    ];
+    if (model.sourceId !== model.parserId) rows.push(["Parser", model.parserId]);
+    if (model.storage) rows.push(["Storage", [model.storage.name, model.storage.kind].filter(Boolean).join(" · ")]);
+    appendTableSection(parent, "Model", ["Property", "Value"], rows);
+    appendTableSection(parent, "Declared fields",
+      ["Field", "Type", "Kind", "Nullable", "List", "Primary key", "Mapped name", "Native type", "Has default", "Description"],
+      (model.fields || []).map((field) => [
+        field.name, field.type ?? "—", field.kind ?? "—", yesNo(field.nullable), yesNo(field.isList),
+        yesNo(primaryKey && primaryKey.includes(field.name)), field.mappedName ?? "—", field.nativeType ?? "—",
+        yesNo(field.hasDefault), [field.description, field.enum && "enum: " + field.enum.join(", ")].filter(Boolean).join(" "),
+      ]));
+    appendTableSection(parent, "Indexes", ["Fields", "Unique"],
+      (model.indexes || []).map((index) => [index.fields.join(", "), yesNo(index.unique)]));
+  };
+
   const appendModelDetails = (parent, doc) => {
     const model = doc && doc.model ? doc.model : null;
     if (!model) return;
+    if (isDeclaredModel(doc)) {
+      appendDeclaredModelDetails(parent, model);
+      return;
+    }
 
     const basicRows = [
       ["Registry key", model.registryKey || ""],
@@ -4402,7 +4432,10 @@ export const VEXT_DOCS_APP_JS: string = `
     const meta = document.createElement("div");
     meta.className = "vext-docs-meta";
     appendBadge(meta, text(doc.kind));
-    if (doc.sourceFile) appendBadge(meta, doc.sourceFile);
+    if (doc.sourceFile) {
+      const line = isDeclaredModel(doc) && doc.sourceLocation && doc.sourceLocation.line;
+      appendBadge(meta, line ? doc.sourceFile + ":" + line : doc.sourceFile);
+    }
     appendSourceLink(meta, doc);
     if (doc.sourceFile) meta.appendChild(createCopyButton("Copy source path", () => doc.sourceFile));
     meta.appendChild(createCopyButton("Copy link", () => linkForAnchor(item.id)));
@@ -4596,6 +4629,11 @@ export const VEXT_DOCS_APP_JS: string = `
       item.exportName,
       item.model && item.model.registryKey,
       item.model && item.model.collection,
+      ...(isDeclaredModel(item) ? [
+        item.model.name,
+        item.model.storage?.name,
+        item.model.fields?.map((field) => field.mappedName || "").join(" "),
+      ] : []),
       item.model && Array.isArray(item.model.fields) ? item.model.fields.map((field) => field.name + " " + (field.type || "")).join(" ") : "",
       item.plugin && item.plugin.name,
       item.plugin && Array.isArray(item.plugin.dependencies) ? item.plugin.dependencies.join(" ") : "",
@@ -4673,7 +4711,11 @@ export const VEXT_DOCS_APP_JS: string = `
   };
 
   const operationAnchorId = (method, path) => sectionId("operation", method + "-" + path);
-  const codeAnchorId = (doc) => sectionId("code", doc.id || doc.title || "item");
+  const codeAnchorId = (doc) => {
+    if (!isDeclaredModel(doc)) return sectionId("code", doc.id || doc.title || "item");
+    const bytes = new TextEncoder().encode(doc.id);
+    return "vext-docs-declared-model-" + Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
+  };
 
   const pathSegments = (path) => {
     const cleaned = text(path).replace(/^\\/+|\\/+$/g, "");
@@ -4818,6 +4860,7 @@ export const VEXT_DOCS_APP_JS: string = `
       };
     }
     if (item.kind === "model") {
+      if (isDeclaredModel(item)) return { segments: [item.model.sourceId], leaf: item.model.name };
       const modelName = parsed.scope || text(item.title || item.id).replace(/^models\\./u, "");
       const source = stripExtension(item.sourceFile || "").replace(/^src\\//u, "").replace(/^models\\//u, "");
       const parts = source ? source.split("/").filter(Boolean) : [];
@@ -4954,15 +4997,17 @@ export const VEXT_DOCS_APP_JS: string = `
   const groupCodeItems = (items, view) => {
     const groups = new Map();
     for (const item of items) {
-      const label = codeGroupLabel(item);
-      if (!groups.has(label)) groups.set(label, []);
-      groups.get(label).push(item);
+      const declared = isDeclaredModel(item);
+      const label = declared ? item.model.sourceId : codeGroupLabel(item);
+      const key = (declared ? "declared:" : "legacy:") + label;
+      if (!groups.has(key)) groups.set(key, {
+        id: declared ? "vext-docs-declared-source-" + label : sectionId(view, label),
+        label,
+        items: [],
+      });
+      groups.get(key).items.push(item);
     }
-    return Array.from(groups.entries()).map(([label, groupItems]) => ({
-      id: sectionId(view, label),
-      label,
-      items: groupItems,
-    }));
+    return Array.from(groups.values());
   };
 
   const codeGroupLabel = (item) => {

@@ -14,6 +14,7 @@
   },
   "files": [
     "./config-override.ts",
+    "../fixtures/docs-models/sequelize-parser.ts",
     "./testing-config-override.ts",
     "./frontend-head-response.ts",
     "./locale-loader.ts",

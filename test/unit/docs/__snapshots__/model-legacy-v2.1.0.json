@@ -1,0 +1,484 @@
+{
+  "defaults": {
+    "items": [
+      {
+        "id": "model:BillingInvoice#default",
+        "kind": "model",
+        "title": "models.BillingInvoice",
+        "sourceFile": "models/billing/invoice.ts",
+        "sourceLocation": {
+          "file": "models/billing/invoice.ts",
+          "line": 1
+        },
+        "exportName": "default",
+        "summary": "Model entry for models.BillingInvoice.",
+        "description": "Auto-detected model file models/billing/invoice.ts. Add standard JSDoc above the default export to enrich this entry.",
+        "tags": ["models"],
+        "model": {
+          "name": "invoice",
+          "connection": {
+            "database": "billing"
+          },
+          "fields": [
+            {
+              "name": "amount",
+              "required": true,
+              "type": "number",
+              "description": "Required. Number.",
+              "raw": "number!"
+            }
+          ],
+          "parseStatus": "complete",
+          "registryKey": "BillingInvoice",
+          "depth": 1,
+          "usage": "const Model = app.db.use(\"billing\").model(\"invoice\");"
+        }
+      },
+      {
+        "id": "model:CnBillingOrder#default",
+        "kind": "model",
+        "title": "models.CnBillingOrder",
+        "sourceFile": "models/cn/billing/order.js",
+        "sourceLocation": {
+          "file": "models/cn/billing/order.js",
+          "line": 1
+        },
+        "exportName": "default",
+        "summary": "Model entry for models.CnBillingOrder.",
+        "description": "Auto-detected model file models/cn/billing/order.js. Add standard JSDoc above the default export to enrich this entry.",
+        "tags": ["models"],
+        "model": {
+          "name": "order",
+          "connection": {
+            "pool": "cn",
+            "database": "billing"
+          },
+          "fields": [
+            {
+              "name": "amount",
+              "required": true,
+              "type": "number",
+              "description": "Required. Number.",
+              "raw": "number!"
+            }
+          ],
+          "parseStatus": "complete",
+          "registryKey": "CnBillingOrder",
+          "depth": 2,
+          "usage": "const Model = app.db.pool(\"cn\").use(\"billing\").model(\"order\");"
+        }
+      },
+      {
+        "id": "model:Probe#default",
+        "kind": "model",
+        "title": "models.Probe",
+        "sourceFile": "models/probe.ts",
+        "sourceLocation": {
+          "file": "models/probe.ts",
+          "line": 1
+        },
+        "exportName": "default",
+        "summary": "Probe model.",
+        "description": "Probe model.",
+        "tags": ["models"],
+        "model": {
+          "collection": "probe_records",
+          "fields": [
+            {
+              "name": "message",
+              "required": true,
+              "type": "string",
+              "description": "Required. String.",
+              "raw": "string!"
+            }
+          ],
+          "parseStatus": "complete",
+          "registryKey": "probe_records",
+          "depth": 0,
+          "usage": "const Model = app.db.model(\"probe_records\");"
+        }
+      },
+      {
+        "id": "model:Probe#describeProbe",
+        "kind": "model",
+        "title": "models.Probe.describeProbe",
+        "sourceFile": "models/probe.ts",
+        "sourceLocation": {
+          "file": "models/probe.ts",
+          "line": 3
+        },
+        "exportName": "describeProbe",
+        "summary": "Probe helper.",
+        "description": "Probe helper.",
+        "tags": ["models"]
+      },
+      {
+        "id": "model:Probe#PROBE",
+        "kind": "model",
+        "title": "models.Probe.PROBE",
+        "sourceFile": "models/probe.ts",
+        "sourceLocation": {
+          "file": "models/probe.ts",
+          "line": 5
+        },
+        "exportName": "PROBE",
+        "summary": "Probe constant.",
+        "description": "Probe constant.",
+        "tags": ["models"]
+      }
+    ],
+    "groups": [
+      "vext-docs-model-models-billing",
+      "vext-docs-model-models-cn-billing",
+      "vext-docs-model-models"
+    ],
+    "entries": [
+      {
+        "acl": {
+          "kind": "model",
+          "id": "model:BillingInvoice#default",
+          "modelKey": "BillingInvoice"
+        },
+        "anchor": "vext-docs-code-model-billinginvoice-default",
+        "link": "http://localhost/docs#vext-docs-code-model-billinginvoice-default",
+        "viewLink": "http://localhost/docs#source=internal&view=model&id=vext-docs-code-model-billinginvoice-default",
+        "source": "/_vext/docs/source?file=models%2Fbilling%2Finvoice.ts&line=1",
+        "usage": "const Model = app.db.use(\"billing\").model(\"invoice\");"
+      },
+      {
+        "acl": {
+          "kind": "model",
+          "id": "model:CnBillingOrder#default",
+          "modelKey": "CnBillingOrder"
+        },
+        "anchor": "vext-docs-code-model-cnbillingorder-default",
+        "link": "http://localhost/docs#vext-docs-code-model-cnbillingorder-default",
+        "viewLink": "http://localhost/docs#source=internal&view=model&id=vext-docs-code-model-cnbillingorder-default",
+        "source": "/_vext/docs/source?file=models%2Fcn%2Fbilling%2Forder.js&line=1",
+        "usage": "const Model = app.db.pool(\"cn\").use(\"billing\").model(\"order\");"
+      },
+      {
+        "acl": {
+          "kind": "model",
+          "id": "model:Probe#default",
+          "modelKey": "Probe"
+        },
+        "anchor": "vext-docs-code-model-probe-default",
+        "link": "http://localhost/docs#vext-docs-code-model-probe-default",
+        "viewLink": "http://localhost/docs#source=internal&view=model&id=vext-docs-code-model-probe-default",
+        "source": "/_vext/docs/source?file=models%2Fprobe.ts&line=1",
+        "usage": "const Model = app.db.model(\"probe_records\");"
+      },
+      {
+        "acl": {
+          "kind": "model",
+          "id": "model:Probe#describeProbe",
+          "modelKey": "Probe"
+        },
+        "anchor": "vext-docs-code-model-probe-describeprobe",
+        "link": "http://localhost/docs#vext-docs-code-model-probe-describeprobe",
+        "viewLink": "http://localhost/docs#source=internal&view=model&id=vext-docs-code-model-probe-describeprobe",
+        "source": "/_vext/docs/source?file=models%2Fprobe.ts&line=3",
+        "usage": "// Model reference: models.Probe.describeProbe\n// Use it from your project database/model layer or service contract."
+      },
+      {
+        "acl": {
+          "kind": "model",
+          "id": "model:Probe#PROBE",
+          "modelKey": "Probe"
+        },
+        "anchor": "vext-docs-code-model-probe-probe",
+        "link": "http://localhost/docs#vext-docs-code-model-probe-probe",
+        "viewLink": "http://localhost/docs#source=internal&view=model&id=vext-docs-code-model-probe-probe",
+        "source": "/_vext/docs/source?file=models%2Fprobe.ts&line=5",
+        "usage": "// Model reference: models.Probe.PROBE\n// Use it from your project database/model layer or service contract."
+      }
+    ]
+  },
+  "fromDatabaseDir": {
+    "items": [
+      {
+        "id": "model:Stock#default",
+        "kind": "model",
+        "title": "models.Stock",
+        "sourceFile": "custom/stock.ts",
+        "sourceLocation": {
+          "file": "custom/stock.ts",
+          "line": 1
+        },
+        "exportName": "default",
+        "summary": "Model entry for models.Stock.",
+        "description": "Auto-detected model file custom/stock.ts. Add standard JSDoc above the default export to enrich this entry.",
+        "tags": ["models"],
+        "model": {
+          "fields": [
+            {
+              "name": "amount",
+              "required": true,
+              "type": "number",
+              "description": "Required. Number.",
+              "raw": "number!"
+            }
+          ],
+          "parseStatus": "complete",
+          "registryKey": "Stock",
+          "depth": 0,
+          "usage": "const Model = app.db.model(\"Stock\");"
+        }
+      }
+    ],
+    "groups": ["vext-docs-model-custom"],
+    "entries": [
+      {
+        "acl": {
+          "kind": "model",
+          "id": "model:Stock#default",
+          "modelKey": "Stock"
+        },
+        "anchor": "vext-docs-code-model-stock-default",
+        "link": "http://localhost/docs#vext-docs-code-model-stock-default",
+        "viewLink": "http://localhost/docs#source=internal&view=model&id=vext-docs-code-model-stock-default",
+        "source": "/_vext/docs/source?file=custom%2Fstock.ts&line=1",
+        "usage": "const Model = app.db.model(\"Stock\");"
+      }
+    ]
+  },
+  "custom": {
+    "items": [
+      {
+        "id": "model:Stock#default",
+        "kind": "model",
+        "title": "models.Stock",
+        "sourceFile": "custom/stock.ts",
+        "sourceLocation": {
+          "file": "custom/stock.ts",
+          "line": 1
+        },
+        "exportName": "default",
+        "summary": "Model entry for models.Stock.",
+        "description": "Auto-detected model file custom/stock.ts. Add standard JSDoc above the default export to enrich this entry.",
+        "tags": ["models"],
+        "model": {
+          "fields": [
+            {
+              "name": "amount",
+              "required": true,
+              "type": "number",
+              "description": "Required. Number.",
+              "raw": "number!"
+            }
+          ],
+          "parseStatus": "complete",
+          "registryKey": "Stock",
+          "depth": 0,
+          "usage": "const Model = app.db.model(\"Stock\");"
+        }
+      }
+    ],
+    "groups": ["vext-docs-model-custom"],
+    "entries": [
+      {
+        "acl": {
+          "kind": "model",
+          "id": "model:Stock#default",
+          "modelKey": "Stock"
+        },
+        "anchor": "vext-docs-code-model-stock-default",
+        "link": "http://localhost/docs#vext-docs-code-model-stock-default",
+        "viewLink": "http://localhost/docs#source=internal&view=model&id=vext-docs-code-model-stock-default",
+        "source": "/_vext/docs/source?file=custom%2Fstock.ts&line=1",
+        "usage": "const Model = app.db.model(\"Stock\");"
+      }
+    ]
+  },
+  "filters": {
+    "items": [
+      {
+        "id": "model:Force#default",
+        "kind": "model",
+        "title": "models.Force",
+        "sourceFile": "models/force.model",
+        "sourceLocation": {
+          "file": "models/force.model",
+          "line": 1
+        },
+        "exportName": "default",
+        "summary": "Model entry for models.Force.",
+        "description": "Auto-detected model file models/force.model. Add standard JSDoc above the default export to enrich this entry.",
+        "tags": ["models"],
+        "model": {
+          "fields": [
+            {
+              "name": "amount",
+              "required": true,
+              "type": "number",
+              "description": "Required. Number.",
+              "raw": "number!"
+            }
+          ],
+          "parseStatus": "complete",
+          "registryKey": "Force",
+          "depth": 0,
+          "usage": "const Model = app.db.model(\"Force\");"
+        }
+      },
+      {
+        "id": "model:Probe#default",
+        "kind": "model",
+        "title": "models.Probe",
+        "sourceFile": "models/probe.ts",
+        "sourceLocation": {
+          "file": "models/probe.ts",
+          "line": 1
+        },
+        "exportName": "default",
+        "summary": "Probe model.",
+        "description": "Probe model.",
+        "tags": ["models"],
+        "model": {
+          "collection": "probe_records",
+          "fields": [
+            {
+              "name": "message",
+              "required": true,
+              "type": "string",
+              "description": "Required. String.",
+              "raw": "string!"
+            }
+          ],
+          "parseStatus": "complete",
+          "registryKey": "probe_records",
+          "depth": 0,
+          "usage": "const Model = app.db.model(\"probe_records\");"
+        }
+      },
+      {
+        "id": "model:Probe#describeProbe",
+        "kind": "model",
+        "title": "models.Probe.describeProbe",
+        "sourceFile": "models/probe.ts",
+        "sourceLocation": {
+          "file": "models/probe.ts",
+          "line": 3
+        },
+        "exportName": "describeProbe",
+        "summary": "Probe helper.",
+        "description": "Probe helper.",
+        "tags": ["models"]
+      },
+      {
+        "id": "model:Probe#PROBE",
+        "kind": "model",
+        "title": "models.Probe.PROBE",
+        "sourceFile": "models/probe.ts",
+        "sourceLocation": {
+          "file": "models/probe.ts",
+          "line": 5
+        },
+        "exportName": "PROBE",
+        "summary": "Probe constant.",
+        "description": "Probe constant.",
+        "tags": ["models"]
+      }
+    ],
+    "groups": ["vext-docs-model-models"],
+    "entries": [
+      {
+        "acl": {
+          "kind": "model",
+          "id": "model:Force#default",
+          "modelKey": "Force"
+        },
+        "anchor": "vext-docs-code-model-force-default",
+        "link": "http://localhost/docs#vext-docs-code-model-force-default",
+        "viewLink": "http://localhost/docs#source=internal&view=model&id=vext-docs-code-model-force-default",
+        "source": "/_vext/docs/source?file=models%2Fforce.model&line=1",
+        "usage": "const Model = app.db.model(\"Force\");"
+      },
+      {
+        "acl": {
+          "kind": "model",
+          "id": "model:Probe#default",
+          "modelKey": "Probe"
+        },
+        "anchor": "vext-docs-code-model-probe-default",
+        "link": "http://localhost/docs#vext-docs-code-model-probe-default",
+        "viewLink": "http://localhost/docs#source=internal&view=model&id=vext-docs-code-model-probe-default",
+        "source": "/_vext/docs/source?file=models%2Fprobe.ts&line=1",
+        "usage": "const Model = app.db.model(\"probe_records\");"
+      },
+      {
+        "acl": {
+          "kind": "model",
+          "id": "model:Probe#describeProbe",
+          "modelKey": "Probe"
+        },
+        "anchor": "vext-docs-code-model-probe-describeprobe",
+        "link": "http://localhost/docs#vext-docs-code-model-probe-describeprobe",
+        "viewLink": "http://localhost/docs#source=internal&view=model&id=vext-docs-code-model-probe-describeprobe",
+        "source": "/_vext/docs/source?file=models%2Fprobe.ts&line=3",
+        "usage": "// Model reference: models.Probe.describeProbe\n// Use it from your project database/model layer or service contract."
+      },
+      {
+        "acl": {
+          "kind": "model",
+          "id": "model:Probe#PROBE",
+          "modelKey": "Probe"
+        },
+        "anchor": "vext-docs-code-model-probe-probe",
+        "link": "http://localhost/docs#vext-docs-code-model-probe-probe",
+        "viewLink": "http://localhost/docs#source=internal&view=model&id=vext-docs-code-model-probe-probe",
+        "source": "/_vext/docs/source?file=models%2Fprobe.ts&line=5",
+        "usage": "// Model reference: models.Probe.PROBE\n// Use it from your project database/model layer or service contract."
+      }
+    ]
+  },
+  "fallback": {
+    "items": [
+      {
+        "id": "model:Built#default",
+        "kind": "model",
+        "title": "models.Built",
+        "sourceFile": "models/built.js",
+        "sourceLocation": {
+          "file": "models/built.js",
+          "line": 1
+        },
+        "exportName": "default",
+        "summary": "Model entry for models.Built.",
+        "description": "Auto-detected model file models/built.js. Add standard JSDoc above the default export to enrich this entry.",
+        "tags": ["models"],
+        "model": {
+          "fields": [
+            {
+              "name": "amount",
+              "required": true,
+              "type": "number",
+              "description": "Required. Number.",
+              "raw": "number!"
+            }
+          ],
+          "parseStatus": "complete",
+          "registryKey": "Built",
+          "depth": 0,
+          "usage": "const Model = app.db.model(\"Built\");"
+        }
+      }
+    ],
+    "groups": ["vext-docs-model-models"],
+    "entries": [
+      {
+        "acl": {
+          "kind": "model",
+          "id": "model:Built#default",
+          "modelKey": "Built"
+        },
+        "anchor": "vext-docs-code-model-built-default",
+        "link": "http://localhost/docs#vext-docs-code-model-built-default",
+        "viewLink": "http://localhost/docs#source=internal&view=model&id=vext-docs-code-model-built-default",
+        "source": "/_vext/docs/source?file=models%2Fbuilt.js&line=1",
+        "usage": "const Model = app.db.model(\"Built\");"
+      }
+    ]
+  }
+}

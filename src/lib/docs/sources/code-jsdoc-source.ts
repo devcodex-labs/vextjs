@@ -5,6 +5,7 @@ import type { ResolvedVextDocsConfig, VextCodeDocsDocument } from "../types.js";
 import { loadComponentCodeDocs } from "./component-source.js";
 import { loadMiddlewareCodeDocs } from "./middleware-source.js";
 import { loadModelCodeDocs } from "./model-source.js";
+import type { ReportModelDocs } from "./declared-model-source.js";
 import { loadJobCodeDocs } from "./job-source.js";
 import { loadPluginCodeDocs } from "./plugin-source.js";
 import { loadServiceCodeDocs } from "./service-source.js";
@@ -20,6 +21,7 @@ export interface CodeDocsProviderOptions {
   rootDir?: string;
   srcDir?: string;
   modelsDir?: string;
+  reportModels?: ReportModelDocs;
   jobsConfig?: VextJobsConfig;
   config: ResolvedVextDocsConfig;
 }
@@ -68,8 +70,10 @@ export async function loadCodeDocs(
     ...(await loadUtilsCodeDocs({ srcDir, source: code.utils })),
     ...(await loadModelCodeDocs({
       srcDir,
+      rootDir: options.rootDir,
       modelsDir: options.modelsDir,
       source: code.models,
+      reportModels: options.reportModels,
     })),
     ...(await loadComponentCodeDocs({
       srcDir,

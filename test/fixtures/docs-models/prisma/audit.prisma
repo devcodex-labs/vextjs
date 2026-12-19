@@ -1,0 +1,5 @@
+model Audit {
+  id        BigInt   @id @default(autoincrement())
+  recorded  DateTime @default(now())
+  tier      Tier
+}

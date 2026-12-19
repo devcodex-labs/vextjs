@@ -5,7 +5,7 @@ import {
   isOpenAPIHttpMethod,
 } from "../sources/openapi-source.js";
 import type {
-  VextCodeDocItem,
+  CodeDocsItem,
   VextCodeDocsDocument,
   ResolvedVextDocsAccessConfig,
   VextDocsAccessDescriptor,
@@ -113,7 +113,7 @@ export async function filterCodeDocsForDocs(
     return document;
   }
 
-  const items: VextCodeDocItem[] = [];
+  const items: CodeDocsItem[] = [];
   for (const item of document.items) {
     const descriptor = createCodeDocAccessDescriptor(item);
     const accessResult = await resolveDocsAccess(access, descriptor, request);
@@ -253,7 +253,7 @@ export function buildDocsMenu(
 }
 
 export function createCodeDocAccessDescriptor(
-  item: VextCodeDocItem,
+  item: CodeDocsItem,
 ): VextDocsAccessDescriptor {
   const [rawScope = "", rawMember = item.exportName ?? "default"] =
     item.id.split("#", 2);

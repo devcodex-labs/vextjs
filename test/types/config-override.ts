@@ -1,9 +1,49 @@
 import type {
+  ModelDocsFile,
+  ModelDocsParser,
+  ModelDocsSourceEntry,
   VextConfigOverride,
   VextConfigOverrideAtomicPathRegistry,
   VextMonSQLizeOptions,
+  VextModelDocsSourceConfig,
   VextUserConfig,
 } from "vextjs";
+
+const legacyDocs = {
+  openapi: {
+    docs: { code: { models: { dir: "models", include: ["**/*.ts"] } } },
+  },
+} satisfies VextUserConfig;
+
+const docsParser = {
+  id: "custom",
+  include: ["**/*.ts"],
+  parse(files: readonly Readonly<ModelDocsFile>[]) {
+    return {
+      models: files.map((file) => ({
+        name: file.path,
+        path: file.path,
+        parseStatus: "partial" as const,
+      })),
+    };
+  },
+} satisfies ModelDocsParser;
+
+const docsSources = [
+  "monsqlize",
+  { id: "data", parser: docsParser, root: "src/entities" },
+] as const satisfies readonly ModelDocsSourceEntry[];
+const modelDocs = { parsers: docsSources } satisfies VextModelDocsSourceConfig;
+const docsOverride = {
+  openapi: { docs: { code: { models: modelDocs } } },
+} satisfies VextConfigOverride;
+const docsOverrideEmpty = {
+  openapi: { docs: { code: { models: { parsers: [] } } } },
+} satisfies VextConfigOverride;
+
+void legacyDocs;
+void docsOverride;
+void docsOverrideEmpty;
 
 type SchemaDslConfig = Exclude<
   NonNullable<VextMonSQLizeOptions["schemaDsl"]>,

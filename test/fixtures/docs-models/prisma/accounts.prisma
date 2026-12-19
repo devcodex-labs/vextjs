@@ -1,0 +1,31 @@
+// model Fake { id Int @id }
+/* A quoted-looking ignored declaration: "model AlsoFake {}" */
+model User {
+  id      Int       @id @default(autoincrement()) @map("user_id")
+  name    String?   @db.VarChar(80)
+  tier    Tier      @default(FREE)
+  tags    String[]
+  note    String    @default(
+    "a \"quoted\" DOCS_FAKE_DEFAULT } // model False {}"
+  )
+  entries Account[]
+
+  @@map("customer\"accounts")
+}
+
+model Account {
+  userId Int
+  number Int
+  user   User @relation(
+    fields: [userId],
+    references: [id]
+  )
+  label  String @unique
+
+  @@id([
+    number,
+    userId
+  ])
+  @@index([userId])
+  @@unique([userId, label])
+}

@@ -46,6 +46,7 @@ import {
 } from "./config-profile.js";
 import { importUserModule } from "./user-module-loader.js";
 import { assertCorsCredentialPolicy } from "./cors-config.js";
+import { resolveModelDocsSources } from "./docs/model-docs-config.js";
 
 // ── 常量 ────────────────────────────────────────────────────
 
@@ -1463,6 +1464,12 @@ function validateDocsCodeConfig(value: unknown, pathName: string): void {
   validateDocsCodeSource(code.services, `${pathName}.services`);
   validateDocsCodeSource(code.utils, `${pathName}.utils`);
   validateDocsCodeSource(code.models, `${pathName}.models`);
+  if (typeof code.models === "object" && code.models !== null) {
+    resolveModelDocsSources(
+      (code.models as Record<string, unknown>).parsers,
+      `${pathName}.models.parsers`,
+    );
+  }
   validateDocsCodeSource(code.components, `${pathName}.components`);
   validateDocsCodeSource(code.jobs, `${pathName}.jobs`);
   validateDocsCodeSource(code.plugins, `${pathName}.plugins`);

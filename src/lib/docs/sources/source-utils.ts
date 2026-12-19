@@ -15,6 +15,13 @@ export const CODE_DOCS_SOURCE_EXTENSIONS = [
   "cjs",
 ];
 
+export const CODE_DOCS_SOURCE_IGNORES = [
+  "**/*.d.ts",
+  "**/*.test.*",
+  "**/*.spec.*",
+  "**/*.__vext_compiled__*",
+];
+
 export function isSourceEnabled(
   source: boolean | VextCodeDocsSourceConfig,
 ): boolean {
@@ -40,13 +47,7 @@ export async function scanCodeSourceFiles(
   const include = config.include ?? [
     `**/*.{${CODE_DOCS_SOURCE_EXTENSIONS.join(",")}}`,
   ];
-  const exclude = [
-    "**/*.d.ts",
-    "**/*.test.*",
-    "**/*.spec.*",
-    "**/*.__vext_compiled__*",
-    ...(config.exclude ?? []),
-  ];
+  const exclude = [...CODE_DOCS_SOURCE_IGNORES, ...(config.exclude ?? [])];
   return fg(include, {
     cwd: dir,
     absolute: true,

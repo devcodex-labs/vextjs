@@ -1241,8 +1241,8 @@
     },
     {
       "document": "guide/openapi",
-      "contract": "OpenAPI与内置Docs来源、页面、访问和Try it out。",
-      "limits": "来源枚举覆盖不等于每个动态模块已被完整扫描。",
+      "contract": "OpenAPI、内置 Docs 视图与访问、Try it out，以及 Models 默认 monSQLize 扫描和显式静态解析器入口。",
+      "limits": "Prisma 为静态子集，Sequelize 为独立参考。模型文档来源与数据库运行时注册、Docs 授权及视图过滤各有边界。",
       "items": [
         "config:openapi.docs.access",
         "config:openapi.docs.access.mode",
@@ -1281,6 +1281,7 @@
         "config:openapi.docs.code.models.enabled",
         "config:openapi.docs.code.models.exclude",
         "config:openapi.docs.code.models.include",
+        "config:openapi.docs.code.models.parsers",
         "config:openapi.docs.code.models.title",
         "config:openapi.docs.code.plugins",
         "config:openapi.docs.code.plugins.dir",
@@ -1339,7 +1340,16 @@
         "docs-source:preload",
         "docs-source:service",
         "docs-source:style",
-        "docs-source:utils"
+        "docs-source:utils",
+        "symbol:vextjs#ModelDocsDiagnostic",
+        "symbol:vextjs#ModelDocsField",
+        "symbol:vextjs#ModelDocsFile",
+        "symbol:vextjs#ModelDocsModel",
+        "symbol:vextjs#ModelDocsParser",
+        "symbol:vextjs#ModelDocsParseResult",
+        "symbol:vextjs#ModelDocsParseStatus",
+        "symbol:vextjs#ModelDocsSourceEntry",
+        "symbol:vextjs#VextModelDocsSourceConfig"
       ],
       "knowledgeRefs": ["fw.docs.openapi"]
     },

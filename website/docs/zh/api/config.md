@@ -864,7 +864,8 @@ OpenAPI 文档自动生成配置。
 | `docs.ui.density`                         | `'comfortable' \| 'compact'`              | `'comfortable'`                     | 内置 Vext Docs 间距密度；访问者也可在 UI 中本地覆盖                                                                                                                        |
 | `docs.code.enabled`                       | `boolean \| 'auto'`                       | `'auto'`                            | 是否从 services / utils / models / components / plugins / middlewares 及显式开启的可选静态来源生成代码文档                                                                 |
 | `docs.code.scan`                          | `'lazy' \| 'background'`                  | `'lazy'`                            | Code Docs 扫描生命周期；`lazy` 每次请求 docs data 时扫描，`background` 在文档注册时预热一次进程内快照并复用                                                                |
-| `docs.code.services` / `utils` / `models` | boolean 或 VextCodeDocsSourceConfig       | true                                | 对应服务、工具、模型静态来源                                                                                                                                               |
+| `docs.code.services` 和 `docs.code.utils` | boolean 或 VextCodeDocsSourceConfig       | true                                | 服务与工具文档来源                                                                                                                                                         |
+| `docs.code.models`                        | boolean 或 VextModelDocsSourceConfig      | true                                | 模型静态来源，见 [Models 文档来源](#models-文档来源)                                                                                                                       |
 | `docs.code.components`                    | `boolean \| object`                       | `true`                              | Components JSDoc 文档源；默认扫描 `src/frontend/components/**`，仅发现条目时在 UI 中展示                                                                                   |
 | `docs.code.jobs`                          | `boolean \| object`                       | `true`                              | Jobs JSDoc 文档源；默认逐字段继承 jobs.dir/include/exclude；显式来源字段分别覆盖，仅改变文档扫描，不影响调度或成为 OpenAPI operation                                       |
 | `docs.code.plugins`                       | `boolean \| object`                       | `true`                              | Plugins JSDoc/runtime 文档源；默认扫描 `src/plugins/**`，仅发现条目时在 UI 中展示                                                                                          |
@@ -907,7 +908,7 @@ openapi.enabled 常量为 false，普通配置省略时开发模式也不会自�
 
 `tagGroups` 只有在显式配置时才会透传为 `x-tagGroups`。默认 Vext Docs renderer 使用 OpenAPI path segment 构建递归导航；`tagGroups` 主要用于下游 OpenAPI 工具明确消费该 vendor extension 的场景。
 
-默认 Vext Docs renderer 会从 code docs 数据生成 Services / Utils / Models / Components / Plugins / Middlewares。Model 条目可展示静态 schema fields、enums、options、indexes、methods、hooks 和 usage；Plugins 与 Middlewares 可展示可推断的 lifecycle/bootstrap、app extension、middleware 类型、route usage 和源码链接；Locales / Config / Styles / Preload 属于可选高级静态来源，可在 `docs.code` 下显式开启，但不进入默认顶层文档入口；本地 loopback 文档页还可为 code docs 条目展示 `Open source` 链接，不需要新增单独配置项。
+默认 Vext Docs renderer 会从 code docs 数据生成 Services / Utils / Models / Components / Plugins / Middlewares。旧 monSQLize 模型条目可展示静态 schema fields、enums、options、indexes、methods、hooks 和 usage；Plugins 与 Middlewares 可展示可推断的 lifecycle/bootstrap、app extension、middleware 类型、route usage 和源码链接；Locales / Config / Styles / Preload 属于可选高级静态来源，可在 `docs.code` 下显式开启，但不进入默认顶层文档入口；本地 loopback 文档页还可为 code docs 条目展示 `Open source` 链接，不需要新增单独配置项。
 
 ```typescript
 import type { VextUserConfig } from "vextjs";
@@ -946,6 +947,16 @@ export default {
   },
 } satisfies VextUserConfig;
 ```
+
+### Models 文档来源
+
+`docs.code.models` 接受布尔值或 `VextModelDocsSourceConfig`，保留旧 `dir`、`include`、`exclude` 和 `title` 字段，并增加 `parsers?: readonly ModelDocsSourceEntry[]`。省略 `parsers` 或选择 `"monsqlize"` 时，旧分支继续使用原有扫描规则和配置。`"prisma"` 选择内置静态解析器。对象项使用 `parser: "prisma" | ModelDocsParser`，可选 `id`、`root`、`include`、`exclude`。来源 ID 在配置中唯一，以小写 ASCII 字母开头，其余字符可用小写字母、数字、下划线或连字符。复用一个解析器时显式指定不同 ID。新来源根默认 `src/models`，相对项目根，独立于旧目录及旧构建产物回退规则。
+
+`models: false` 或 `models.enabled: false` 会关闭模型来源。`parsers: []` 关闭全部模型来源，新来源的 `include: []` 不发现文件也不调用解析器。环境覆盖整体替换解析器数组。非空来源过滤与解析器规则取交集，排除优先，三处规则统一匹配来源相对的 POSIX 路径。新来源的 extglob 仅限单个路径段。可用 brace 备选规则 `**/{.declarations/sub,visible}/*.model` 代替 `**/@(.declarations/sub|visible)/*.model`。需要点路径时应在适用的包含规则中显式选择。非法或无法确认边界的规则属于配置错误。
+
+来源根的真实路径必须位于项目内。发现时不遍历符号链接目录，读取前先过滤，再校验真实路径同时位于项目根及来源根内。解析器接收静态文本和相对位置。回调是受信任的服务端代码，应使用可在冻结配置下工作的无状态函数。公开 `config.json` 移除整个 `parsers` 树，`code.json` 仅投影可见条目允许公开的元数据。新来源的失败按来源隔离。`lazy` 在每次 Docs 数据加载时重新扫描，`background` 复用进程内预热快照，重建 provider 或重启后更新。
+
+从 `vextjs` 包根导入 `VextModelDocsSourceConfig`、`ModelDocsSourceEntry`、`ModelDocsParser`、`ModelDocsFile`、`ModelDocsParseResult`、`ModelDocsModel`、`ModelDocsField`、`ModelDocsParseStatus` 和 `ModelDocsDiagnostic`。配置示例和参考解析器见 [OpenAPI 指南](/zh/guide/openapi#静态-models-文档)。
 
 ### `guardSecurityMap` 历史回退
 

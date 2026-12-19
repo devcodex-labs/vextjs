@@ -145,11 +145,11 @@ HTTP API 与 Pages 会：
 
 顶部 header 会把搜索、UI 控件、分类筛选与 Authorize 分成清晰行；Overview 工作台会展示统计和 package 启动/build/验证命令。右侧 API/code/model/plugin/middleware 条目会使用独立 item shell 分隔，长页面连续阅读时更容易区分。
 
-Pages 由 route handler 中直接调用 `res.render()` 或 `res.renderError()` 自动识别。Services / Utils / Components 从标准 JSDoc 生成，且不会 import 或执行用户代码。Models 会列出可识别的 model 文件，没有 JSDoc 时生成最小条目，有 JSDoc 时作为增强信息；根目录 model 会直接挂在 Models 下，不再出现人工 `root` 分类，嵌套 model 按源码目录分组。
+Pages 由 route handler 中直接调用 `res.render()` 或 `res.renderError()` 自动识别。Services / Utils / Components 从标准 JSDoc 生成，且不会 import 或执行用户代码。Models 默认列出可识别的 monSQLize 模型文件，没有 JSDoc 时生成最小条目，有 JSDoc 时作为增强信息；根目录 model 会直接挂在 Models 下，不再出现人工 `root` 分类，嵌套 model 按源码目录分组。
 
-默认 UI 会静态读取支持的 model definition 形态，展示 registry key、name、collection、connection、schema fields、enums、options、indexes、methods、hooks 和 usage，同样不会 import 或执行 model 代码。Plugins 与 Middlewares 会从 `src/plugins`、`src/middlewares` 扫描 JSDoc 与可静态推断的生命周期/bootstrap、app extension、middleware 类型、路由调用方式和源码链接。
+旧 monSQLize 条目会静态读取支持的 model definition 形态，展示 registry key、name、collection、connection、schema fields、enums、options、indexes、methods、hooks 和 usage，同样不会 import 或执行 model 代码。Plugins 与 Middlewares 会从 `src/plugins`、`src/middlewares` 扫描 JSDoc 与可静态推断的生命周期/bootstrap、app extension、middleware 类型、路由调用方式和源码链接。
 
-Locales / Config / Styles / Preload 静态源码文档仍是可选高级来源，可以通过 `openapi.docs.code.*` 显式开启，但不属于默认顶层文档入口。本地 loopback 访问文档页时，code docs 条目可展示 `Open source` 链接并跳转到 `vscode://file/...`；非本地访问默认隐藏该链接。
+Locales / Config / Styles / Preload 静态源码文档仍是可选高级来源，可以通过 `openapi.docs.code.*` 显式开启，但不属于默认顶层文档入口。本地 loopback 访问文档页时，code docs 条目可展示 `Open source` 链接并跳转到 `vscode://file/...`；非本地访问默认隐藏该链接。新声明模型只显示位置。
 
 路由级 `docs.tags` 已废弃并会被忽略，同时输出 warning；operation tags 会从路由 path/source 自动推断，并收进折叠 Metadata，不再作为主要 badge 铺开。
 
@@ -221,7 +221,7 @@ export default {
 
 `options.docs.access` 会写入 `x-vext-docs-access`。要让接口条目的 `visible: false`、`tryItOut: false` 和 resolver 决策用于文档过滤，需要设置 `openapi.docs.access.mode: "visibility-only"` 或 `"enforce"`；默认 `"off"` 不执行 operation 过滤。启用后，resolver 接收 `kind: "operation"` descriptor 及其 `access` 字段；隐藏条目或禁用 Try it out 均不改变真实 API 的访问权限。两种模式对 canonical `/openapi.json` 的区别见下方“按环境控制”。
 
-`source.code.include` / `source.code.exclude` 用于让非 `All` source 纳入 Code JSDoc 条目；不配置时，非 `All` source 只暴露 OpenAPI 条目。Code 过滤会同时匹配条目的 id、title 与 source file，因此 `models/*`、`services/sdk/**` 这类路径风格模式可用于常见源码范围。
+`source.code.include` / `source.code.exclude` 用于让非 `All` source 纳入 Code JSDoc 条目；不配置时，非 `All` source 只暴露 OpenAPI 条目。Code 过滤会同时匹配条目的 id、title 与 source file，因此 `models/*`、`services/sdk/**` 这类路径风格模式可用于常见源码范围。 无 operation 且省略 `docs.sources` 时，内置 `all` 视图仍可用。显式配置视图后，无 operation 的非 `all` 视图需要非空的 `code.include` 或 `code.exclude`，并遵循视图访问控制。可见视图筛选后可以没有条目。`default: true` 用于选择初始视图。
 
 ### Try it out 请求 Hook
 
@@ -368,7 +368,34 @@ export default {
 
 `apiKey` 安全方案可以使用 `in: "cookie"`，`validate.cookie` 也会渲染为 OpenAPI cookie 参数。浏览器 Try it out 不能直接设置受限的 `Cookie` header；如需手动 cookie 值，请使用同源浏览器 cookie 或 cURL 等 HTTP 客户端。
 
-Code docs 会扫描 `src/services`、`src/utils`、配置后的 models 目录、`src/frontend/components`、`src/plugins` 和 `src/middlewares`，且不会 import 或执行用户代码。Services、Utils、Components 需要导出符号上存在标准 JSDoc；Models 会列出可识别的 model 文件，即使没有 JSDoc 也会生成最小条目，default export 上的 JSDoc 会作为增强信息。支持的 model definition 还会在默认 UI 中展示 schema fields、enums、options、indexes、methods、hooks 与 usage 示例。Plugins 会展示可推断的 plugin name、dependencies、lifecycle hooks、全局 middleware 注册、app extension 和 setup 使用方式；Middlewares 会展示可推断的 middleware/factory 类型和路由调用示例。`vext start` 运行构建产物时，如果项目根目录仍存在 `<project>/src`，Vext 会优先读取该源码目录以保留顶层 JSDoc 和本地源码跳转；如果部署环境没有源码树，则回退到运行时目录。
+Code docs 会扫描 `src/services`、`src/utils`、配置后的 models 目录、`src/frontend/components`、`src/plugins` 和 `src/middlewares`，且不会 import 或执行用户代码。Services、Utils、Components 需要导出符号上存在标准 JSDoc；默认 monSQLize 扫描会列出可识别的模型文件，即使没有 JSDoc 也会生成最小条目，default export 上的 JSDoc 会作为增强信息。支持的 model definition 还会在默认 UI 中展示 schema fields、enums、options、indexes、methods、hooks 与 usage 示例。Plugins 会展示可推断的 plugin name、dependencies、lifecycle hooks、全局 middleware 注册、app extension 和 setup 使用方式；Middlewares 会展示可推断的 middleware/factory 类型和路由调用示例。`vext start` 运行构建产物时，如果项目根目录仍存在 `<project>/src`，Vext 会优先读取该源码目录以保留顶层 JSDoc 和本地源码跳转；如果部署环境没有源码树，则回退到运行时目录。
+
+### 静态 Models 文档
+
+启用 Docs 后，省略 `openapi.docs.code.models.parsers` 会沿用 monSQLize Models 文档及原有 `dir`、`include`、`exclude`、JSDoc、源码链接和 `app.db` 示例。若 Prisma Schema 放在 `<project>/prisma`，可显式启用：
+
+```ts
+import type { VextUserConfig } from "vextjs";
+
+export default {
+  openapi: {
+    enabled: true,
+    docs: {
+      code: {
+        models: { parsers: [{ parser: "prisma", root: "prisma" }] },
+      },
+    },
+  },
+} satisfies VextUserConfig;
+```
+
+内置 Prisma 解析器读取 Prisma 6 Schema 的静态子集，支持单文件多模型及所选文件间的已知类型引用。可展示字段、可空和列表类型、枚举、关系与复合类型、主键顺序、静态映射、原生类型名、默认值存在性和可识别的索引。未覆盖或损坏的声明可能产生部分或不可用条目及有限的服务端诊断。破折号表示元数据未知。即使没有 HTTP 路由、Prisma Client 或数据库连接，Docs 也能展示模型。响应不含默认值表达式或连接配置。
+
+混合项目可同时列出 `"monsqlize"` 和其他来源。新来源各有唯一 ID、相对项目根的目录和过滤规则，详见[配置参考](/zh/api/config#models-文档来源)。第三方 JS/TS 声明应避开 monSQLize 运行时加载与热重载目录。旧 Docs 在缺少 `src` 时仍可回退到构建运行目录。部署新来源时，应在配置位置保留声明文件。页面显示项目相对路径和声明行号，符合条件的旧条目仍可在本地 loopback 页面使用 `Open source`。
+
+自定义解析器消费包根公开的 `ModelDocsParser` 类型，接收筛选后的源文本，无需导入声明模块。[Sequelize 6 独立参考解析器](https://github.com/devcodex-labs/vextjs/blob/main/test/fixtures/docs-models/sequelize-parser.ts) 演示 [JS `sequelize.define`](https://github.com/devcodex-labs/vextjs/blob/main/test/fixtures/docs-models/sequelize/users.js) 和 [TS `Model.init`](https://github.com/devcodex-labs/vextjs/blob/main/test/fixtures/docs-models/sequelize/invoice.ts) 的有限语法。TypeORM 与 Mongoose 用于验证描述符的表达范围，内置解析器不包含这两者。
+
+Models 页面在当前可见视图中按模型名、字段名、类型、字段映射和存储名称搜索。模型来源决定扫描哪些文件，`docs.sources[].code` 筛选视图内容，现有 Docs 访问解析器决定可见性。声明模型的精确 `modelKey` 为 `sourceId + ":" + encodeURIComponent(name)`，例如 `billing:Order%20%23A%2FB`，旧模型键保持原样。复制链接会保留多视图 Docs 的当前视图，单视图沿用原有裸 hash 格式。
 
 ### 路由级文档配置
 
