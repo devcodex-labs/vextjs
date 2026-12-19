@@ -12,6 +12,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.2.0] - 2026-12-19
+
+- Adds opt-in static Models Docs sources through `openapi.docs.code.models.parsers`.
+  The built-in Prisma parser covers a static schema subset. Custom parsers
+  implement `ModelDocsParser`, with a separate Sequelize JS/TS reference example.
+- Keeps the default monSQLize Docs scan and database runtime behavior.
+- See the [detailed v2.2.0 release notes](./changelogs/v2.2.0.md).
+
+---
+
 ## [2.1.0] - 2026-10-23
 
 - Adds scheduled Jobs: `defineJob` declarations under `src/jobs` with explicit
@@ -96,7 +106,8 @@ change list, migration checklist, reliability fixes, and release qualification.
 - [Contributing Guide](./CONTRIBUTING.md)
 - [Detailed Changelogs](./changelogs/)
 
-[Unreleased]: https://github.com/devcodex-labs/vextjs/compare/v2.0.0...HEAD
+[Unreleased]: https://github.com/devcodex-labs/vextjs/compare/v2.2.0...HEAD
+[2.2.0]: https://github.com/devcodex-labs/vextjs/compare/v2.1.0...v2.2.0
 [2.0.0]: https://github.com/devcodex-labs/vextjs/compare/v1.0.2...v2.0.0
 [1.0.2]: https://github.com/devcodex-labs/vextjs/compare/v1.0.1...v1.0.2
 [1.0.1]: https://github.com/devcodex-labs/vextjs/compare/v1.0.0...v1.0.1
