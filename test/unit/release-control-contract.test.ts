@@ -239,10 +239,16 @@ describe("release control contract", () => {
     const coverage = jobBlock(ci, "coverage");
     const preflight = read("scripts/release-preflight.mjs");
     const config = read("vitest.config.ts");
+    const workerLimit = "--maxWorkers=2";
 
-    expect(coverage).toContain("npm run test:cov");
+    expect(coverage).toContain(`npm run test:cov -- ${workerLimit}`);
     expect(coverage).not.toContain("npx vitest run --coverage");
-    expect(preflight).toContain('["coverage", npm, ["run", "test:cov"]]');
+    expect(preflight).toContain('const coverageArgs = ["run", "test:cov"];');
+    expect(preflight).toContain(
+      'if (finalMode && isGithubTag && process.env.GITHUB_EVENT_NAME === "push") {\n' +
+        `  coverageArgs.push("--", "${workerLimit}");`,
+    );
+    expect(preflight).toContain('["coverage", npm, coverageArgs]');
     expect(config).toMatch(/lines:\s*79/u);
     expect(config).toMatch(/statements:\s*78/u);
     expect(config).toMatch(/functions:\s*81/u);

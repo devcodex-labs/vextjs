@@ -18,6 +18,9 @@ import { verifyExternalEvidenceFile } from "./validation/verify-external-evidenc
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const finalMode = process.argv.includes("--final");
+const isGithubTag =
+  process.env.GITHUB_ACTIONS === "true" &&
+  process.env.GITHUB_REF_TYPE === "tag";
 assertPublishable(resolveDocsRollout(), resolveDocsVerification());
 const pkg = JSON.parse(readFileSync(path.join(root, "package.json"), "utf8"));
 const failures = [];
@@ -112,9 +115,6 @@ if (finalMode) {
     cwd: root,
     encoding: "utf8",
   });
-  const isGithubTag =
-    process.env.GITHUB_ACTIONS === "true" &&
-    process.env.GITHUB_REF_TYPE === "tag";
   if (isGithubTag) {
     assert(
       process.env.GITHUB_REF_NAME === `v${pkg.version}`,
@@ -263,6 +263,11 @@ if (finalMode) {
 }
 
 const npm = "npm";
+const coverageArgs = ["run", "test:cov"];
+// Match main CI's worker cap for coverage on GitHub-hosted release runners.
+if (finalMode && isGithubTag && process.env.GITHUB_EVENT_NAME === "push") {
+  coverageArgs.push("--", "--maxWorkers=2");
+}
 const checks = [
   ...(finalMode
     ? [
@@ -287,7 +292,7 @@ const checks = [
   ["unit tests", npm, ["run", "test:unit"]],
   ["integration tests", npm, ["run", "test:int"]],
   ["E2E tests", npm, ["run", "test:e2e"]],
-  ["coverage", npm, ["run", "test:cov"]],
+  ["coverage", npm, coverageArgs],
   ["package composition", npm, ["run", "verify:package-composition"]],
   ["schema-dsl v3 boundary", npm, ["run", "verify:schema-v3"]],
   ["exports and adapter startup", npm, ["run", "test:audit"]],
