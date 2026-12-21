@@ -1,7 +1,7 @@
 # Unreleased
 
-The dependency security update and the static Models Docs sources from the
-2.2.0 candidate are recorded in [the v2.2.1 release notes](./v2.2.1.md).
+The static Models Docs sources and dependency security updates are recorded
+in [the v2.2.0 release notes](./v2.2.0.md).
 The preceding Jobs and MCP release is covered in
 [the v2.1.0 release notes](./v2.1.0.md).
 

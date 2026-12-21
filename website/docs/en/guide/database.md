@@ -819,7 +819,7 @@ MonSQLize 3.3.0 can infer a Model document type from an object-literal schema.
 If application code imports this package-level API, declare a compatible
 `monsqlize` version as a direct application dependency and confirm that it
 resolves to the same Model registry as Vext, instead of relying on accidental
-dependency hoisting. Vext 2.2.1 pins `monsqlize@4.0.1`. Register the descriptor
+dependency hoisting. Vext 2.2.0 pins `monsqlize@4.0.1`. Register the descriptor
 once before resolving it from the raw instance:
 
 ```typescript

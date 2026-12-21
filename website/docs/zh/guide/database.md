@@ -791,7 +791,7 @@ symbol。需要 MonSQLize 专属类或类型时，请直接从 `monsqlize` 导�
 ### 手动注册的类型化 descriptor（3.3.0）
 
 MonSQLize 3.3.0 可以从对象字面量 schema 推导 Model 文档类型。应用代码需要导入
-这一包级 API 时，应将与 Vext 所用版本兼容的 `monsqlize` 声明为应用的直接依赖，并确认解析为同一份 Model registry。Vext 2.2.1 固定使用 `monsqlize@4.0.1`。请先一次性注册 descriptor，再通过原始实例获取 Model：
+这一包级 API 时，应将与 Vext 所用版本兼容的 `monsqlize` 声明为应用的直接依赖，并确认解析为同一份 Model registry。Vext 2.2.0 固定使用 `monsqlize@4.0.1`。请先一次性注册 descriptor，再通过原始实例获取 Model：
 
 ```typescript
 import { defineModel, Model } from "monsqlize";

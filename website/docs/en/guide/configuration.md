@@ -979,7 +979,7 @@ export default {
 
 Providing a nonempty `database` object activates Vext's built-in MonSQLize
 lifecycle. There is no `database.enabled` off switch: omission, `null`, or
-an empty object skips it. Vext 2.2.1 pins `monsqlize@4.0.1`. The lifecycle includes
+an empty object skips it. Vext 2.2.0 pins `monsqlize@4.0.1`. The lifecycle includes
 connection normalization, logger bridging, model loading, raw `app.db`
 mounting, and shutdown cleanup. Use the first-class fields for
 those owned concerns. `database.monsqlizeOptions` is a typed, runtime-validated

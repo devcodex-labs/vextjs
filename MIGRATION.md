@@ -138,7 +138,7 @@ dependency hoisting. Existing project directories are not moved, renamed, or
 deleted, and `vext typegen` continues to own only `src/types/generated/`.
 Runtime configuration for both frontend and backend remains in `src/config/`.
 
-## Upgrading to 2.2.1
+## Upgrading to 2.2.0
 
 Vext pins `monsqlize@4.0.1` with `mongodb@7.9.1` and keeps its Node.js range
 `^20.19.0 || >=22.12.0`. Applications that import `monsqlize` directly should
