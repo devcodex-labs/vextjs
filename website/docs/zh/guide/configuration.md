@@ -195,7 +195,7 @@ provider 上下文字段：
 - patch 只支持 JSON-like 结构；**不支持**函数、类实例、adapter factory
 - 默认优先级：`local < provider < CLI`
 - 未声明 `required` 时：`production` 默认 fail-fast，`development / test` 默认 warning 后继续
-- Cluster 模式下，Master 会将本轮 provider patch 传递给 Worker 复用，避免同一启动周期出现配置漂移
+- 每次生产启动在应用进程或 Cluster Master 中只求值一次 provider。Master 将本轮 patch（包括空 patch）传给初始及替换的 Worker。Worker 加载自己的本地配置并复用该 patch。完整重启 Master 时重新求值。
 
 超时会触发 signal，但不会强制终止任意用户异步工作；provider 中的网络操作应接收该 signal。占位远端地址需要替换为实际服务，不属于开篇完整示例的必需文件。
 

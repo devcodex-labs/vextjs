@@ -75,7 +75,7 @@ Remove-Item Env:VEXT_CLUSTER
 ```
 
 :::tip Configuration consistency
-The Master loads configuration and checks the port before starting Workers. It passes the current bootstrap config provider patch to the Workers for reuse. Each Worker still initializes its own application; plugin side effects do not thereby run only once.
+The Master evaluates providers and validates configuration before checking the port or starting Workers. It passes the patch, including an empty patch, to initial and replacement Workers. Each Worker loads its local configuration and initializes its own application and plugins. A full Master restart evaluates providers again.
 :::
 
 ## Architecture Overview

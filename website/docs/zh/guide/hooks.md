@@ -254,6 +254,8 @@ OpenAPI支持同步返回`{ document }`或含openapi字段的完整文档；仅�
 
 监听器只能观察注册之后触发的事件。例如用户插件无法观察已经完成的内置 MonSQLize 初始化，也不能在 setup 内回看自己的 plugin:beforeSetup。`app:ready` / `app:close` 每次正常生命周期有 before 与 after 两个阶段，统计时按 phase 区分；在 onClose 中注销 app:close 监听器后，它不再接收随后触发的 after。
 
+启动及 Dev 路由重载时，每次成功完成文件路由加载都会触发一次 `routes:ready`。路由目录为空或不存在时，仍传入 `count: 0`、`routes: []` 以及本次加载的 collector。事件发生在生成 OpenAPI 和启用请求处理器之前。扫描或注册路由失败时不触发该事件。
+
 ## 排查与复验
 
 | 症状                   | 判断与处理                                  | 复验                           |

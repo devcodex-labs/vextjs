@@ -505,7 +505,7 @@ See [Preload](/guide/preload) for details.
 
 If `src/config/bootstrap.ts` exists, `vext start` and `vext dev` run its bootstrap config providers before config validation and freezing, then merge their patches. Precedence is `default < config profile < local (development only) < provider < CLI`. Compiled start reads config from the selected output; see [Configuration](/guide/configuration) for JSON/JS entry formats and loading conditions.
 
-In Cluster mode, the Master will pass the current round of provider patches to the Worker for reuse, preventing the Master/Worker from seeing different remote configurations in the same startup cycle.
+Each production start evaluates providers once. A required provider error or invalid configuration stops startup before port conflict handling. In Cluster mode, the Master passes the resulting patch to its Workers. See [Cluster](/guide/cluster) for the Worker lifecycle.
 
 ### package.json script
 

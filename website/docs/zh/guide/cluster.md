@@ -75,7 +75,7 @@ Remove-Item Env:VEXT_CLUSTER
 ```
 
 :::tip 配置一致性
-Master 先加载配置并进行端口预检，将本次 bootstrap config provider 的 patch 传给 Worker 复用。每个 Worker 仍执行自己的应用初始化；不要据此把插件副作用当作只执行一次。
+Master 先求值 provider 并校验配置，再进行端口预检并启动 Worker。初始和替换的 Worker 都复用 Master 传入的本轮 patch（包括空 patch），并加载自己的本地配置、初始化应用和插件。完整重启 Master 时重新求值 provider。
 :::
 
 ## 架构概览

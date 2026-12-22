@@ -4,11 +4,7 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { createServer } from "node:net";
-import {
-  PROJECT_ROOT,
-  spawnProcess,
-  type ManagedProcess,
-} from "./helpers.js";
+import { PROJECT_ROOT, spawnProcess, type ManagedProcess } from "./helpers.js";
 
 const BOOTSTRAP_ENTRY = join(PROJECT_ROOT, "dist", "lib", "bootstrap.js");
 const TEST_TIMEOUT = 30_000;
@@ -155,62 +151,12 @@ export default defineBootstrapConfig({
 
   await writeFile(
     join(rootDir, "src", "routes", "index.js"),
-    `const routes = [];
-
-function makeMethod(method) {
-  return (path, optionsOrHandler, handler) => {
-    if (typeof optionsOrHandler === "function") {
-      routes.push({ method, path, options: {}, handler: optionsOrHandler });
-      return;
-    }
-    routes.push({ method, path, options: optionsOrHandler || {}, handler });
-  };
-}
-
-const collector = {
-  get: makeMethod("GET"),
-  post: makeMethod("POST"),
-  put: makeMethod("PUT"),
-  patch: makeMethod("PATCH"),
-  delete: makeMethod("DELETE"),
-  head: makeMethod("HEAD"),
-  options: makeMethod("OPTIONS"),
-};
-
-function factory() {
-  collector.get("/health", async (_req, res) => {
-    res.json({ ok: true });
+    `import { defineRoutes } from "vextjs";
+export default defineRoutes(app => {
+  app.get("/health", async (_req, res) => {
+    res.rawJson({ ok: true, token: app.config.providerToken });
   });
-}
-
-function normalizePath(prefix, subPath) {
-  const cleanPrefix = prefix.endsWith("/") && prefix.length > 1
-    ? prefix.slice(0, -1)
-    : prefix;
-  const cleanSubPath = subPath.startsWith("/") ? subPath.slice(1) : subPath;
-  if (!cleanSubPath) return cleanPrefix || "/";
-  if (cleanPrefix === "/") return "/" + cleanSubPath;
-  const fullPath = cleanPrefix + "/" + cleanSubPath;
-  return fullPath.length > 1 && fullPath.endsWith("/")
-    ? fullPath.slice(0, -1)
-    : fullPath;
-}
-
-export default {
-  routes,
-  sourceFile: "",
-  register(adapter, prefix) {
-    for (const route of routes) {
-      adapter.registerRoute(route.method, normalizePath(prefix, route.path), [
-        async (req, res) => {
-          await route.handler(req, res);
-        },
-      ]);
-    }
-  },
-  _factory: factory,
-  _collector: collector,
-};
+});
 `,
     "utf-8",
   );
@@ -257,18 +203,37 @@ describe("cluster bootstrap provider consistency", () => {
           VEXT_MODE: "start",
           VEXT_CLUSTER: "1",
           VEXT_PORT_CONFLICT: "error",
+          VEXT_START_PARENT_READY_LOG: "0",
           VEXT_ROOT: fixtureRoot,
         }),
       );
 
-      const masterLine = await proc.waitForOutput("[test-provider-load] role=master", 15_000);
-      const workerLine = await proc.waitForOutput("[test-provider-worker-ready] token=", 15_000);
+      const masterLine = await proc.waitForOutput(
+        "[test-provider-load] role=master",
+        15_000,
+      );
+      const workerLine = await proc.waitForOutput(
+        "[test-provider-worker-ready] token=",
+        15_000,
+      );
 
       const masterToken = extractToken(masterLine, "token=");
       const workerToken = extractToken(workerLine, "token=");
 
       expect(masterToken).toBeTruthy();
       expect(workerToken).toBe(masterToken);
+
+      await proc.waitForOutput("ready on http", 15_000);
+      const response = await fetch(`http://127.0.0.1:${port}/health`, {
+        signal: AbortSignal.timeout(3000),
+      });
+      expect(response.status).toBe(200);
+      expect(await response.json()).toEqual({ ok: true, token: masterToken });
+      expect(
+        proc.lines.filter((line) =>
+          line.includes("[test-provider-load] role=master"),
+        ),
+      ).toHaveLength(1);
 
       const workerLoadLines = proc.lines.filter((line) =>
         line.includes("[test-provider-load] role=worker"),
@@ -282,4 +247,3 @@ describe("cluster bootstrap provider consistency", () => {
     TEST_TIMEOUT,
   );
 });
-

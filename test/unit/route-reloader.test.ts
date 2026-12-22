@@ -11,7 +11,7 @@
  *     - 调用 buildHandler 获取新 handler
  *     - 临时替换 app.adapter → 完成后恢复
  *     - 失败时仍恢复 app.adapter
- *     - routes 目录不存在时发出警告
+ *     - routes 目录不存在时仍调用路由加载器
  *   - createSimpleRouteReloader：预配置重载函数
  *     - 创建并返回简化重载函数
  *     - 正确传递所有依赖
@@ -47,6 +47,7 @@ import {
   type BuiltinMiddlewareCreators,
 } from "../../src/lib/dev/route-reloader.js";
 import { acquireProjectOwner } from "../../src/lib/project/owner.js";
+import { loadRoutes } from "../../src/lib/router-loader.js";
 
 // ── 测试辅助 ────────────────────────────────────────────────
 
@@ -871,25 +872,24 @@ describe("reloadRoutes", () => {
       expect(callArgs[1]).toBe(join(outDir, "routes"));
     });
 
-    it("应在 routes 目录不存在时发出警告并跳过 loadRoutes", async () => {
+    it("应将不存在的 routes 目录交给 loadRoutes", async () => {
       const nonExistentOutDir = join(tempDir, "nonexistent-out");
       await mkdir(nonExistentOutDir, { recursive: true });
-      // 不创建 routes 子目录
 
       const loadRoutesFn = vi.fn(async () => {});
-      const app = createMockApp();
 
       const options = createDefaultOptions({
-        app,
         outDir: nonExistentOutDir,
         loadRoutes: loadRoutesFn as unknown as RoutesLoader,
       });
 
       await reloadRoutes(options);
 
-      expect(loadRoutesFn).not.toHaveBeenCalled();
-      expect(app.logger.warn).toHaveBeenCalledWith(
-        expect.stringContaining("routes directory not found"),
+      expect(loadRoutesFn).toHaveBeenCalledExactlyOnceWith(
+        options.app,
+        join(nonExistentOutDir, "routes"),
+        expect.objectContaining({ freshImports: true }),
+        expect.anything(),
       );
     });
   });
@@ -1185,11 +1185,13 @@ describe("reloadRoutes", () => {
       await reloadRoutes(options);
       const filePath = join(tempDir, ".vext", "manifest", "routes.json");
       const before = await readFile(filePath);
-      load.mockClear();
       await rm(join(outDir, "routes"), { recursive: true });
       await writeFile(join(outDir, "routes"), "external file");
-      await expect(reloadRoutes(options)).rejects.toThrow("not a directory");
-      expect(load).not.toHaveBeenCalled();
+      const actualLoader = vi.fn(loadRoutes as unknown as RoutesLoader);
+      await expect(
+        reloadRoutes({ ...options, loadRoutes: actualLoader }),
+      ).rejects.toThrow("not a directory");
+      expect(actualLoader).toHaveBeenCalledTimes(1);
       expect(await readFile(filePath)).toEqual(before);
     });
 

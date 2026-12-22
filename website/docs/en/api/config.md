@@ -1631,7 +1631,7 @@ const config = await loadConfig(join(process.cwd(), "src/config"), {
 // config: VextConfig (merged, frozen)
 ```
 
-Usually there is no need to call it manually, `bootstrap()` will automatically call `loadConfig()` internally. The merge order is: `DEFAULT_CONFIG < default < config profile < local < bootstrap provider patch < CLI override`.
+Each call to `bootstrap()` loads and validates its own configuration. The merge order is `DEFAULT_CONFIG < default < config profile < local (development/test only) < bootstrap provider patch < CLI override`. Programmatic startup exposes an automatically selected `next` port through `app.config.port` and `serverHandle.port`. The caller’s `VEXT_PORT` remains an input to that call. Programmatic startup leaves the host process’s `VEXT_PORT` untouched.
 
 ---
 

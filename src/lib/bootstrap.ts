@@ -6,15 +6,12 @@ import type {
 import { join } from "node:path";
 import cluster from "node:cluster";
 import {
-  finalizeConfig,
-  loadConfig,
+  freezeValidatedConfig,
   type LoadConfigMetadata,
   loadRawConfig,
+  validateConfig,
 } from "./config-loader.js";
-import {
-  CLUSTER_BOOTSTRAP_PATCH_ENV,
-  type BootstrapCommand,
-} from "./bootstrap-config.js";
+import { CLUSTER_BOOTSTRAP_PATCH_ENV } from "./bootstrap-config.js";
 import {
   getDefaultRuntimeMode,
   resolveConfigProfile,
@@ -29,7 +26,7 @@ import {
   registerFrontendSeoEndpoints,
 } from "../frontend/runtime/seo-endpoints.js";
 import { resolveFrontendConfig } from "../frontend/tooling/config-resolver.js";
-import { createApp } from "./app.js";
+import { assertCreateAppConfig, createApp } from "./app.js";
 import type { AppInternals } from "./app.js";
 import { resolveAdapter } from "./adapter-resolver.js";
 import { loadI18n } from "./i18n-loader.js";
@@ -83,7 +80,7 @@ import {
 import { generateOpenAPIDocumentWithHooks } from "./openapi/hook-lifecycle.js";
 import { registerDocEndpoints } from "./openapi/doc-endpoints.js";
 import type { VextServerHandle } from "../types/adapter.js";
-import type { VextApp } from "../types/app.js";
+import type { VextApp, VextConfig } from "../types/app.js";
 import type { VextInternalHooks } from "../types/hooks.js";
 import type { VextMiddleware } from "../types/middleware.js";
 import { printReadyLog } from "./utils/network.js";
@@ -96,7 +93,10 @@ import {
   sendLifecycleLevelToParent,
 } from "./ipc-port-conflict.js";
 import { quietStartupLogger } from "./startup-logger.js";
-import { createStartupProfilerFromEnv } from "./startup-profiler.js";
+import {
+  createStartupProfilerFromEnv,
+  type StartupProfiler,
+} from "./startup-profiler.js";
 import {
   createRuntimeSnapshotIdentity,
   patchRuntimeSnapshot,
@@ -104,62 +104,115 @@ import {
   writeRuntimeSnapshot,
 } from "./runtime-snapshot.js";
 
-function getLifecycleLevel(
-  config: Record<string, unknown>,
-): "concise" | "verbose" {
-  const logger = config.logger as Record<string, unknown> | undefined;
-  return logger?.lifecycleLevel === "verbose" ? "verbose" : "concise";
-}
-
 function isEnvFlagEnabled(value: string | undefined): boolean {
   return value === "1" || value === "true";
 }
 
-async function resolveStartupConfig(
-  rootDir: string,
-  configDir: string,
-  command: BootstrapCommand,
-  isBuilt: boolean,
-  metadata?: LoadConfigMetadata,
-): Promise<Record<string, unknown>> {
-  const resolvedConfigProfile = resolveConfigProfile({
-    env: process.env,
-    command,
-  });
-  const rawConfig = await loadRawConfig(configDir, {
-    rootDir,
-    command,
-    isBuilt,
-    mode: getDefaultRuntimeMode(command),
-    configProfile: resolvedConfigProfile.profile,
-    meta: metadata,
-  });
+interface PreparedStartup {
+  rootDir: string;
+  srcDir: string;
+  isBuilt: boolean;
+  config: VextConfig;
+  providerPatch: LoadConfigMetadata["providerPatch"];
+  startupProfiler: StartupProfiler;
+}
 
+async function prepareStartup(
+  rootDir: string,
+  options: {
+    origin: "cli" | "bootstrap";
+    socketContext?: SocketWorkerContext;
+    expectedPolicy?: ClusterWorkerPolicy;
+  },
+): Promise<PreparedStartup> {
+  const startupProfiler = createStartupProfilerFromEnv(process.env);
+  const isBuilt = process.env.VEXT_BUILT === "1";
+  if (options.origin === "cli") ensureStartBuildReady(rootDir, isBuilt);
+  const srcDir = isBuilt
+    ? resolveRuntimeBuildDirectory(rootDir)
+    : join(rootDir, "src");
+  const { profile } = resolveConfigProfile({
+    env: process.env,
+    command: "start",
+  });
+  const metadata: LoadConfigMetadata = {};
+  const rawConfig = await startupProfiler.time(
+    "start.config.raw",
+    () =>
+      loadRawConfig(join(srcDir, "config"), {
+        rootDir,
+        command: "start",
+        isBuilt,
+        mode: getDefaultRuntimeMode("start"),
+        configProfile: profile,
+        meta: metadata,
+      }),
+    { phase: "config" },
+  );
+
+  // Recheck the selected output after providers have had a chance to await I/O.
+  let outDir: string | undefined;
   if (isBuilt || process.env.VEXT_BUILD_OUTDIR) {
+    outDir = resolveRuntimeBuildDirectory(rootDir);
+    if (isBuilt && outDir !== srcDir) {
+      throw new Error(
+        "[vextjs] build output changed during startup; restart after build completes",
+      );
+    }
+  }
+
+  await startupProfiler.time(
+    "start.config.validate",
+    () => {
+      validateConfig(rawConfig);
+      if (!cluster.isWorker) assertCreateAppConfig(rawConfig);
+    },
+    { phase: "config" },
+  );
+
+  if (outDir !== undefined) {
+    // Validate the declaration before deriving a default string outDir.
     rawConfig.frontend = withBuildFrontendOutDir(
-      rawConfig.frontend as
-        | import("../frontend/contract/types.js").VextFrontendUserConfig
-        | undefined,
-      resolveRuntimeBuildDirectory(rootDir),
+      rawConfig.frontend as VextConfig["frontend"],
+      outDir,
     );
   }
 
-  if (!cluster.isWorker) {
-    const strategy = normalizePortConflictStrategy(
-      process.env.VEXT_PORT_CONFLICT,
+  const { expectedPolicy, socketContext } = options;
+  const clusterConfig = rawConfig.cluster as VextConfig["cluster"];
+  if (
+    (socketContext && !cluster.isWorker) ||
+    (expectedPolicy &&
+      ((clusterConfig?.sticky ?? "none") !== expectedPolicy.sticky ||
+        (clusterConfig?.workers ?? "auto") !== expectedPolicy.workers))
+  ) {
+    throw new Error(
+      "[cluster] Worker connection policy differs from Master; restart Master to change sticky or workers",
     );
-    const resolution = await resolvePortConflict({
-      host: rawConfig.host as string | undefined,
-      port: rawConfig.port as number,
-      strategy,
-      interactive: Boolean(process.stdin.isTTY && process.stdout.isTTY),
-      requestDecision: (request) =>
-        requestPortConflictDecisionFromParent(request),
-    });
+  }
+
+  let portChanged = false;
+  if (!cluster.isWorker) {
+    const resolution = await startupProfiler.time(
+      "start.port.preflight",
+      () =>
+        resolvePortConflict({
+          host: rawConfig.host as VextConfig["host"],
+          port: rawConfig.port as VextConfig["port"],
+          strategy: normalizePortConflictStrategy(
+            process.env.VEXT_PORT_CONFLICT,
+          ),
+          interactive: Boolean(process.stdin.isTTY && process.stdout.isTTY),
+          requestDecision: requestPortConflictDecisionFromParent,
+        }),
+      { phase: "config" },
+    );
 
     if (resolution.changed) {
+      // The resolver bounds next to a valid port. Keep the owned root so any
+      // configuration references to it see the same effective port.
       rawConfig.port = resolution.port;
-      process.env.VEXT_PORT = String(resolution.port);
+      portChanged = true;
       console.log(
         `[vextjs] port conflict resolved: using next available port ${resolution.port}`,
       );
@@ -170,7 +223,23 @@ async function resolveStartupConfig(
     }
   }
 
-  return rawConfig;
+  const config = await startupProfiler.time(
+    "start.config.finalize",
+    () => freezeValidatedConfig(rawConfig),
+    { phase: "config" },
+  );
+  if (portChanged && options.origin === "cli") {
+    process.env.VEXT_PORT = String(config.port);
+  }
+
+  return {
+    rootDir,
+    srcDir,
+    isBuilt,
+    config,
+    providerPatch: metadata.providerPatch,
+    startupProfiler,
+  };
 }
 
 /**
@@ -216,53 +285,26 @@ export async function bootstrap(
   socketContext?: SocketWorkerContext,
   expectedPolicy?: ClusterWorkerPolicy,
 ): Promise<BootstrapResult> {
+  const prepared = await prepareStartup(rootDir, {
+    origin: "bootstrap",
+    socketContext,
+    expectedPolicy,
+  });
+  return runApplication(prepared, socketContext);
+}
+
+async function runApplication(
+  { rootDir, srcDir, isBuilt, config, startupProfiler }: PreparedStartup,
+  socketContext?: SocketWorkerContext,
+): Promise<BootstrapResult> {
   // 资源引用（用于错误边界清理）
   let internals: AppInternals | null = null;
   let serverHandle: VextServerHandle | null = null;
   let restoreStartupLogger: (() => void) | undefined;
-  const startupProfiler = createStartupProfilerFromEnv(process.env);
 
   try {
-    // ── 源码 vs 编译产物目录切换 ──────────────────────────
-    //
-    // VEXT_BUILT=1 时（vext build 产物存在，vext start 检测到 dist/）：
-    //   → 从 dist/ 加载所有模块（编译后的 JS，无需 tsx）
-    //
-    // 否则（默认）：
-    //   → 从 src/ 加载源码（tsx 运行时或 dev 模式）
-    //
-    // 所有 loader（loadConfig / loadPlugins / loadMiddlewares / loadServices / loadRoutes）
-    // 已使用相对路径扫描目录，只需切换根路径即可，loader 代码无需修改。
-    //
-    const isBuilt = process.env.VEXT_BUILT === "1";
-    const srcDir = isBuilt
-      ? resolveRuntimeBuildDirectory(rootDir)
-      : join(rootDir, "src");
-
-    // ── 步骤 0: config-loader ─────────────────────────────
-    // default → profile → dev/test local；随后应用 provider 和显式覆盖并最终校验。
-    const rawConfig = await startupProfiler.time(
-      "start.config.raw",
-      () =>
-        resolveStartupConfig(rootDir, join(srcDir, "config"), "start", isBuilt),
-      { phase: "config" },
-    );
-    const config = await startupProfiler.time(
-      "start.config.finalize",
-      () => finalizeConfig(rawConfig),
-      { phase: "config" },
-    );
-    if (
-      (socketContext && !cluster.isWorker) ||
-      (expectedPolicy &&
-        ((config.cluster?.sticky ?? "none") !== expectedPolicy.sticky ||
-          (config.cluster?.workers ?? "auto") !== expectedPolicy.workers))
-    ) {
-      throw new Error(
-        "[cluster] Worker connection policy differs from Master; restart Master to change sticky or workers",
-      );
-    }
-    const lifecycleLevel = getLifecycleLevel(rawConfig);
+    const lifecycleLevel =
+      config.logger?.lifecycleLevel === "verbose" ? "verbose" : "concise";
     sendLifecycleLevelToParent(lifecycleLevel);
 
     // ── 步骤 ①: createApp ─────────────────────────────────
@@ -1027,12 +1069,12 @@ function createNotFoundHandler(hooks?: VextInternalHooks): VextMiddleware {
 // ── 防重入保护 ──────────────────────────────────────────────
 //
 // 当 bootstrap.js 被 CLI fork 的子进程直接运行时，模块级代码会检测
-// VEXT_MODE 环境变量并自动调用 detectAndStart() → bootstrap()。
+// VEXT_MODE 环境变量并自动调用 startPrimary()。
 //
 // 问题：dist/index.cjs（CJS bundle）将 bootstrap.js 的全部代码打包在内，
 // 当用户编译后的 CJS 代码（如 plugin）执行 require("vextjs") 时，
 // index.cjs 的模块级代码也会执行，再次检测到 VEXT_MODE="start"，
-// 触发第二次 detectAndStart() → bootstrap()，导致：
+// 再次触发启动，导致：
 //   - i18n key 冲突（schema-dsl 重复注册）
 //   - 插件/服务/路由重复加载
 //   - 端口争用（EADDRINUSE）
@@ -1054,24 +1096,7 @@ if (isDirectRun && !alreadyStarted) {
   // 降级使用 process.cwd()
   const rootDir = process.env.VEXT_ROOT || process.cwd();
 
-  // ── Cluster 模式检测 ──────────────────────────────────
-  //
-  // Cluster 启用条件（满足其一）：
-  //   1. VEXT_CLUSTER=1 环境变量
-  //   2. config.cluster.enabled = true（需预加载配置检测）
-  //
-  // 对于 isWorker 进程，由 Master fork 时已确定是 cluster 模式，
-  // 直接进入 workerMain（无需再检测配置）。
-  //
-  const isClusterEnv = process.env.VEXT_CLUSTER === "1";
-
   if (cluster.isWorker) {
-    // ── Worker 进程 ────────────────────────────────────
-    //
-    // Worker 是由 ClusterMaster.forkWorker() 通过 cluster.fork() 创建的。
-    // 执行 workerMain：内部调用 bootstrap() 完成完整启动流程，
-    // 然后注册 IPC 处理器、心跳、指标上报等。
-    //
     import("./cluster/worker.js")
       .then(({ workerMain }) => workerMain(rootDir, bootstrap))
       .catch((err) => {
@@ -1079,110 +1104,32 @@ if (isDirectRun && !alreadyStarted) {
         console.error(err);
         process.exit(1);
       });
-  } else if (isClusterEnv && cluster.isPrimary) {
-    // ── Master 进程（环境变量触发）─────────────────────
-    //
-    // 通过 VEXT_CLUSTER=1 环境变量触发 cluster 模式。
-    // 启动 ClusterMaster，由 Master 负责 fork Worker 进程。
-    //
-    // Master 不执行 bootstrap（不处理 HTTP 请求），
-    // 仅管理 Worker 生命周期。
-    //
-    startClusterMaster(rootDir).catch((err) => {
-      console.error("[vextjs] cluster master startup failed:");
-      console.error(err);
-      process.exit(1);
-    });
-  } else if (cluster.isPrimary) {
-    // ── 可能需要检测配置中的 cluster.enabled ─────────────
-    //
-    // 没有 VEXT_CLUSTER 环境变量时，尝试预加载配置检测 cluster.enabled。
-    // 这是一个轻量级检测（仅加载配置，不执行完整 bootstrap）。
-    //
-    detectAndStart(rootDir).catch((err) => {
-      console.error("[vextjs] startup failed:");
-      console.error(err);
-      process.exit(1);
-    });
   } else {
-    // 非 primary 也非 worker（理论上不会到达）
-    bootstrap(rootDir).catch((err) => {
-      console.error("[vextjs] startup failed:");
+    const forceCluster = process.env.VEXT_CLUSTER === "1";
+    startPrimary(rootDir, forceCluster).catch((err) => {
+      console.error(
+        forceCluster
+          ? "[vextjs] cluster master startup failed:"
+          : "[vextjs] startup failed:",
+      );
       console.error(err);
       process.exit(1);
     });
   }
 }
 
-/**
- * detectAndStart — 检测配置中的 cluster.enabled 并决定启动方式
- *
- * 预加载 config-loader 获取 cluster 配置：
- *   - cluster.enabled = true → 启动 ClusterMaster
- *   - 否则 → 直接执行 bootstrap（单进程模式）
- *
- * @param rootDir 用户项目根目录
- */
-async function detectAndStart(rootDir: string): Promise<void> {
-  const isBuilt = process.env.VEXT_BUILT === "1";
-  ensureStartBuildReady(rootDir, isBuilt);
-  const srcDir = isBuilt
-    ? resolveRuntimeBuildDirectory(rootDir)
-    : join(rootDir, "src");
-
-  // ── 1. 预加载配置（仅用于检测 cluster.enabled）──────────
-  //
-  // try/catch 仅包裹 loadConfig，不包裹 bootstrap() / startClusterMaster()。
-  // 如果 bootstrap() 运行时出错（如 EADDRINUSE），应直接向上抛出，
-  // 由调用方（CLI）捕获并退出，避免在同一进程内二次调用 bootstrap 导致
-  // 重复初始化（i18n key 冲突、端口争用等）。
-  //
-  let clusterEnabled = false;
-
-  try {
-    const resolvedConfigProfile = resolveConfigProfile({
-      env: process.env,
-      command: "start",
-    });
-    const config = await loadConfig(join(srcDir, "config"), {
-      rootDir,
-      command: "start",
-      isBuilt,
-      mode: "production",
-      configProfile: resolvedConfigProfile.profile,
-    });
-    const clusterConfig = config.cluster as { enabled?: boolean } | undefined;
-    clusterEnabled = clusterConfig?.enabled === true;
-  } catch (err) {
-    // 配置加载失败 → 降级为单进程模式（bootstrap 内部会重新加载配置并报错）
-    console.warn(
-      `[vextjs] config pre-load failed, falling back to single process: ${(err as Error).message}`,
-    );
-  }
-
-  // ── 2. 根据 cluster 配置决定启动方式 ────────────────────
-  //
-  // 此处不再被 try/catch 包裹：运行时错误直接向上传播。
-  //
-  if (clusterEnabled) {
-    await startClusterMaster(rootDir);
+async function startPrimary(
+  rootDir: string,
+  forceCluster: boolean,
+): Promise<void> {
+  const prepared = await prepareStartup(rootDir, { origin: "cli" });
+  if (forceCluster || prepared.config.cluster?.enabled === true) {
+    await startClusterMaster(prepared);
   } else {
-    await bootstrap(rootDir);
+    await runApplication(prepared);
   }
 }
 
-/**
- * startClusterMaster — 启动 Cluster Master 进程
- *
- * 创建 ClusterMaster 实例并调用 start()。
- * Master 不执行 bootstrap，只负责 fork 和管理 Worker 进程。
- *
- * 配置读取：
- *   从 config-loader 加载配置，提取 cluster 部分传给 ClusterMaster。
- *   同时将 rootDir 和构建标志通过 cluster.setupPrimary() 传递给 Worker。
- *
- * @param rootDir 用户项目根目录
- */
 export function applyClusterWorkerEnv(args: {
   rootDir: string;
   workerCount: number;
@@ -1215,33 +1162,14 @@ export function applyClusterWorkerEnv(args: {
   }
 }
 
-async function startClusterMaster(rootDir: string): Promise<void> {
-  const startupProfiler = createStartupProfilerFromEnv(process.env);
-  const isBuilt = process.env.VEXT_BUILT === "1";
-  ensureStartBuildReady(rootDir, isBuilt);
-  const srcDir = isBuilt
-    ? resolveRuntimeBuildDirectory(rootDir)
-    : join(rootDir, "src");
-
-  // 加载配置
-  const configMeta: LoadConfigMetadata = {};
-  const rawConfig = await startupProfiler.time(
-    "start.config.raw",
-    () =>
-      resolveStartupConfig(
-        rootDir,
-        join(srcDir, "config"),
-        "start",
-        isBuilt,
-        configMeta,
-      ),
-    { phase: "config" },
-  );
-  const config = await startupProfiler.time(
-    "start.config.finalize",
-    () => finalizeConfig(rawConfig),
-    { phase: "config" },
-  );
+async function startClusterMaster({
+  rootDir,
+  srcDir,
+  isBuilt,
+  config,
+  providerPatch,
+  startupProfiler,
+}: PreparedStartup): Promise<void> {
   const clusterConfig = (config.cluster ?? {}) as Record<string, unknown>;
 
   // 动态导入 ClusterMaster（避免非 cluster 场景加载 node:cluster 相关模块）
@@ -1288,7 +1216,7 @@ async function startClusterMaster(rootDir: string): Promise<void> {
   applyClusterWorkerEnv({
     rootDir,
     workerCount,
-    providerPatch: configMeta.providerPatch,
+    providerPatch,
     port: config.port,
     host: config.host,
     isBuilt,

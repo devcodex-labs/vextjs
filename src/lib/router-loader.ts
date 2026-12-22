@@ -216,21 +216,15 @@ export async function loadRoutes(
   // ── 规范化 middlewareDefs（兼容 Phase 0 的 Map 和 Phase 1 的 Registry）──
   const registry = normalizeMiddlewareDefs(options.middlewareDefs);
 
-  // ── 1. 检查 routes/ 目录是否存在 ──────────────────────────
+  // 缺失的根路由目录也算成功完成一次空扫描。
   const dirExists = await directoryExists(routesDir);
+  const routeFiles = dirExists ? await scanRouteFiles(routesDir) : [];
   if (!dirExists) {
     app.logger.warn(
       `[vextjs] Routes directory not found: ${routesDir}. No routes loaded.`,
     );
-    return;
-  }
-
-  // ── 2. 递归扫描所有路由文件 ────────────────────────────────
-  const routeFiles = await scanRouteFiles(routesDir);
-
-  if (routeFiles.length === 0) {
+  } else if (routeFiles.length === 0) {
     app.logger.warn(`[vextjs] No route files found in: ${routesDir}`);
-    return;
   }
 
   // ── 3. 按文件路径推导路由前缀 ──────────────────────────────
@@ -837,10 +831,13 @@ function normalizeMiddlewareDefs(
  */
 async function directoryExists(dirPath: string): Promise<boolean> {
   try {
-    const s = await stat(dirPath);
-    return s.isDirectory();
-  } catch {
-    return false;
+    if (!(await stat(dirPath)).isDirectory()) {
+      throw new Error(`[vextjs] Routes path is not a directory: ${dirPath}`);
+    }
+    return true;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return false;
+    throw error;
   }
 }
 

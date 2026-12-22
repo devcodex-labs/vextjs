@@ -1664,7 +1664,7 @@ const config = await loadConfig(join(process.cwd(), "src/config"), {
 // config: VextConfig（已合并、已冻结）
 ```
 
-通常不需要手动调用，`bootstrap()` 内部会自动调用 `loadConfig()`。合并顺序为：`DEFAULT_CONFIG < default < config profile < local（非生产）< bootstrap provider patch < CLI override`。
+每次调用 `bootstrap()` 都独立加载和校验配置。合并顺序为 `DEFAULT_CONFIG < default < config profile < local（仅 development/test）< bootstrap provider patch < CLI override`。程序化启动采用 `next` 选端口时，可从 `app.config.port` 和 `serverHandle.port` 读取有效端口。调用方设置的 `VEXT_PORT` 仍是本次调用的输入。 程序化启动不会回写宿主进程的 `VEXT_PORT`。
 
 ---
 

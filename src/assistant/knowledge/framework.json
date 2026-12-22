@@ -3,9 +3,11 @@
     "id": "fw.runtime.app",
     "domain": "runtime",
     "title": "Application lifecycle / 应用生命周期",
-    "body": "createApp constructs the application and exposes hooks and services. bootstrap starts the configured server. Register extensions before readiness and release owned resources on close.",
+    "body": "createApp constructs the application and exposes hooks and services. Each vext start evaluates bootstrap providers once and validates configuration before resolving port conflicts. Cluster Workers reuse the Master’s provider patch and load their local configuration. Each programmatic bootstrap starts its own configured server and reports the effective port through the app config and server handle. Register extensions before readiness and release owned resources on close.",
     "documents": [
       "api/app",
+      "api/config",
+      "guide/cluster",
       "guide/hooks",
       "guide/logger",
       "guide/error-handling",
@@ -18,8 +20,8 @@
     "id": "fw.http.routes",
     "domain": "routes",
     "title": "HTTP routing / 路由",
-    "body": "Import defineRoutes from vextjs and default-export defineRoutes(app => { app.get('/ping', (req, res) => res.json({ ok: true })); }). The Loader combines a file prefix and the registered subpath. Request, Response, redirects, streaming and file sends use the selected adapter's public contract.",
-    "documents": ["api/route-definition"],
+    "body": "Import defineRoutes from vextjs and default-export defineRoutes(app => { app.get('/ping', (req, res) => res.json({ ok: true })); }). The Loader combines a file prefix and the registered subpath. Request, Response, redirects, streaming and file sends use the selected adapter's public contract. Startup and Dev route reloads emit routes:ready once after each successful file route load, with count 0, an empty routes list and the current collector when there are no route files.",
+    "documents": ["api/route-definition", "guide/hooks"],
     "sources": [
       "src/lib/define-routes.ts",
       "src/lib/router-loader.ts",

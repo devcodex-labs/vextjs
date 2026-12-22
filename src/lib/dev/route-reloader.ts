@@ -1,5 +1,4 @@
 import path from "node:path";
-import { statSync } from "node:fs";
 import { RouteMetadataCollector } from "../openapi/collector.js";
 import {
   OpenAPIGenerator,
@@ -620,37 +619,20 @@ async function reloadRoutesOwned(
       (openapiCfg as Record<string, unknown>).enabled !== false;
     const collector = new RouteMetadataCollector();
 
-    let routesPresent = true;
-    try {
-      if (!statSync(routesDir).isDirectory()) {
-        throw new Error(
-          `[vextjs] Routes path is not a directory: ${routesDir}`,
-        );
-      }
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
-      routesPresent = false;
-    }
-    if (routesPresent) {
-      await loadRoutesFn(
-        app,
-        routesDir,
-        {
-          middlewareDefs,
-          globalMiddlewares,
-          sessionMiddleware: builtinMiddlewares?.sessionMiddleware,
-          corsMiddleware: routeCorsMiddleware,
-          freshImports: true,
-          rootDir: projectRoot,
-          frontendMode: "development",
-        },
-        collector,
-      );
-    } else {
-      app.logger.warn(
-        "[hot-reload] routes directory not found, no routes registered",
-      );
-    }
+    await loadRoutesFn(
+      app,
+      routesDir,
+      {
+        middlewareDefs,
+        globalMiddlewares,
+        sessionMiddleware: builtinMiddlewares?.sessionMiddleware,
+        corsMiddleware: routeCorsMiddleware,
+        freshImports: true,
+        rootDir: projectRoot,
+        frontendMode: "development",
+      },
+      collector,
+    );
 
     const frontendRuntimeConfig = resolveFrontendConfig(
       (app.config as { frontend?: VextFrontendUserConfig }).frontend,

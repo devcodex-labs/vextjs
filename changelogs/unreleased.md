@@ -1,5 +1,16 @@
 # Unreleased
 
+- Production startup evaluates bootstrap providers once and uses that configuration
+  to select single-process or Cluster mode. Required provider errors and invalid
+  configuration stop startup before port conflict handling. Cluster Workers reuse
+  the Master’s patch.
+- Programmatic `bootstrap()` reports the automatically selected `next` port in the
+  application config and server handle without writing back to the host process’s
+  `VEXT_PORT`.
+- Successful route loading emits `routes:ready` even when the routes directory is
+  missing or empty, so Dev reloads can rebuild hook-registered routes after the
+  last file route is removed.
+
 The static Models Docs sources and dependency security updates are recorded
 in [the v2.2.0 release notes](./v2.2.0.md).
 The preceding Jobs and MCP release is covered in

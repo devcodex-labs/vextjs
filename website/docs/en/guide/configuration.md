@@ -229,7 +229,7 @@ Constraints:
 - patch only supports JSON-like structure; **does not support** functions, class instances, and adapter factory
 - Default priority: `local < provider < CLI`
 - When `required` is not declared: `production` defaults to fail-fast, `development/test` defaults to continue after warning
-- In Cluster mode, the Master will pass the current round of provider patches to the Worker for reuse to avoid configuration drift in the same startup cycle.
+- Each production start evaluates providers once in the application process or Cluster Master. The Master passes the patch to initial and replacement Workers, including an empty patch. Workers load their local configuration and reuse that patch. A new Master evaluates the providers again.
 
 Timeout aborts the signal but cannot forcibly terminate arbitrary user async
 work. Pass that signal to network operations inside providers. Replace the

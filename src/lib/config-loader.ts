@@ -445,7 +445,7 @@ function getInternalDefaultConfig(): Readonly<Record<string, unknown>> {
  * @param config 合并后的配置对象
  * @throws Error 配置不合法时抛出描述性错误
  */
-function validateConfig(config: Record<string, unknown>): void {
+export function validateConfig(config: Record<string, unknown>): void {
   // ── port ──────────────────────────────────────────────
   const port = config.port as number | undefined;
   if (
@@ -3040,9 +3040,16 @@ export async function loadRawConfig(
   return applyCliOverrides(merged, processEnv);
 }
 
+/** Freeze the owned configuration after validation and any startup derivations. */
+export function freezeValidatedConfig(
+  config: Record<string, unknown>,
+): VextConfig {
+  return deepFreeze(config) as VextConfig;
+}
+
 export function finalizeConfig(rawConfig: Record<string, unknown>): VextConfig {
   validateConfig(rawConfig);
-  return deepFreeze(rawConfig) as VextConfig;
+  return freezeValidatedConfig(rawConfig);
 }
 
 export async function loadConfig(

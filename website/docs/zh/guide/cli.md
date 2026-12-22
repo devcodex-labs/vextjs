@@ -503,7 +503,7 @@ VEXT_CLUSTER=1 vext start
 
 如果项目存在 `src/config/bootstrap.ts`，`vext start` / `vext dev` 会在配置 validate / freeze 前执行其中声明的 `bootstrap config provider`，并将 provider 返回的 patch 合并到最终配置中。优先级为：`default < config profile < local（仅 development 模式）< provider < CLI`。compiled start 从所选构建目录读取配置；JSON/JS等入口格式与加载条件见[配置](/zh/guide/configuration)。
 
-Cluster 模式下，Master 会把本轮 provider patch 传递给 Worker 复用，避免同一启动周期内 Master / Worker 看到不同远程配置。
+每次生产启动只求值一次 provider。必需 provider 失败或配置无效时，启动会在处理端口冲突前终止。Cluster 模式下，Master 会把本轮 patch 交给 Worker 复用。Worker 的生命周期见 [Cluster](/zh/guide/cluster)。
 
 ### package.json 脚本
 

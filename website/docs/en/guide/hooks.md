@@ -254,6 +254,8 @@ OpenAPI accepts a synchronous `{ document }` result or a complete document conta
 
 Listeners observe only events after registration. User plugins cannot replay built-in MonSQLize initialization or their own already completed `plugin:beforeSetup`. Count `app:ready` and `app:close` by phase; a listener removed in `onClose` will not see the later close-after event.
 
+`routes:ready` fires once per successful file route load at startup and during Dev route reloads. An empty or missing routes directory yields `count: 0`, `routes: []`, and the collector for that load. The event precedes OpenAPI generation and handler activation. Route scanning or registration errors prevent this notification.
+
 ## Troubleshooting and recheck
 
 | Symptom                                 | Diagnosis/action                                                | Recheck                                |

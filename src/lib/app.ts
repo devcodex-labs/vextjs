@@ -872,7 +872,9 @@ function assertLoggerLike(
   }
 }
 
-function assertCreateAppConfig(value: unknown): asserts value is VextConfig {
+export function assertCreateAppConfig(
+  value: unknown,
+): asserts value is VextConfig {
   assertPlainRecord(value, "createApp() config");
   const config = value as Record<string, unknown>;
   for (const key of REQUIRED_CONFIG_KEYS) {
