@@ -2,6 +2,8 @@
 
 `@devcodex/nacos` 支持在 VextJS 中按需使用启动配置、运行期动态配置、服务注册与发现。本页使用插件 v0.3.0，验收基线为 `vextjs@2.2.1`。已有 v0.2.12 项目可以继续使用显式 Provider、显式实例端口和默认 setup 注册。
 
+本示例要求 Node.js **`^20.19.0 || >=22.12.0`**。
+
 ```sh
 npm install @devcodex/nacos@0.3.0
 ```
@@ -41,7 +43,9 @@ import { defineBootstrapConfig } from "vextjs";
 import { createNacosBootstrapProvider } from "@devcodex/nacos";
 
 export default defineBootstrapConfig({
-  providers: [createNacosBootstrapProvider({ required: true, timeoutMs: 5_000 })],
+  providers: [
+    createNacosBootstrapProvider({ required: true, timeoutMs: 5_000 }),
+  ],
 });
 ```
 

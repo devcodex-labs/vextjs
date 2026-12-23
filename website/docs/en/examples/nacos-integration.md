@@ -2,6 +2,8 @@
 
 Use `@devcodex/nacos` to load bootstrap config, subscribe to runtime config, or register and discover services in VextJS. These examples use plugin v0.3.0, verified with `vextjs@2.2.1`. Existing v0.2.12 projects can retain explicit Providers, explicit instance ports, and default setup registration.
 
+This example requires Node.js **`^20.19.0 || >=22.12.0`**.
+
 ```sh
 npm install @devcodex/nacos@0.3.0
 ```
@@ -41,7 +43,9 @@ import { defineBootstrapConfig } from "vextjs";
 import { createNacosBootstrapProvider } from "@devcodex/nacos";
 
 export default defineBootstrapConfig({
-  providers: [createNacosBootstrapProvider({ required: true, timeoutMs: 5_000 })],
+  providers: [
+    createNacosBootstrapProvider({ required: true, timeoutMs: 5_000 }),
+  ],
 });
 ```
 
