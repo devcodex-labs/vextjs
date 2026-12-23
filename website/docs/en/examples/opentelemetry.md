@@ -1,1132 +1,441 @@
 # OpenTelemetry Observability
 
-This page covers VextJS OpenTelemetry integration: confirm the plugin works,
-verify Traces, Metrics, and Logs with local files, then connect a Collector.
-Start from a TypeScript API project in [Quick Start](/guide/quick-start).
-The published package checked on 2026-09-25 was
-`@devcodex/opentelemetry@2.1.17`, with a Vext peer range of `>=0.2.5`.
-These versions describe the checked scope; the install command does not pin
-the framework version.
+`@devcodex/opentelemetry` exports VextJS traces, metrics, and logs to local JSONL files or an OTLP receiver. This guide uses plugin **2.2.0**. The plugin declares Node.js `^18.19.0 || >=20.6.0` and a VextJS peer range of `>=0.2.5`. Also meet the Node.js requirement of your VextJS version. The example verification baseline is **VextJS 2.2.1 / Node.js 24**. The documentation build uses Node.js 22. Verify other combinations in your application environment.
 
-> For access instructions to other frameworks (Egg.js/Koa/Express/Hono/Fastify), please check the GitHub repository directly:
-> [`devcodex-labs/opentelemetry`](https://github.com/devcodex-labs/opentelemetry)
+VextJS loads plugins, dispatches requests, and shuts down the application. The plugin handles request observation, context correlation, SDK startup, and exporter configuration. The OpenTelemetry SDK handles sampling and batching. The network carries exports, the Collector receives, processes, and forwards them, and backends such as Elastic and Jaeger store and expose the signals they support.
 
----
+<a id="directory-overview-vextjs-only"></a>
+<a id="quick-start-vextjs-framework"></a>
 
-## Directory overview (VextJS-only)
+## Quick start
 
-- [Quick start (VextJS framework)](#quick-start-vextjs-framework)
-- [VextJS configuration and initialization](#understand-vextjs-configuration-and-initialization-order)
-- [Local testing without Docker](#local-testing-no-docker-required)
-- [`/_otel/status` status endpoint](#_otelstatus-status-check-interface)
-- [VextJS configuration](#configuration-method-vextjs)
-- [Declarative capture](#declarative-capture-capture)
-- [Complete configuration reference](#complete-configuration-reference)
-- [Production Best Practices](#production-best-practices)
-- [FAQ](#faq)
+Start with the [TypeScript API project in Quick Start](/guide/quick-start). These three steps use ordinary mode and set the export target in the application config.
 
-> This page only retains the official access path of **VextJS**; if you are checking Egg.js / Koa / Express / Hono / Fastify, please jump directly to the GitHub README to get instructions for the corresponding framework version.
+<a id="1-installation"></a>
 
----
+### 1. Install
 
-## Quick start (VextJS framework)
-
-### 1. Installation
-
-```bash
-npm install @devcodex/opentelemetry
+```sh
+npm install @devcodex/opentelemetry@2.2.0
 ```
 
-> `@devcodex/opentelemetry` has built-in `@opentelemetry/api`, `@opentelemetry/sdk-node`, commonly used OTLP exporters and automatic detection dependencies;
-> For **VextJS default access**, there is no need to repeatedly install these packages.
-> Only when your application code needs to **directly import** an OTel package, it is recommended to declare it as a direct dependency of the application itself.
+<a id="2-create-plug-in"></a>
 
-### 2. Create plug-in
+### 2. Register the plugin
 
-```typescript
-// src/plugins/otel.ts
+Create `src/plugins/otel.ts`. VextJS loads the default export from this file.
+
+```ts
 import { opentelemetryPlugin } from "@devcodex/opentelemetry/vextjs";
-export default opentelemetryPlugin({ serviceName: "my-app" });
+
+export default opentelemetryPlugin();
 ```
 
-> **Note**: `opentelemetryPlugin` is imported through the `@devcodex/opentelemetry/vextjs` subpath (VextJS specific).
-> The main entrance `@devcodex/opentelemetry` only exports framework-independent tools (`createWithSpan`, `getOtelStatus`).
+### 3. Configure export
 
-### 3. Add a verifiable route and start
+Merge this fragment into the existing default export in `src/config/default.ts`. The plugin reads the final value from `app.config.otel`. The configuration writes all three signals to local files for initial verification.
 
-Merge this config into the project:
+```ts
+import type { VextConfig } from "vextjs";
+import type { OpenTelemetryPluginOptions } from "@devcodex/opentelemetry/vextjs";
 
-```typescript
-// src/config/default.ts
-export default { host: "127.0.0.1", port: 3000, adapter: "native" };
+const otel: OpenTelemetryPluginOptions = {
+  endpoint: "./otel-data",
+  metricIntervalMs: 1000,
+};
+
+export default {
+  otel,
+} satisfies Partial<VextConfig>;
 ```
 
-This route performs one local demo operation. It does not contact a payment
-service or database and assumes this page's plugin remains enabled:
+<a id="3-add-a-verifiable-route-and-start"></a>
+<a id="4-verify-the-default-state"></a>
+<a id="local-testing-no-docker-required"></a>
+<a id="option-1-export-to-local-files-recommended"></a>
 
-```typescript
-// src/routes/otel-demo.ts
+### Verify all three signals locally
+
+Add the complete file `src/routes/otel-demo.ts`. It uses synthetic values to verify a request log, a child span, and a custom counter.
+
+```ts
 import { defineRoutes } from "vextjs";
 
 export default defineRoutes((app) => {
   app.get("/", {}, async (req, res) => {
-    const result = await req.app.otel!.withSpan("demo.work", async (span) => {
-      span.setAttribute("demo.kind", "local");
-      req.app.logger.info({ demo: true }, "otel demo completed");
-      return { ok: true };
+    const otel = app.otel;
+    if (!otel) {
+      res.json({ message: "Telemetry unavailable" }, 503);
+      return;
+    }
+
+    await req.withSpan("otel.demo.operation", (span) => {
+      span.setAttribute("demo.operation", "read");
+      otel.meter
+        .createCounter("otel.demo.requests", { unit: "1" })
+        .add(1, { "demo.operation": "read" });
+      app.logger.info({ "demo.operation": "read" }, "otel.demo.synthetic");
+      res.json({ traceId: otel.getTraceId() });
     });
-    res.json(result);
   });
 });
 ```
 
-```bash
-npm run dev
+Run the first block from the application root, then send both requests from another terminal. This example needs a free local port 13000. Use the actual listening address if your project binds elsewhere.
+
+```sh
+npm run build
+npm start -- --host 127.0.0.1 --port 13000
 ```
 
-For production, stop dev first, then run `npm run build -- --typecheck` and
-`npm start`. Do not run both servers on the same port simultaneously.
-
-The CLI discovers `vext.preload` from installed dependencies and injects the
-instrumentation entry. The current package's default preload prepares that
-entry; SDK initialization may wait until plugin setup. With no export target
-and no forced SDK preload, the SDK is not initialized. Set `preloadSdk: true`
-as described below when auto-instrumentation must start before app modules.
-
-### 4. Verify the default state
-
-With no other OTel environment settings:
-
-```bash
-curl -i http://127.0.0.1:3000/_otel/status
-curl -i http://127.0.0.1:3000/otel-demo
+```sh
+curl -fsS http://127.0.0.1:13000/otel-demo
+curl -fsS http://127.0.0.1:13000/_otel/status
 ```
 
-Expect `sdk: "noop"` and `exportMode: "none"` in status; the business route
-still returns 200. No telemetry is exported, so this does not prove a
-Collector received data. Use the local file workflow below to verify output.
-
----
-
-<a id="understand-vextjs-configuration-and-initialization-order"></a>
-
-## Understand VextJS configuration and initialization order
-
-There are three configuration locations. Keep SDK lifecycle and request
-observation responsibilities separate:
-
-| Entry                          | Current responsibility                                                                                                           |
-| ------------------------------ | -------------------------------------------------------------------------------------------------------------------------------- |
-| `package.json` `vext.otel`     | Preload config: `enabled`, `preloadSdk`, `serviceName`, `endpoint`, `protocol`, `headers`, `sampling.ratio`, `metricIntervalMs`. |
-| `app.config.otel`              | Plugin fallback for `enabled`, `serviceName`, `endpoint`, `protocol`, `headers`, `insecure`.                                     |
-| `opentelemetryPlugin(options)` | Explicit plugin options take priority for tracing, metrics, capture, lifecycle, log bridging, and exporters not yet configured.  |
-
-### Recommended order
-
-1. Set `serviceName` and the default export target in `package.json`.
-   Set `preloadSdk: true` if early auto-instrumentation is needed.
-2. Add request observation behavior in the plugin. Keep its export target
-   consistent with package config.
-3. **An already configured exporter is not replaced by a later call.**
-   Current `attachExporterToSdk` fills only an unconfigured delegate, even
-   though the environment variables displayed by status may change later.
-   The status endpoint is therefore not complete evidence of the actual
-   delivery target. Restart after changing target or sampling, then inspect
-   the output file or Collector.
-4. In default delayed mode, plugin exporter options resolve in order:
-   options → `app.config.otel` → package. They do not reread every OTel
-   environment variable. If relying only on environment variables, enable
-   early SDK initialization explicitly and verify actual output.
-
-### `endpoint` and `protocol` quick reference
-
-| Target              | Recommended configuration               | `protocol`         | Result                                                                             |
-| ------------------- | --------------------------------------- | ------------------ | ---------------------------------------------------------------------------------- |
-| Export nothing      | Omit endpoint or set `none`             | —                  | SDK stays off by default; explicit `preloadSdk: true` may start it without export. |
-| Local file debug    | `"./otel-data"`                         | —                  | Write per-PID `*.jsonl` files.                                                     |
-| OTLP HTTP Collector | `"http://otel-collector.internal:4318"` | `"http"` (default) | Export via OTLP/HTTP.                                                              |
-| OTLP gRPC Collector | `"otel-collector.internal:4317"`        | `"grpc"`           | Exporter details depend on initialization path; see below.                         |
-
-The current package has two gRPC paths. Early SDK Trace/Metrics use a gRPC
-exporter, while Logs still construct an HTTP exporter. When the plugin
-attaches an exporter, `insecure: true` uses h2c and `false` uses TLS; the
-h2c branch does not forward configured headers. For all three signals or
-authenticated delivery, verify the OTLP/HTTP path on this page. Do not
-infer successful delivery from `protocol: "grpc"` or status alone.
-
-## What happens without an export address?
-
-| Scenario                                                       | Current behavior                                                                                                        |
-| -------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
-| No endpoint, default CLI preload                               | Delay or skip SDK initialization. Plugin extensions can work without telemetry output.                                  |
-| `endpoint: none` and `preloadSdk: true`                        | SDK may initialize but exporters remain none.                                                                           |
-| Address set but Collector unreachable                          | Requests and delivery are separate; export may fail or drop. Inspect backend and exporter diagnostics.                  |
-| Package `vext.otel.enabled: false` or `OTEL_SDK_DISABLED=true` | SDK and plugin integration are disabled; no status route is registered, and business routes must not assume `app.otel`. |
-| Only plugin `options.enabled: false`                           | Skip plugin; any SDK initialized elsewhere is not retroactively undone.                                                 |
-
-By default, nothing is sent to a Collector or local file. Setting `none`
-is not a reliable runtime off switch if another entry already initialized
-an exporter. Coordinate config and restart.
-
-## Local testing (no Docker required)
-
-Don’t want to install Jaeger/Collector? You can export data to **local files** and view the original data format directly.
-
-### Option 1: Export to local files (recommended)
-
-Set the export address in the project's `package.json`. The SDK
-initialization entry reads it to choose the actual export target:
-
-```json
-{
-  "vext": {
-    "otel": {
-      "serviceName": "my-app",
-      "preloadSdk": true,
-      "endpoint": "./otel-data"
-    }
-  }
-}
-```
-
-`package.json vext.otel.endpoint` is the recommended preload source in
-VextJS mode so startup and runtime agree from the beginning. Merge this
-fragment into an existing `package.json`; keep scripts and dependencies.
-A plugin can only fill exporters that have not already been configured.
-Relative paths resolve from `process.cwd()`, so start in the app root.
-
-Keep the plugin's service name aligned:
-
-```typescript
-// src/plugins/otel.ts
-import { opentelemetryPlugin } from "@devcodex/opentelemetry/vextjs";
-
-export default opentelemetryPlugin({ serviceName: "my-app" });
-```
+Expect a nonempty `traceId` in the demo response and `sdk: "initialized"` and `exportMode: "file"` in the status response. With default response wrapping, these fields are under `data`. Wait longer than one example metric interval (one second), then press Ctrl+C in the application terminal so the service can drain and flush pending batches. Inspect the files for the current process under `otel-data/` in the application root.
 
-After changing `package.json`, stop and restart the service so the early
-SDK reads the new config:
+| File                  | What to check                                                                                                                                         |
+| --------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `traces.<pid>.jsonl`  | The request span and `otel.demo.operation`. Both have the same trace ID, and the child's `parentSpanId` matches the request span's `spanId`.          |
+| `metrics.<pid>.jsonl` | A measurement for `otel.demo.requests` and the plugin's HTTP request metrics.                                                                         |
+| `logs.<pid>.jsonl`    | `otel.demo.synthetic` and its active span context, with the trace and span IDs of `otel.demo.operation`. If you changed logging levels, allow `info`. |
 
-```bash
-npm run dev
-# In another terminal, request the real demo route above.
-curl -i http://127.0.0.1:3000/otel-demo
-curl -i http://127.0.0.1:3000/_otel/status
-```
+Use a fresh output directory to distinguish this run from older processes. Repeat the three-signal check at the receiver when verifying remote delivery.
 
-The plugin creates the directory. To avoid multiple workers writing the same
-file concurrently, the implementation uses per-process files:
-
-- `traces.<pid>.jsonl`
-- `metrics.<pid>.jsonl`
-- `logs.<pid>.jsonl`
-
-Wait for batching and the metric cycle (15 seconds by default). Enabling
-the plugin without business requests does not guarantee records in all three
-files. In PowerShell, use `Get-Content ./otel-data/traces.*.jsonl`, then
-inspect metrics and logs; on Unix use `cat`. Confirm the `demo.work` span,
-HTTP metrics, and `otel demo completed` log. These files are for debugging;
-the application owns rotation and retention.
-
-**Actual file structure:**
-
-- Traces: one span per line with `traceId`, `spanId`, `name`, and
-  `attributes`. Time and duration use SDK high-resolution arrays, not the
-  old example's `id` and microsecond `timestamp`.
-- Metrics: each line contains a `timestamp` and SDK `ResourceMetrics`;
-  metrics live under `metrics.scopeMetrics[].metrics`, not a top-level array.
-- Logs: each line serializes an SDK LogRecord. Field and Resource shape
-  follow the installed SDK; debug JSONL is not a fixed OTLP wire protocol.
-- Optional parent span and resource fields may be absent. Build a reader
-  from the installed version's actual output, and inspect all three files
-  rather than relying only on status.
-
-### Option 2: Local Jaeger (when Docker is available)
-
-Use the [official Jaeger docs](https://www.jaegertracing.io/docs/) to start
-a version appropriate service with an OTLP/HTTP receiver and map port 4318
-locally. Jaeger primarily verifies Traces; Metrics and Logs need their own
-receiving backend.
-
-Configure local Jaeger in project `package.json`:
-
-```json
-{
-  "vext": {
-    "otel": {
-      "endpoint": "http://localhost:4318"
-    }
-  }
-}
-```
-
-Choose either this Jaeger endpoint or the file endpoint above. Keep
-`serviceName` and `preloadSdk: true` from the file setup. Query
-`demo.work` under that service in the Jaeger UI. The plugin stays minimal:
-
-```typescript
-// src/plugins/otel.ts
-import { opentelemetryPlugin } from "@devcodex/opentelemetry/vextjs";
-
-export default opentelemetryPlugin({ serviceName: "my-app" });
-```
-
-```bash
-npm run dev
-curl http://127.0.0.1:3000/otel-demo
-```
-
----
-
-## Access to other frameworks
-
-The Vext official website only retains access instructions for the **VextJS** scenario.
-
-If you need to check out the following:
-
-- Access methods for Egg.js / Koa / Express / Hono / Fastify
-- CJS preloading mode for `initOtel()`
-- Multi-framework `HttpOtelOptions` / `startAttributes` / `endAttributes` / `metrics.labels` / `createEggMiddleware` Description
-- Complete release history and version differences
-
-Please check the GitHub repository directly:
-
-- [`devcodex-labs/opentelemetry`](https://github.com/devcodex-labs/opentelemetry)
-
-It is recommended to read the following in the warehouse first:
-
-- `README.md`
-- `changelogs/`
-
-## `/_otel/status` Status check interface
-
-Used to verify the current running status of OTel SDK:
-
-```bash
-curl http://localhost:3000/_otel/status
-```
-
-```json
-{
-  "sdk": "initialized",
-  "serviceName": "my-app",
-  "exportMode": "file",
-  "exportTarget": "/absolute/path/otel-data",
-  "protocol": "http",
-  "autoInstrumentation": true,
-  "samplingRatio": 1
-}
-```
-
-| Field                 | Description                                                                                                  |
-| --------------------- | ------------------------------------------------------------------------------------------------------------ |
-| `sdk`                 | `"initialized"` means initialization was marked; `"noop"` means SDK not initialized.                         |
-| `serviceName`         | The currently effective service name                                                                         |
-| `exportMode`          | `"otlp-grpc"`, `"otlp-http"`, `"file"`, or `"none"` describe mode; verify actual signal delivery separately. |
-| `exportTarget`        | Displayed target; verify actual output separately.                                                           |
-| `protocol`            | Current export protocol (`"http"` / `"grpc"`)                                                                |
-| `autoInstrumentation` | Whether automatic detection is enabled (MongoDB/Redis/MySQL, etc.)                                           |
-| `samplingRatio`       | Current sampling rate                                                                                        |
-
-When the plugin is enabled, the adapter registers GET `/_otel/status`
-directly before ordinary global middleware. Do not rely on ordinary route
-auth or later middleware to protect it. With this page's native default
-response wrapper, the fields above are under `data`; custom or disabled
-wrapping changes that shape. Status variables do not prove the backend
-received anything. The current package displays `samplingRatio: 1` when
-the value is zero, so this field alone cannot prove zero sampling.
-
-**Production environment** It is recommended to restrict intranet access at the gateway layer.
-
----
-
-## Reported data content
-
-### Traces (link tracing)
-
-HTTP auto-instrumentation creates request spans and the plugin adds
-attributes when the SDK is enabled, the library is supported, and sampling
-allows recording. Attributes may include:
-
-| Properties         | Example values                     | Description                                                   |
-| ------------------ | ---------------------------------- | ------------------------------------------------------------- |
-| `http.method`      | `"GET"`                            | HTTP method                                                   |
-| `http.route`       | `"/users/:id"`                     | Route template (low cardinality, safe for metric aggregation) |
-| `http.status_code` | `200`                              | Response status code                                          |
-| `http.request_id`  | `"my-app-a1b2c3d4"`                | vext request ID                                               |
-| `vext.service`     | `"my-app"`                         | Service name                                                  |
-| `http.url`         | `"http://localhost:3000/users/42"` | Full request URL                                              |
-| `net.peer.ip`      | `"127.0.0.1"`                      | Client IP                                                     |
-
-The package already depends on `auto-instrumentations-node`; do not install
-it again solely for the default integration. Early initialization, module
-load order, specific library versions, and sampling determine whether child
-spans appear. Installation alone does not prove them.
-
-### Metrics (metric monitoring)
-
-| Indicator name                | Type              | Label                      | Description                                                           |
-| ----------------------------- | ----------------- | -------------------------- | --------------------------------------------------------------------- |
-| `http.server.duration`        | Histogram (ms)    | method, route, status_code | Request time-consuming distribution                                   |
-| `http.server.request.total`   | Counter           | method, route, status_code | Total number of requests                                              |
-| `http.server.active_requests` | UpDownCounter     | method                     | Current number of concurrent requests                                 |
-| `http.server.request.size`    | Histogram (bytes) | method, route              | Request body size distribution (recorded when Content-Length exists)  |
-| `http.server.response.size`   | Histogram (bytes) | method, status_code        | Response body size distribution (recorded when Content-Length exists) |
-
-> `ignorePaths` suppresses this plugin's span attribute handling and HTTP
-> metrics on matching paths. It does not remove a span already created by
-> HTTP auto-instrumentation or skip lifecycle callbacks. Configure the
-> underlying instrumentation/exporter for full filtering. Current
-> `request.size` uses raw `req.path` as a label, while other metrics prefer
-> a matched route; assess high-cardinality paths separately.
-
-**Node.js runtime metrics** come from the bundled runtime-node
-instrumentation and names may vary by version. The current package includes
-definitions such as `nodejs.eventloop.delay.*`,
-`nodejs.eventloop.utilization`, and `v8js.memory.heap.used`. Do not infer
-CPU, RSS, or GC metric names from an older example; check the current local
-metrics file or Collector.
-
-### Logs (log correlation)
-
-Framework logs can include `trace_id` and `span_id` after the plugin writes
-a sampled, recording active span to requestContext. An inactive context,
-ignored path, or unsampled request does not guarantee these fields:
-
-```json
-{
-  "msg": "GET /users/42 200 45ms | 127.0.0.1",
-  "trace_id": "4bf92f3577b34da6a3ce929d0e0e4736",
-  "span_id": "00f067aa0ba902b7",
-  "requestId": "my-app-a1b2c3d4"
-}
-```
-
-Logs and links can be correlated in Grafana Loki / ELK via `trace_id`.
-
-**Structured logs (Schema A + Schema B)**
-
-When the log needs to be landed (Schema A) and reported to the OTLP Collector (Schema B) at the same time, use the two factory functions provided by `@devcodex/opentelemetry/log`:
-
-- `createStructuredLogFormatter` — Schema A structured JSON formatter (fixed field order)
-- `createOtelLogBridge` — Schema B OTel LogRecord bridge through the current OTel Logs API provider.
-
-**Schema A — Implementation log JSON (complete fields)**
-
-```json
-{
-  "timestamp": "2026-04-03 10:00:00",
-  "level": "INFO",
-  "message": "User created successfully",
-  "service_name": "my-app",
-  "env": "production",
-  "host": "pod-abc123",
-  "trace_id": "4bf92f3577b34da6a3ce929d0e0e4736",
-  "span": "POST /users",
-  "endpoint": "/users",
-  "latency_ms": 45,
-  "user_id": "u_123",
-  "feature_flag": "new-checkout",
-  "exception.type": "",
-  "exception.message": "",
-  "exception.stacktrace": ""
-}
-```
-
-**VextJS recommended writing method**
-
-In VextJS, there is usually no need to copy the logger formatter / middleware assembly methods of other frameworks. More recommended:
-
-1. Enable `logs.bridgeAppLogger` in `opentelemetryPlugin()`
-2. Add stable fields in `config.logger.mixin`
-
-```typescript
-// src/plugins/otel.ts
-import { opentelemetryPlugin } from "@devcodex/opentelemetry/vextjs";
-
-export default opentelemetryPlugin({
-  serviceName: "my-app",
-  logs: {
-    bridgeAppLogger: true,
-    globalAttributes: { "app.version": "1.0.0" },
+<a id="reported-data-content"></a>
+<a id="traces-link-tracing"></a>
+<a id="manually-track-business-operations-withspan"></a>
+<a id="vextjs-plugin-via-appotelwithspan"></a>
+<a id="c-deeper-fields-in-child-spans"></a>
+
+## Traces
+
+When active, the SDK's HTTP instrumentation creates request spans. The VextJS plugin adds the route template, `http.request_id`, `vext.service`, and response status to an active recording SERVER span. It also copies its context into VextJS request context. Method, URL, and network attributes produced by the SDK depend on its instrumentation and version. The plugin middleware requires an existing SERVER span for request annotation.
+
+Use `req.withSpan(name, fn, options?)` or `app.otel.withSpan(...)` to trace business operations. Both run a synchronous or asynchronous callback in the active context, return its result, and end the span. If the callback throws, the helper records the exception, marks the span ERROR, and rethrows. Keep sensitive values out of exception messages. The third parameter accepts OpenTelemetry `SpanOptions`, including `attributes` and `kind`. With `app.otel.tracer.startSpan()`, end the span yourself and explicitly activate it if child operations need its context.
+
+Run downstream calls in the active context and verify the received propagation headers and the child's parent. VextJS `fetch.propagateHeaders` can forward existing headers. Creating an outbound span and propagating its context depends on the active OpenTelemetry instrumentation. Unsampled contexts can still have IDs, and an ID in a log is insufficient evidence that the backend has its span. See [VextJS request context](/guide/request-context).
+
+<a id="metrics-metric-monitoring"></a>
+<a id="custom-business-metrics"></a>
+
+## Metrics
+
+The plugin records these metrics as requests enter and settle. Matched routes use the template for `http.route`. Requests that reach the middleware without a template use `<unmatched>`. A route handler's returned or thrown 404 can count. Native unmatched 404s and some early exits can bypass this middleware. Independent SDK instrumentation can emit its own spans and metrics. Older VextJS dev setups can classify framework errors crossing CJS/ESM boundaries as 500.
+
+| OTLP metric                   | Type              | Default labels                                  |
+| ----------------------------- | ----------------- | ----------------------------------------------- |
+| `http.server.duration`        | Histogram (ms)    | `http.method`, `http.status_code`, `http.route` |
+| `http.server.request.total`   | Counter           | `http.method`, `http.status_code`, `http.route` |
+| `http.server.active_requests` | UpDownCounter     | `http.method`                                   |
+| `http.server.request.size`    | Histogram (bytes) | `http.method`, `http.route`                     |
+| `http.server.response.size`   | Histogram (bytes) | `http.method`, `http.status_code`               |
+
+Sizes come from available `Content-Length` headers. Streams are not read for measurement. The plugin omits response size when downstream execution throws or the request is aborted. A normally returned HTTP error status can still have a size. Default duration bucket boundaries are `[5, 10, 25, 50, 100, 250, 500, 1000, 2500, 5000]` milliseconds. The SDK reads metrics every `15000` milliseconds by default. Node.js runtime metrics come from the instrumentation the SDK enables. Inspect actual output for names. Backends such as Prometheus can replace dots with underscores and add unit or type suffixes. Use the names produced by your receiver configuration.
+
+Create business counters and histograms with `app.otel.meter`. Production code can create and reuse instruments in a VextJS plugin that depends on `opentelemetry`. Use `metrics.labels` for low-cardinality categories on request duration and total. Keep user IDs, request IDs, full URLs, and arbitrary input out of metric labels.
+
+<a id="logs-log-correlation"></a>
+<a id="log-field-planning"></a>
+<a id="a-application-log-fields-stdout--file-json"></a>
+<a id="field-reference"></a>
+<a id="b-otel-logs-logrecord--collector"></a>
+
+## Logs
+
+VextJS manages stdout and local application output through its logger. Use `requestId` to correlate a request. The default logger can also read `trace_id` and `span_id` copied into VextJS request context. These copies do not follow child spans. Read the current IDs from the SDK within the relevant scope. A custom logger can override these fields. See the [Logger guide](/guide/logger).
+
+With export configured, the plugin bridges root `app.logger` calls at `debug`, `info`, `warn`, `error`, and `fatal` by default. It honors the current log level and preserves the original logger call. The OTel LogRecord has its own body, severity, attributes, and active span context. Records can be exported without an active context, with no reliable trace link. Root `trace` calls and child loggers stay on the application logger path.
+
+The bridge copies ordinary top-level scalar attributes. It filters common authentication, cookie, password, token, API key, and error stack keys, plus matching top-level VextJS `logger.redactKeys` and `logger.redactPaths` entries. A directly passed Error contributes only a standard error type, and the bridge substitutes generic bodies for common framework error diagnostics. Configured `logs.globalAttributes` are filtered too. Configure application log redaction independently because the original logger receives the original arguments. Redact free text, per-record attributes passed to `app.otel.logger.emit()`, manual span data, and third-party instrumentation data at the source.
+
+Call `app.otel.logger.emit(level, message, attributes?)` to emit an OTel record directly. Per-record attributes override matching `logs.globalAttributes`. Set `logs.bridgeAppLogger: false` to disable the root bridge while retaining explicit emission. Use `resourceAttributes` for static attributes shared by all three signals.
+
+<a id="declarative-capture-capture"></a>
+
+## Declarative capture
+
+`capture` adds attributes to recording request spans. Request-field capture is off by default. It reads headers at request start and query, params, and the already-parsed body at settlement. Body capture uses the parsed value supplied by VextJS and leaves unread request streams alone.
+
+In `src/config/default.ts`, keep the quick-start type imports and `otel` object and replace the default export with the one below. Only request fields present at runtime can produce values.
+
+```ts
+const capture: OpenTelemetryPluginOptions["capture"] = {
+  headers: ["x-client-kind"],
+  query: { fields: ["view"], exclude: ["debug"] },
+  params: ["id"],
+  body: {
+    fields: {
+      kind: { from: "item.kind", maxLength: 32 },
+      reference: { from: "item.reference", redact: true },
+    },
+    output: "attributes",
   },
-});
+  maxValueLength: 128,
+};
+
+export default { otel: { ...otel, capture } } satisfies Partial<VextConfig>;
 ```
 
-```typescript
-// src/config/default.ts
-import os from "node:os";
+| Configuration                        | Behavior                                                                                                                                                                                                                                                      |
+| ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `headers`, `query`, `params`, `body` | Each source accepts a string allowlist, a field-rule map, or source options. All four accept an explicit full selection with `true`, `"*"`, or `{ mode: "all" }`.                                                                                             |
+| `mode`, `fields`, `exclude`          | Defaults to `allowlist`. Use `fields` to select or rename fields and `exclude` for strings or regular expressions. Set exclusions and redaction when using full capture.                                                                                      |
+| `from`, `redact`, `maxLength`        | A field rule can select a source field (dotted paths for body), redact using `true` or a replacement string, and limit string length.                                                                                                                         |
+| `sensitiveKeys`, `maxValueLength`    | Source settings take precedence over capture-wide settings. Built-in sensitive-key rules still apply. The default string limit is 256.                                                                                                                        |
+| `maxDepth`, `maxItems`               | Default depth 6 and array item limit 50 constrain recursive expansion and snapshot sanitization.                                                                                                                                                              |
+| `output`, `snapshot`                 | `attributes` (default), `snapshot`, or `both`. Without an explicit `output`, `snapshot: true` means `both`. Snapshots are projected and sanitized JSON strings under `request.headers.raw`, `request.query.raw`, `request.params.raw`, or `request.body.raw`. |
 
-export default {
-  logger: {
-    mixin() {
-      return {
-        service_name: "my-app",
-        env: process.env.NODE_ENV ?? "development",
-        host: os.hostname(),
-      };
+Snapshot sanitization uses projected names, so configure sensitive-key rules for renamed fields under their output names. Per-field `redact` and `maxLength` apply to expanded attributes only. With empty or omitted `fields`, snapshot output can include the entire source. The serialized string can also be truncated and may stop being valid JSON. Keep snapshot output off for sensitive sources. Full capture also skips individual field rules for expanded attributes. With `mode: "all"`, protection relies on source exclusions and effective sensitive-key rules.
+
+Expanded attributes use `http.request.header.`, `http.request.query.`, `http.request.param.`, and `http.request.body.` respectively. Prefer allowlists. Reserve full capture and snapshots for controlled diagnostics. Built-in key patterns only recognize known names and cannot reliably identify personal data, application credentials, or secrets in arbitrary text.
+
+## tracing and lifecycle callbacks
+
+`tracing.startAttributes` and `endAttributes` take a static scalar map or synchronous `(ctx, req) => attributes`. They annotate only a recording SERVER span and can override capture attributes with the same key in that phase. `spanNameResolver(ctx, req)` can run at start and settlement. Use a route template for stable names. `metrics.labels` also accepts a map or synchronous resolver and applies to duration and request-total metrics at settlement.
+
+`tracing.ignorePaths` accepts exact path strings or regular expressions and skips both plugin span annotation and plugin HTTP metrics. SDK instrumentation and lifecycle callbacks can still run. `tracing.enabled: false` disables the plugin's span annotation, and `metrics.enabled: false` disables the plugin's HTTP metrics.
+
+Use `lifecycle.onStart(ctx, req)` and `onEnd(ctx, req, info)` for side effects such as lightweight diagnostics. The middleware does not await them. Their failures leave the application response intact. `ctx` contains the phase, method, path, template, request ID, and available request data. At settlement it also contains status, latency, and known sizes. `info` contains `traceId`, `statusCode`, integer `latencyMs`, and optional `error` on failure or cancellation. The middleware settles each request that enters it once. Adapters with a close hook settle at transport completion. Older adapters use `finally`. A disconnect before response headers can be recorded as 499. Business errors continue to propagate.
+
+With the quick-start imports and `otel` object in scope, use the default export below. To combine this with capture, use `otel: { ...otel, capture, ...observation }`. The example end callback logs the HTTP status.
+
+```ts
+const observation: OpenTelemetryPluginOptions = {
+  tracing: {
+    ignorePaths: ["/health"],
+    startAttributes: { "app.component": "api" },
+    endAttributes: (ctx) => ({ "app.route": ctx.route ?? "<unmatched>" }),
+    spanNameResolver: (ctx) =>
+      ctx.route ? `${ctx.method} ${ctx.route}` : ctx.method,
+  },
+  metrics: {
+    labels: { "app.component": "api" },
+  },
+  lifecycle: {
+    onEnd(_ctx, req, info) {
+      req.app.logger.info({ statusCode: info.statusCode }, "request.completed");
     },
   },
 };
+
+export default {
+  otel: { ...otel, ...observation },
+} satisfies Partial<VextConfig>;
 ```
 
-> If you need the log bridging method for Egg.js / Koa / Express / Hono / Fastify, please check the GitHub README directly; the multi-framework branch will no longer be expanded here on the official website.
+<a id="configuration-method-vextjs"></a>
+<a id="complete-configuration-reference"></a>
+<a id="opentelemetryplugin-options"></a>
 
----
+## Configuration reference
 
-## Configuration method (VextJS)
+These fields can be supplied in `app.config.otel` or `opentelemetryPlugin(options)`. Use application configuration to centralize ordinary setup. SDK fields marked “early” are also available in `package.json` under `vext.otel`.
 
-VextJS's OTel configuration is divided into two layers with different purposes:
+| Field                         | Default and behavior                                                                                                                                                                     |
+| ----------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `enabled` (early)             | Explicit `false` skips setup. In ordinary mode, explicit `true` allows SDK startup without a target or fallback to the generic environment target.                                       |
+| `preloadSdk` (early)          | Early startup is off by default. Set `vext.otel.preloadSdk` before startup. Application configuration and plugin options are evaluated too late for early startup.                       |
+| `serviceName` (early)         | Explicit setting → `OTEL_SERVICE_NAME` → application package name → `vext-app`.                                                                                                          |
+| `endpoint` (early)            | No target by default. Supports `none`, a local directory, and a network address. See [Export and authentication](#export-and-authentication).                                            |
+| `protocol` (early)            | `http` (default) or `grpc`. These are the two values accepted by the application configuration type.                                                                                     |
+| `headers`, `insecure` (early) | Network authentication headers and gRPC TLS selection, resolved per target.                                                                                                              |
+| `sampling.ratio` (early)      | `0` to `1`. Without custom settings, the SDK's default parent-based sampling applies.                                                                                                    |
+| `metricIntervalMs` (early)    | Positive number, default `15000` milliseconds.                                                                                                                                           |
+| `resourceAttributes` (early)  | String, number, and boolean attributes shared by all three signals. The plugin supplies default version and environment attributes, and `serviceName` determines the final service name. |
+| `statusEndpoint`              | Defaults to `true`. Set `false` to disable only the plugin diagnostics route.                                                                                                            |
+| `tracing`                     | `enabled` defaults to `true`, `ignorePaths` is empty, and `spanNameResolver`, `startAttributes`, and `endAttributes` are unset.                                                          |
+| `metrics`                     | `enabled` defaults to `true`. `durationBuckets` uses the boundaries listed above, and there are no custom `labels` by default.                                                           |
+| `capture`, `lifecycle`        | No request field capture or user callbacks by default.                                                                                                                                   |
+| `logs`                        | `globalAttributes` is empty by default. `bridgeAppLogger` is on by default with an active exporter.                                                                                      |
 
-### First layer: Default export configuration during preloading phase (`package.json`, recommended)
+<a id="recommended-order"></a>
+<a id="what-happens-without-an-export-address"></a>
+<a id="second-layer-runtime-plug-in-behavior-srcpluginsotelts"></a>
 
-The SDK initialization script (`instrumentation.ts`, executed before app
-code through `vext.preload`) reads the default export config. The CLI
-delays SDK startup by default; `preloadSdk: true` starts it before app
-modules. The plugin can only fill exporters not already configured and
-cannot replace an existing target.
+### Ordinary mode precedence and switches
 
-Configure read priority (high → low):
+- Disable conditions are checked first. `enabled: false` in plugin options, final application configuration, or `vext.otel`, or a process-wide disable switch, is sufficient to skip plugin setup.
+- SDK targets and explicit scalar settings resolve from plugin options → final `app.config.otel` → `package.json vext.otel` → applicable environment variables or defaults. With no explicit target, fallback to `OTEL_EXPORTER_OTLP_ENDPOINT` requires `enabled: true` in one of those layers. Resource attributes merge per key in package → application → plugin order. The five observation objects `tracing`, `metrics`, `capture`, `lifecycle`, and `logs` merge one level deep, with plugin options winning on matching keys.
+- The plugin takes explicit exporter `headers` and `insecure` only from the selected target's layer or a higher-priority layer. Environment authentication and TLS material also have to match the resolved target and protocol. Review authentication whenever the target changes.
+- With no target and no explicit enable, ordinary setup can expose observation APIs without starting an SDK. Status is `noop` if there is no other SDK. An explicit `endpoint: "none"` or empty string blocks target fallback. Combine it with `enabled: true` to start the SDK without an export destination. Disabling the plugin skips its extension, middleware, bridge, and status route. To also disable startup in early mode, use a process-wide switch before launch.
 
-1. `package.json` `vext.otel.*`
-2. OpenTelemetry standard environment variables (such as `OTEL_SERVICE_NAME`, `OTEL_EXPORTER_OTLP_ENDPOINT`)
-3. Project `package.json.name` (only for `serviceName` fallback)
-4. Built-in default values (`serviceName: "vext-app"`, `protocol: "http"`, `endpoint: "none"`)
+<a id="understand-vextjs-configuration-and-initialization-order"></a>
+<a id="first-layer-default-export-configuration-during-preloading-phase-packagejson-recommended"></a>
+<a id="packagejson-vextotel"></a>
 
-```json
-{
-  "vext": {
-    "otel": {
-      "endpoint": "http://otel-collector.internal:4318",
-      "headers": { "api-key": "YOUR_KEY" },
-      "sampling": { "ratio": 1.0 }
-    }
-  }
-}
-```
+### Early mode precedence and conflicts
 
-### Second layer: runtime plug-in behavior (`src/plugins/otel.ts`)
+The VextJS CLI can discover the package preload through direct dependencies before the application loads. By default, preload registers the ESM loader hook, and the SDK starts later during plugin setup. Explicit early mode resolves SDK settings from `package.json vext.otel` → applicable process environment variables → defaults. It can fall back directly to the environment target. Application setup continues to configure request observation, logs, and diagnostics.
 
-The plugin owns runtime tracer, meter, and logger behavior such as
-`ignorePaths`, metric buckets, log bridging, and adding exporters not yet
-configured during setup. The option snippets here and in capture replace
-the **same plugin's options** from Quick Start; do not register multiple
-copies.
-
-```typescript
-export default opentelemetryPlugin({
-  serviceName: "my-app",
-  endpoint: "http://otel-collector.internal:4318",
-  protocol: "http",
-  headers: { "api-key": "YOUR_KEY" },
-  tracing: {
-    ignorePaths: ["/health", "/_otel/status"],
-  },
-  logs: {
-    bridgeAppLogger: true,
-  },
-});
-```
-
-> It is recommended that the `endpoint/protocol/headers` of the plug-in layer be consistent with `package.json vext.otel` to facilitate the unification of `/_otel/status` with the actual export target.
-
----
-
-## Declarative capture (`capture`)
-
-If you only want to add a small number of headers / query / params / body fields and don’t want to hand-write the `startAttributes` / `endAttributes` resolver for each field, you can use `capture` directly:
-
-```typescript
-export default opentelemetryPlugin({
-  serviceName: "my-app",
-  capture: {
-    headers: ["x-request-id", "x-tenant-id"],
-    query: ["page", "limit"],
-    params: true,
-    body: ["orderNo", "customer.id"],
-  },
-  metrics: {
-    labels: () => ({
-      "app.zone": process.env.APP_ZONE ?? "local",
-    }),
-  },
-});
-```
-
-The generated attribute prefix is fixed to:
-
-- `http.request.header.*`
-- `http.request.query.*`
-- `http.request.param.*`
-- `http.request.body.*`
-
-Key constraints:
-
-- `query: true` / `params: true` means **explicitly enable full mode**; by default, full mode will not be automatically taken.
-- The current version also supports explicit full mode for headers and body;
-  neither is collected by default, and this example uses allowlists. Use
-  `fields`, `exclude`, `sensitiveKeys`, `maxValueLength`, `maxDepth`,
-  `maxItems`, and `output` to bound, redact, and snapshot values. Body capture
-  reads parsed data and does not consume the request stream again.
-- `capture` generates **Span attributes** and will not automatically go into `metrics.labels`; metric dimensions should still be provided separately through `metrics.labels` and keep the cardinality low.
-
----
-
-## Complete configuration reference
-
-### opentelemetryPlugin() options
-
-```typescript
-import { opentelemetryPlugin } from "@devcodex/opentelemetry/vextjs";
-
-export default opentelemetryPlugin({
-  // ── Basics ────────────────────────────────────────
-  serviceName: "my-app",
-  endpoint: "http://collector:4318",
-  protocol: "http",
-  headers: { "api-key": "KEY" },
-
-  // ── Tracking ────────────────────────────────────────
-  tracing: {
-    enabled: true,
-    ignorePaths: ["/health", "/_otel/status", /^\/internal\//],
-    spanNameResolver: (ctx) => `${ctx.method} ${ctx.route ?? ctx.path}`,
-    startAttributes: (_ctx, req) => ({
-      "user.id": String(req.headers["x-user-id"] ?? ""),
-      "tenant.id": String(req.headers["x-tenant-id"] ?? ""),
-    }),
-    endAttributes: (_ctx, req) => ({
-      "http.request_id_present": Boolean(req.requestId),
-    }),
-  },
-
-  // ── Metrics ─────────────────────────────────────────
-  metrics: {
-    enabled: true,
-    durationBuckets: [5, 10, 25, 50, 100, 250, 500, 1000, 2500, 5000],
-    labels: () => ({
-      "app.zone": process.env.APP_ZONE ?? "local",
-    }),
-  },
-
-  //── Declarative collection ───────────────────────────────────────
-  capture: {
-    headers: ["x-request-id", "x-tenant-id"],
-    query: ["page", "limit"],
-    params: true,
-    body: ["orderNo", "customer.id"],
-  },
-
-  // ── Life cycle ──────────────────────────────────────
-  lifecycle: {
-    onStart: (_ctx, req) => {
-      req.app.logger.info({ requestId: req.requestId }, "request started");
-    },
-    onEnd: (ctx, req, info) => {
-      if (info.statusCode >= 500) {
-        req.app.logger.error(
-          { traceId: info.traceId },
-          `${ctx.method} ${ctx.route ?? ctx.path} failed in ${info.latencyMs}ms`,
-        );
-      }
-    },
-  },
-
-  // ── Log ───────────────────────────────────────────
-  logs: {
-    bridgeAppLogger: true,
-  },
-});
-```
-
-> The current unified public model is `startAttributes / endAttributes / metrics.labels / lifecycle`.
-> The `raw` parameter of the VextJS adapter is `req`; other frameworks will transparently transmit their own original context (such as Express's `{ req, res }`, Koa/Egg's `ctx`).
-
-### package.json `vext.otel`
-
-```json
-{
-  "name": "my-app",
-  "vext": {
-    "otel": {
-      "serviceName": "my-app",
-      "endpoint": "http://collector:4318",
-      "protocol": "http",
-      "headers": { "api-key": "KEY" },
-      "sampling": { "ratio": 1.0 }
-    }
-  }
-}
-```
+The first successful SDK start owns the process configuration. Later settings cannot replace a committed service identity, resource, sampler, interval, or export target. If explicit settings conflict, the plugin writes a sanitized diagnostic and skips application observation. If enabled, the status route can still display the existing SDK. An early SDK with no exporter and deferred attachment available can accept a compatible exporter at setup. The deferred path requires a resolved endpoint of `"none"`. An explicit empty string suppresses export without making the early SDK eligible for deferred attachment. Deferred attachment cannot replace an existing exporter or recover data from before attachment. Use separate processes for applications that require isolated SDK settings.
 
 ### Environment variables
 
-These variables have different readers in the package and SDK. For VextJS,
-prefer `package.json vext.otel` for a stable export configuration.
+| Variable                                                                                                      | Use                                                                                                                                                                                                          |
+| ------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `OTEL_SDK_DISABLED=true`, `VEXT_OTEL_DISABLED`                                                                | Disable before startup. The latter accepts `1`, `true`, `yes`, and `on`.                                                                                                                                     |
+| `VEXT_OTEL_PRELOAD=0`, `VEXT_OTEL_FORCE_SDK`                                                                  | The first skips package preload while allowing ordinary setup. The second accepts the same true values to force early SDK startup.                                                                           |
+| `OTEL_NODE_ENABLED_INSTRUMENTATIONS`, `OTEL_NODE_DISABLED_INSTRUMENTATIONS`, `VEXT_OTEL_AUTO_INSTRUMENTATION` | A nonempty list filters SDK instrumentation and triggers early startup. Use comma-separated short names. A true value for `VEXT_OTEL_AUTO_INSTRUMENTATION` triggers startup without selecting the list.      |
+| `OTEL_SERVICE_NAME`, `OTEL_RESOURCE_ATTRIBUTES`, `OTEL_NODE_RESOURCE_DETECTORS`                               | Service-name fallback, SDK resource attributes, and detector selection. The plugin's process detector omits the raw command line and arguments.                                                              |
+| `OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_EXPORTER_OTLP_PROTOCOL`                                                  | Generic target and protocol fallback. Environment and early package configuration accept `http/json` and `http/protobuf` as HTTP aliases, both with JSON encoding.                                           |
+| `OTEL_EXPORTER_OTLP_HEADERS`, `_CERTIFICATE`, `_CLIENT_CERTIFICATE`, `_CLIENT_KEY` (same prefix)              | Target-bound headers and CA, client certificate, and private key files. See below for per-signal prefixes and matching.                                                                                      |
+| `OTEL_EXPORTER_OTLP_INSECURE`, `OTEL_EXPORTER_OTLP_TIMEOUT`                                                   | The first can select plaintext for a bare early gRPC address matching the generic environment endpoint. The second controls export timeout in milliseconds and can be overridden by signal-specific timeout. |
+| `OTEL_TRACES_SAMPLER`, `OTEL_TRACES_SAMPLER_ARG`                                                              | Used when no valid explicit configuration ratio is set. A valid environment ratio below 1 selects the plugin's parent-based ratio sampler. Otherwise the SDK selects the sampler.                            |
+| `OTEL_METRIC_EXPORT_INTERVAL`                                                                                 | SDK metric interval in milliseconds when `metricIntervalMs` is unset.                                                                                                                                        |
 
-| Variable                                                                                                           | Current reading boundary                                                                                                      |
-| ------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------- |
-| `OTEL_SERVICE_NAME` / `OTEL_EXPORTER_OTLP_ENDPOINT` / `OTEL_EXPORTER_OTLP_PROTOCOL` / `OTEL_EXPORTER_OTLP_HEADERS` | Supported by the early config reader; corresponding package fields take priority.                                             |
-| `OTEL_TRACES_SAMPLER_ARG`                                                                                          | Used for a 0–1 ratio when package config omits it; default 1. Delayed plugin startup does not fully reuse that reading chain. |
-| `OTEL_TRACES_SAMPLER`                                                                                              | NodeSDK strategy input; it is not guaranteed to override a sampler explicitly set by the package.                             |
-| `OTEL_METRIC_EXPORT_INTERVAL`                                                                                      | Early default is 15000 ms; `package.metricIntervalMs` wins. A plugin cannot change an already created reader's period.        |
-| `OTEL_SDK_DISABLED`                                                                                                | String `true` disables SDK and plugin.                                                                                        |
-| `VEXT_OTEL_FORCE_SDK`                                                                                              | Truthy value forces early SDK startup; `package.preloadSdk: true` is the explicit counterpart.                                |
-| `OTEL_NODE_ENABLED_INSTRUMENTATIONS` / `OTEL_NODE_DISABLED_INSTRUMENTATIONS`                                       | Select auto-instrumentations and trigger early SDK startup.                                                                   |
-| `OTEL_LOG_LEVEL`                                                                                                   | SDK diagnostics input; output also depends on the diagnostic logger. The plugin does not promise a default console level.     |
+<a id="advanced-usage"></a>
+<a id="underlying-api-custom-spankind-processor-and-other-advanced-scenarios"></a>
 
-Additional plugin options: `enabled` defaults on. `insecure` only applies
-when the plugin configures a gRPC exporter. `resourceAttributes` is currently
-a compatibility placeholder, and the package reader does not read a same-name
-field; use supported `OTEL_RESOURCE_ATTRIBUTES` for SDK Resource attributes
-and verify actual output. `statusEndpoint` cannot set a custom path.
-Tracing/metrics default on, `ignorePaths` defaults empty, and
-`logs.bridgeAppLogger` defaults on when the endpoint is not `none`.
+## Public API
 
-Lifecycle callbacks should finish synchronously. Exceptions warn and
-continue, so they are not authorization or transaction hooks. An exception
-path is observed as 500 and may differ from the HTTP status produced by
-later business error conversion. `metrics.labels` applies only to
-duration/total; capture only adds span attributes.
+| Entry point                           | Available APIs                                                                                                                                                                                                                                                 |
+| ------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `@devcodex/opentelemetry/vextjs`      | `opentelemetryPlugin()`, `OpenTelemetryPluginOptions`, `OtelAppExtension`, and `OtelMetrics`. Also exports the lower-level `createTracingMiddleware()`, which the plugin installs in ordinary use.                                                             |
+| `app.otel`, `req.withSpan`            | `tracer`, `meter`, the five built-in `metrics` instruments, `logger`, `withSpan`, `getTraceId()`, and `getStatus()`. Check that the app extension is installed. The middleware injects the request helper.                                                     |
+| `@devcodex/opentelemetry`             | `withSpan`, `createWithSpan(tracerName)`, `getActiveSpan()`, `getActiveTraceId()`, `getActiveSpanId()`, `getOtelStatus()`, `getOtelLogger()`, and shared types. ID helpers return an empty string when no span is active.                                      |
+| `@devcodex/opentelemetry/log`         | `createOtelLogBridge()` and optional `createStructuredLogFormatter()` for custom log integration. The formatter produces application JSON logs. Exporting LogRecords requires a bridge or SDK call.                                                            |
+| Advanced APIs at the main entry point | `attachExporterToSdk()`, `getDeferredState()`, `DeferredSpanProcessor`, `DeferredMetricExporter`, and `DeferredLogProcessor` support custom adapters or SDK integration. Avoid attaching exporters or configuring delegates twice alongside the VextJS plugin. |
 
-## Connect to a backend
+<a id="endpoint-and-protocol-quick-reference"></a>
+<a id="option-2-local-jaeger-when-docker-is-available"></a>
+<a id="connect-to-a-backend"></a>
+<a id="local-development"></a>
+<a id="cloud-vendors"></a>
 
-### Local development
+## Export and authentication
 
-| Backend                | Startup method                                                                                                       | `endpoint` configuration                                   |
-| ---------------------- | -------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------- |
-| **None (file export)** | No Docker required                                                                                                   | `package.json vext.otel.endpoint: "./otel-data"`           |
-| **Jaeger**             | Enable OTLP/HTTP according to the official deployment instructions for your Jaeger version; primarily inspect traces | `package.json vext.otel.endpoint: "http://localhost:4318"` |
-| **Grafana LGTM**       | `docker run -d -p 3001:3000 -p 4318:4318 grafana/otel-lgtm`                                                          | `package.json vext.otel.endpoint: "http://localhost:4318"` |
+| Destination | Configuration and behavior                                                                                                                                                                                                                                                   |
+| ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| JSONL       | Use `"./otel-data"`, an absolute path, or `"file"` / `"local"` (`otel-data/` in the working directory). The legacy `file:` prefix is also accepted. Each signal has a PID-specific file.                                                                                     |
+| OTLP/HTTP   | `{ endpoint: "http://127.0.0.1:4318", protocol: "http" }`. Supply the receiver's base address, optionally with a path prefix. The plugin appends `/v1/traces`, `/v1/metrics`, and `/v1/logs` and encodes all three as JSON. Leave the signal suffix out of the base address. |
+| OTLP/gRPC   | `{ endpoint: "https://collector.example:4317", protocol: "grpc" }`. All three signals use the selected transport, TLS or h2c. Use a host and port without a custom path.                                                                                                     |
+| No export   | Use `"none"` or an explicit empty string. No Collector or JSONL destination is used.                                                                                                                                                                                         |
 
-### Cloud vendors
+A bare gRPC `host:port` defaults to h2c in ordinary setup and when attaching a deferred exporter during setup. An exporter created at early SDK startup instead defaults to TLS, subject to the matching environment insecure setting. For authenticated production gRPC, use an explicit HTTPS endpoint or `insecure: false`, including for deferred attachment. Use `http://` or `insecure: true` for plaintext, and `https://` or `insecure: false` for TLS. Conflicting scheme and switch settings invalidate the exporter. HTTP follows the URL scheme for TLS. Keep user information, query parameters, and fragments out of network target URLs.
 
-These are example address shapes. Confirm the actual region, tenant endpoint, receiver protocol, and authentication fields in the vendor console and official integration documentation. This table does not imply that these remote services have been verified here.
+Inject `headers` from deployment secrets for the same target. OTLP/HTTP uses request headers, and gRPC, including h2c, uses metadata. An explicit `headers` object replaces environment headers as a whole. Reserved transport headers are controlled by the exporter. Alternatively, pair `OTEL_EXPORTER_OTLP_HEADERS` with the generic environment endpoint for the same protocol. The value is a comma-separated list of `key=value` pairs with optional percent encoding.
 
-| Vendor                 | `endpoint`                                         | `headers`                            |
-| ---------------------- | -------------------------------------------------- | ------------------------------------ |
-| **New Relic**          | `https://otlp.nr-data.net:4318`                    | `{ "api-key": "LICENSE_KEY" }`       |
-| **Grafana Cloud**      | `https://otlp-gateway-....grafana.net/otlp`        | `{ "Authorization": "Basic TOKEN" }` |
-| **Datadog**            | `http://dd-agent-host:4318`                        | —                                    |
-| **Alibaba Cloud ARMS** | See Alibaba Cloud's OTLP integration documentation | See that documentation               |
+Signal-specific environment prefixes are `OTEL_EXPORTER_OTLP_TRACES`, `OTEL_EXPORTER_OTLP_METRICS`, and `OTEL_EXPORTER_OTLP_LOGS`. Their `_ENDPOINT` and `_PROTOCOL` participate in authentication matching and leave the actual destination unchanged. If a signal endpoint is set, it must match the final signal URL (the same target for gRPC). A mismatch prevents environment authentication material from being inherited for that signal. An eligible signal prefix takes precedence over the generic prefix. TLS files follow the same target matching. Client certificates and private keys must be configured as a pair.
 
-> Supply cloud vendor tokens through environment variables, such as Kubernetes Secrets, rather than embedding them in application code.
+A Collector can route each signal to a different backend. Use Jaeger for traces and verify metrics and logs at their respective receivers. For managed services, confirm the region, protocol, receiving path, and credential headers. The plugin's metric export described here is OTLP push. For Prometheus scraping, configure the [OpenTelemetry Prometheus exporter](https://www.npmjs.com/package/@opentelemetry/exporter-prometheus) or configure the Collector to expose metrics. An ordinary JSON route does not provide Prometheus metrics.
 
----
+<a id="auto-instrumentation"></a>
+<a id="installation"></a>
+<a id="supported-libraries"></a>
+<a id="example-result"></a>
+<a id="disable-selected-instrumentations"></a>
+<a id="behavior-when-auto-instrumentation-is-unavailable"></a>
 
-## Auto-Instrumentation
+## Auto-instrumentation and explicit early mode
 
-`@devcodex/opentelemetry` includes `@opentelemetry/auto-instrumentations-node` for common libraries. Whether database queries, outgoing HTTP calls, and message queues produce spans depends on SDK initialization order, library compatibility, enabled instrumentations, and sampling.
+The plugin bundles instrumentation dependencies. Upstream instrumentation includes Node HTTP, Undici/fetch, Redis, MongoDB, PostgreSQL, MySQL, RabbitMQ, Kafka, and gRPC. Span coverage depends on SDK startup time, the library version, enabled instrumentations, and sampling. Ordinary mode has no coverage for operations performed before SDK initialization and may miss libraries loaded before setup. If the automatic instrumentation component is unavailable, verify manual spans and plugin metrics separately. See the [upstream instrumentation list](https://www.npmjs.com/package/@opentelemetry/auto-instrumentations-node).
 
-### Installation
-
-For automatic instrumentation, set `vext.otel.preloadSdk: true` in `package.json` and start with `vext dev` or `vext start`. Confirm that the SDK initializes before the business libraries you want to instrument are loaded. Starting it only in the plugin phase cannot reliably patch libraries that are already loaded.
-
-If **application code** directly imports `getNodeAutoInstrumentations` from `@opentelemetry/auto-instrumentations-node` for deeper customization, declare that package as an application direct dependency.
-
-### Supported libraries
-
-| Category      | Library                          | Potentially captured operations                         |
-| ------------- | -------------------------------- | ------------------------------------------------------- |
-| **Database**  | MongoDB (`mongodb` / `mongoose`) | Queries, collections, duration                          |
-|               | PostgreSQL (`pg`)                | SQL, tables, duration                                   |
-|               | MySQL (`mysql` / `mysql2`)       | SQL, tables, duration                                   |
-|               | Redis (`ioredis` / `redis`)      | Commands, keys, duration                                |
-| **HTTP**      | Node.js `http` / `https`         | Outgoing calls, URLs, status                            |
-|               | `undici` / `fetch`               | Outgoing calls, including built-in fetch on Node.js 20+ |
-| **Messaging** | `amqplib` (RabbitMQ)             | Queue names and message operations                      |
-|               | `kafkajs`                        | Topics and message operations                           |
-| **Cache**     | `memcached`                      | Operations and keys                                     |
-| **RPC**       | `@grpc/grpc-js`                  | Methods and status                                      |
-| **Other**     | `dns`, `net`                     | DNS lookups and TCP connections                         |
-
-See [@opentelemetry/auto-instrumentations-node](https://www.npmjs.com/package/@opentelemetry/auto-instrumentations-node) for the full list.
-
-### Example result
-
-A `GET /users/:id` request **might** produce this span tree in Jaeger:
-
-```text
-GET /users/:id                      (http, 45ms)
-├── mongodb.find users              (db, 12ms)
-├── redis.GET user:cache:42         (cache, 2ms)
-└── HTTP GET https://api.xxx/verify (http, 28ms)
-```
-
-This illustrates a possible business call chain. The route must actually call these dependencies and their instrumentations must be active. The `/otel-demo` route does not create database or Redis operations.
-
-### Disable selected instrumentations
-
-Prefer the environment variable supported by `auto-instrumentations-node`; do not create a second `NodeSDK` for this. Set it **before** starting the process, for example in PowerShell:
-
-```powershell
-$env:OTEL_NODE_DISABLED_INSTRUMENTATIONS = "fs,dns"
-npm run dev
-```
-
-Use names without package prefixes. This package already disables `fs` by default, and this setting also triggers early SDK initialization. See the [OpenTelemetry configuration guide](https://opentelemetry.io/docs/zero-code/js/configuration/) and check the supported range of the installed instrumentation versions.
-
-### Behavior when auto-instrumentation is unavailable
-
-If `@opentelemetry/auto-instrumentations-node` is unavailable:
-
-- The console prints a warning.
-- Manual `withSpan` operations and SDK metrics can still work. The plugin can only enrich an existing active span; without HTTP instrumentation, request spans and log trace correlation are not guaranteed.
-- Automatically generated request, database, and outgoing HTTP spans are absent. Whether the application continues to run also depends on its own code.
-
-```text
-[vextjs-opentelemetry/instrumentation] @opentelemetry/auto-instrumentations-node is not installed.
-  npm install @opentelemetry/auto-instrumentations-node
-```
-
----
-
-## Advanced usage
-
-### Manually track business operations (withSpan)
-
-`withSpan()` tracks custom business operations. It wraps `tracer.startActiveSpan()` with try/catch/finally and handles `span.end()`, `span.recordException()` and `span.setStatus()`.
-
-#### VextJS plugin (via `app.otel.withSpan`)
-
-This route fragment requires the OTel plugin setup described above, a business-owned `src/services/payment.ts` service exposing `process(id)`, and typegen. Use a payment-service test double for verification. Each request executes the payment operation exactly once.
-
-```typescript
-import { defineRoutes } from "vextjs";
-
-export default defineRoutes((app) => {
-  app.post(
-    "/payments",
-    { validate: { body: { id: "string!" } } },
-    async (req, res) => {
-      const payment = await req.app.otel!.withSpan(
-        "payment.process",
-        async (span) => {
-          const result = await req.app.services.payment.process(
-            req.valid("body").id,
-          );
-          span.setAttribute("payment.result", result.status);
-          return result;
-        },
-        {
-          attributes: {
-            "payment.provider": "stripe",
-            "payment.currency": "USD",
-          },
-        },
-      );
-
-      res.json(payment);
-    },
-  );
-});
-```
-
-**Behavioral Description**:
-
-| Scenario                         | Automatic behavior                                                              |
-| -------------------------------- | ------------------------------------------------------------------------------- |
-| The callback returns normally    | `span.end()` is automatically called                                            |
-| The callback throws an exception | `span.recordException(err)` + `span.setStatus(ERROR)` + `span.end()` + re-throw |
-| SDK not initialized              | Noop span; no telemetry is exported                                             |
-
-### Underlying API (custom SpanKind, Processor, and other advanced scenarios)
-
-This advanced fragment also belongs in `src/routes/index.ts`. First implement `findById(id)` in `src/services/user.ts` and run typegen. Install `@opentelemetry/api` as a direct dependency when importing it. `startSpan` does not make the new span the active context for child calls; prefer `withSpan` when context propagation matters.
-
-```typescript
-import { SpanStatusCode } from "@opentelemetry/api";
-import { defineRoutes } from "vextjs";
-
-export default defineRoutes((app) => {
-  app.get(
-    "/users/:id",
-    { validate: { param: { id: "string!" } } },
-    async (req, res) => {
-      const span = req.app.otel!.tracer.startSpan("db.user.findById", {
-        attributes: {
-          "db.system": "mongodb",
-          "user.id": req.valid("param").id,
-        },
-      });
-      try {
-        const user = await app.services.user.findById(req.valid("param").id);
-        span.setStatus({ code: SpanStatusCode.OK });
-        res.json(user);
-      } catch (err) {
-        span.recordException(err as Error);
-        span.setStatus({
-          code: SpanStatusCode.ERROR,
-          message: (err as Error).message,
-        });
-        throw err;
-      } finally {
-        span.end();
-      }
-    },
-  );
-});
-```
-
-### Custom business metrics
-
-```typescript
-// src/plugins/business-metrics.ts
-import { definePlugin } from "vextjs";
-import type { OtelAppExtension } from "@devcodex/opentelemetry/vextjs";
-
-export default definePlugin({
-  name: "business-metrics",
-  dependencies: ["opentelemetry"],
-  setup(app) {
-    const otel = app.otel as OtelAppExtension | undefined;
-    if (!otel)
-      throw new Error("OpenTelemetry plugin is disabled or unavailable");
-    const meter = otel.meter;
-    app.extend("businessMetrics", {
-      orderCreated: meter.createCounter("business.order.created"),
-      orderAmount: meter.createHistogram("business.order.amount", {
-        unit: "cents",
-      }),
-    });
-  },
-});
-```
-
-### Sampling (reduce overhead)
-
-**Option 1: `package.json` configuration (recommended)**
-
-The instrumentation reads `vext.otel.sampling.ratio` when the SDK initializes. When a valid ratio is below 1, it uses `ParentBasedSampler(TraceIdRatioBasedSampler(ratio))`; root spans without a sampled parent are sampled at this ratio. Restart after changing it:
+To start the SDK before loading application configuration or business libraries, keep the same plugin registration, merge this fragment into application `package.json`, and start with the VextJS CLI. Keep early SDK settings in pre-start sources and observation options in application configuration.
 
 ```json
 {
   "vext": {
     "otel": {
-      "endpoint": "http://collector:4318",
-      "sampling": { "ratio": 0.1 }
+      "preloadSdk": true,
+      "serviceName": "orders-api",
+      "endpoint": "./otel-data",
+      "metricIntervalMs": 1000
     }
   }
 }
 ```
 
-**Option 2: Environment variable when package sampling is absent**
-
-```bash
-# Set in CI/CD or a deployment script without changing application code.
-VEXT_OTEL_FORCE_SDK=1 OTEL_TRACES_SAMPLER_ARG=0.1 npm start
-```
-
-### Cluster processes
-
-```bash
-VEXT_CLUSTER=1 npm start  # POSIX shell; Windows can enable cluster in config
-```
+For example, `OTEL_NODE_DISABLED_INSTRUMENTATIONS=fs,dns` disables those instrumentations. A nonempty filter list triggers early SDK startup. The plugin already disables `fs` in its default combination. Check the load order of libraries imported by other preloads. Starting Node directly bypasses CLI injection. From the application root, run `node --import @devcodex/opentelemetry/instrumentation <entry-file>` with a usable pre-start target or an early-start trigger such as `vext.otel.preloadSdk: true`, `VEXT_OTEL_FORCE_SDK=1`, or a nonempty instrumentation filter. With neither, direct preload only registers the ESM loader hook. Manage the application's shutdown path.
 
 ### Custom instrumentation
 
-Project `src/preload/` entries and direct dependency packages' `vext.preload` entries run together. An application's own `package.json vext.preload` is not a project script entry point and does not replace a dependency package's entry point. Do not create an uncoordinated second `NodeSDK` alongside the default integration.
+VextJS can load both project `src/preload/` files and preload entries declared by direct dependencies. Project preloads run first. Use `src/preload/` for project code. A `vext.preload` field in the application's own `package.json` does not declare a project script entry point. If your application owns the SDK, use the [Preload guide](/guide/preload) to plan load order and manage providers, export, and shutdown without starting another SDK alongside it. Declare `@opentelemetry/api` or `@opentelemetry/auto-instrumentations-node` as direct application dependencies when your own code imports them.
 
-If you need to own the SDK yourself, read the [preload guide](/guide/preload). Explicitly disable or exclude the built-in startup entry, and define initialization order, exporters, and shutdown ownership before implementing the upstream custom SDK instructions. This page's default example uses one plugin-managed SDK.
+<a id="cluster-processes"></a>
 
----
+## Cluster, hot reload, and graceful shutdown
 
-## Log field planning
+With Cluster, each serving worker has its SDK and exporters in its own process. JSONL output is split by worker PID. Preserve process identity and resource attributes when aggregating those files. Verify worker coverage individually.
 
-VextJS and `@devcodex/opentelemetry` support two complementary log outputs:
+During normal VextJS shutdown, requests drain before the framework awaits SDK shutdown. The package-owned early SDK follows the same order after handoff in setup, including when observation is skipped because application settings conflict. Explicit Node preload retains its own signal handling. The application still owns request draining and process exit. Allow enough termination grace time for draining and export. Batch flushing can fail, especially after forced termination or loss of connectivity.
 
-- **A. Application logs (stdout / file JSON):** readable business fields for investigation and aggregation in ELK or Loki.
-- **B. OTel Logs (LogRecord → Collector):** lightweight records linked to traces by `trace_id`.
+Route hot reload can restore the diagnostic endpoint through `routes:ready`. A file-based GET/ANY route for the same path takes precedence. Older VextJS versions or reload after removing the last route file may omit the readiness event. Restart if the status route disappears. Restart the relevant process to change committed SDK resources, sampling, metric interval, or destination.
 
-### A. Application log fields (stdout / file JSON)
+<a id="sampling-reduce-overhead"></a>
+<a id="production-best-practices"></a>
 
-Add stable business fields with `config.logger.mixin`. A logger mixin is not the same as an SDK Resource configuration. You can replace the earlier logger configuration with this example; it needs neither top-level `await` nor the non-public `Span.name` field:
+## Production configuration and data safety
 
-```typescript
-// src/config/default.ts
-import os from "node:os";
+Use TLS for production receivers and manage authentication and certificates with the actual destination. Restrict access to the status route and JSONL files and set file retention. Review data classification, field selections, and downstream access before capturing headers, bodies, or business fields. Keep secrets and personal data out, use low-cardinality labels, and review URLs, queries, and database attributes collected by instrumentation.
 
-export default {
-  logger: {
-    level: "info",
-    mixin() {
-      return {
-        service_name: "my-app",
-        env: process.env.NODE_ENV ?? "development",
-        host: os.hostname(),
-      };
-    },
-  },
-};
-```
+`sampling: { ratio: 0.1 }` uses parent-based ratio sampling. Root spans without a parent use the ratio, and requests with a parent follow its sampling decision. This setting controls trace sampling. Apply separate filters to metrics and logs. Configure sampling before SDK startup, and restart to apply changes.
 
-An active recording span in the request context supplies `trace_id` and `span_id`. Log a business span name explicitly when needed.
+<a id="_otelstatus-status-check-interface"></a>
+<a id="faq"></a>
+<a id="q-_otelstatus-returns-sdk-noop"></a>
+<a id="q-the-endpoint-shows-localhost-but-i-configured-another-address"></a>
+<a id="q-logs-have-no-trace_id"></a>
+<a id="q-the-backend-receives-no-data"></a>
+<a id="q-otel--export-failed-grpcsend-timeout"></a>
+<a id="q-i-start-with-node-distserverjs-why-is-the-sdk-inactive"></a>
+<a id="q-how-do-i-disable-the-integration-in-tests"></a>
 
-Example output fragment:
+## Status and troubleshooting
 
-```json
-{
-  "level": 30,
-  "time": "2026-09-25T00:00:00.000Z",
-  "service_name": "my-app",
-  "env": "production",
-  "host": "web-pod-a1b2c3",
-  "requestId": "my-app-19f8d0dd",
-  "trace_id": "4bf92f3577b34da6a3ce929d0e0e4736",
-  "span_id": "00f067aa0ba902b7",
-  "msg": "otel demo completed"
-}
-```
+By default, `GET /_otel/status` returns `sdk`, `serviceName`, `exportMode`, `exportTarget`, `protocol`, `autoInstrumentation`, and `samplingRatio` for the current process. `autoInstrumentation` indicates registration, with per-library coverage requiring verification. Status can expose internal destinations. In production, set `statusEndpoint: false` or restrict access at the ingress gateway. The plugin registers this route directly on the adapter, so ordinary business-route authentication cannot protect it.
 
-> The framework's built-in provider automatically injects `requestId`, and `traceId` / `spanId` written to `requestContext`, as `requestId`, `trace_id`, and `span_id`. Do not duplicate them in the user mixin.
+| Symptom                                                       | What to check                                                                                                                                                                                                                                       |
+| ------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `sdk: "noop"`, SDK initialization failure, or a 404 on status | Check plugin loading, global or local disable switches, target or explicit enable, startup logs, file-route precedence, and hot reload. An existing third-party SDK can leave the package status at `noop`.                                         |
+| The destination differs from the application setting          | Check configuration sources, target binding, and whether an early SDK already owns the process. On conflict, status shows the original SDK. Restart after changing startup configuration.                                                           |
+| Missing trace ID, span, or child span                         | Check active context, the sampling decision, `ignorePaths`, load order, supported library version, and whether early startup is needed.                                                                                                             |
+| No data at the receiver, timeout, or export failed            | Verify each signal. Check address, protocol, TLS, authentication, network, batching, and metric interval. Inspect receiver rejections, drops, and forwarding. Evaluate network latency and receiver bottlenecks against evidence from those layers. |
+| The test process should have telemetry fully disabled         | Set `OTEL_SDK_DISABLED=true` before startup, or use `VEXT_OTEL_DISABLED=1` for this package's paths. `endpoint: "none"` controls export, and `statusEndpoint: false` controls the diagnostics route.                                                |
 
-#### Field reference
+Verify SDK status, Collector receipt, and backend persistence separately. Check rejections and OTLP `partial_success` at the receiver and query each relevant signal at the storage layer. A successful response, local export, or receiver receipt alone is insufficient evidence of persistence for all signals.
 
-| Field          | Source                                       | Configuration                                                                                   |
-| -------------- | -------------------------------------------- | ----------------------------------------------------------------------------------------------- |
-| `time`         | Vext logger; ISO time string by default      | Public logger config has no timestamp switch                                                    |
-| `level`        | Vext logger                                  | Automatic                                                                                       |
-| `msg`          | `logger.info("...")`                         | Automatic                                                                                       |
-| `requestId`    | Framework ALS and built-in mixin             | Automatic                                                                                       |
-| `trace_id`     | OTel middleware → ALS → built-in mixin       | Automatic when context exists                                                                   |
-| `span_id`      | OTel middleware → ALS → built-in mixin       | Automatic when context exists                                                                   |
-| `service_name` | `config.logger.mixin`                        | User mixin                                                                                      |
-| `env`          | `config.logger.mixin`                        | User mixin                                                                                      |
-| `host`         | `config.logger.mixin`                        | User mixin                                                                                      |
-| `span`         | Explicit business field                      | This example's mixin does not inject it                                                         |
-| `endpoint`     | Business code explicitly reads `req.route`   | Default access log msg uses the actual `req.path`; no endpoint field is generated automatically |
-| `latency_ms`   | Explicit business field or parsed access log | Default duration is `Nms` text within msg, rather than a separate latency_ms field              |
-| `user_id`      | Business code                                | `logger.info({ user_id: "..." }, msg)`                                                          |
-| `feature.flag` | Business code                                | `logger.info({ "feature.flag": "..." }, msg)`                                                   |
-| `err`          | `logger.error(err)`                          | Framework serialization; not automatically an OTel `exception.*` attribute                      |
+## Migrate from v2.1.x to v2.2.0
 
-The default request message looks like `GET /users/123 200 8ms | IP`. Aggregate metrics by route template so each user ID does not become a separate label. Record explicit fields in your own route middleware. This file does not replace the OTel initialization above:
-
-```typescript
-// src/middlewares/route-metrics.ts
-import { defineMiddleware } from "vextjs";
-
-export default defineMiddleware(async (req, _res, next) => {
-  const startedAt = performance.now();
-  req.onClose(() => {
-    req.app.logger.info(
-      {
-        endpoint: req.route || "unmatched",
-        latency_ms: performance.now() - startedAt,
-        requestId: req.requestId,
-      },
-      "request closed",
-    );
-  });
-  await next();
-});
-```
-
-Add `route-metrics` to the `config.middlewares` whitelist and reference it in the target route's `middlewares`; see [Middleware registration and use](../guide/middleware#registration-and-use). A parameter route's endpoint should be `/users/:id`, rather than `/users/123`. This example uses `req.onClose()` to measure response completion or premature connection closure. A close event does not guarantee the client received the complete response and should not automatically count as a successful request.
-
-### B. OTel Logs (LogRecord → Collector)
-
-The default Vext logger does not depend on a third-party logger, so logger-specific auto-instrumentation does not automatically capture `app.logger`. To export OTel Logs, use the `app.setLogger()` bridge provided by `@devcodex/opentelemetry` or wrap the current logger in a custom plugin:
-
-- **`trace_id` / `span_id`:** derived from `requestContext` or an active span for the LogRecord.
-- **`severity_text`:** mapped from the Vext logger level.
-- **`body`:** the log message.
-- **`service.name`:** from the SDK Resource configured in `instrumentation.ts`.
-- **`attributes`:** structured log arguments mapped to LogRecord attributes.
-
-The current bridge reads the arguments passed to the logger and then calls the original logger. Fields added later by the original logger's mixin do **not** automatically enter the LogRecord. Pass fields needed in both outputs explicitly as log arguments, or set OTel `logs.globalAttributes`. The bridge is enabled by default when `endpoint` is not `none`; it wraps `info`, `warn`, `error`, `debug`, and `fatal`. Child loggers and `trace` are not bridged automatically, and nested object fields are not fully passed through.
-
-::: tip OTel Logs practice
-Avoid copying every application log field into LogRecord attributes. Use `trace_id` to connect the log to a trace and inspect the richer context there. Keeping LogRecords small helps control Collector traffic.
-:::
-
-### C. Deeper fields in child spans
-
-This is an illustration using older semantic names. Actual fields depend on the installed instrumentation, target library, configuration, and sampling. Newer versions may use `url.full` or `db.query.text`; do not treat this table as a guarantee for every request.
-
-```text
-GET /users/:id                      (http, 45ms)  ← user.id, tenant.id here
-├── mongodb.find users              (db, 12ms)    ← db.statement, if captured
-├── redis.GET user:cache:42         (cache, 2ms)  ← cache.system, if captured
-└── HTTP GET https://api.xxx/verify (http, 28ms)  ← outgoing call
-```
-
-| Field          | Source                          | Location                            |
-| -------------- | ------------------------------- | ----------------------------------- |
-| `db.statement` | Database instrumentation        | Database child span attributes      |
-| `db.system`    | Database instrumentation        | Database child span attributes      |
-| `cache.system` | Redis/Memcached instrumentation | Cache child span attributes         |
-| `http.url`     | HTTP instrumentation            | Outgoing call child span attributes |
-
-Follow `trace_id` in Jaeger or Grafana Tempo to inspect the complete call chain.
-
----
-
-## Production best practices
-
-1. **Configure an export endpoint.** Without one, no data is exported; this is the safe default.
-2. **Budget for shutdown.** The plugin calls SDK shutdown in `onClose`. Set `shutdown.timeout` in seconds based on actual batching and network delay, then verify it. A larger timeout cannot guarantee Collector receipt.
-3. **Restrict `/_otel/status`.** The VextJS adapter registers this route automatically. In production, restrict it to internal access at the gateway.
-4. **Exclude sensitive data from spans.** Avoid passwords, tokens, and identity numbers.
-5. **Set sampling deliberately.** Use one package sampling configuration or verified environment configuration, restart, and inspect the actual output volume.
-6. **Use a Collector where appropriate.** Application → Collector → backend provides decoupling and buffering.
-
-```text
-Applications (N) ──OTLP──► Collector ──► Jaeger / Prometheus / Grafana
-```
-
----
-
-## FAQ
-
-### Q: `/_otel/status` returns `"sdk": "noop"`
-
-Without an endpoint, noop may be expected. To export data, check the direct dependency, plugin enablement, package `endpoint` and `preloadSdk`, and `OTEL_SDK_DISABLED`. Disabling the plugin entirely makes this endpoint return 404.
-
-### Q: The endpoint shows localhost, but I configured another address
-
-Check `package.json vext.otel.endpoint`, keep the plugin's `endpoint`, `protocol`, and `headers` aligned with package config, and confirm that you start with `vext start` or `vext dev`.
-
-### Q: Logs have no `trace_id`
-
-Check the SDK, early auto-instrumentation, plugin registration, and sampling. `requestContext` must be enabled, and the log must occur inside a request context with a recording span. An `initialized` status alone does not prove that this request has an active span.
-
-### Q: The backend receives no data
-
-Check `exportMode` and `exportTarget` first. Local file export can distinguish “no data produced” from “network export failed.” Inspect actual backend records, authentication, protocol, and connectivity; allow for the configured batching and metrics intervals. The package does not guarantee a `SUCCESS` log for each batch, and gRPC failure or recovery logs do not prove delivery of every signal.
-
-### Q: `[otel] ... export FAILED: grpcSend timeout`
-
-The server cannot complete an h2c gRPC connection to the Collector. Check the address and port, Collector health, network rules, and service DNS inside Docker or Kubernetes; `localhost` there refers to the current container or pod.
-
-### Q: I start with `node dist/server.js`; why is the SDK inactive?
-
-The zero-configuration VextJS integration depends on the CLI discovering dependency packages' `vext.preload` entries and injecting `--import` before startup.
-
-1. **Recommended:** use `vext dev` or `vext start` through project npm scripts.
-2. **Custom Node command:** only if you have actually built a complete application entry point, add `--import @devcodex/opentelemetry/instrumentation` yourself. A standard Vext build does not create `dist/server.js` automatically.
-
-```bash
-node --import @devcodex/opentelemetry/instrumentation dist/server.js
-```
-
-### Q: How do I disable the integration in tests?
+Keep the `opentelemetryPlugin()` registration in ordinary mode. Consolidate duplicate startup and runtime settings in final application configuration. For example, remove this old fragment from `package.json` while preserving unrelated `vext` settings.
 
 ```json
 {
   "vext": {
     "otel": {
-      "enabled": false
+      "serviceName": "orders-api",
+      "endpoint": "https://collector.example:4318"
     }
   }
 }
 ```
 
-Alternatively set `OTEL_SDK_DISABLED=true` before startup. Also disable routes that depend on `app.otel`. Setting only `endpoint: "none"` stops export; it does not disable the entire integration.
+Set the same target in `src/config/default.ts`. Keep the quick-start type imports, change the default export to include this `otel` property, and retain the other properties your application uses.
+
+```ts
+const migratedOtel: OpenTelemetryPluginOptions = {
+  serviceName: "orders-api",
+  endpoint: "https://collector.example:4318",
+  protocol: "http",
+};
+
+export default { otel: migratedOtel } satisfies Partial<VextConfig>;
+```
+
+| Earlier configuration or assumption                                 | v2.2.0 migration                                                                                                                                                                                                                                                   |
+| ------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Ordinary mode uses both `package.json vext.otel` and plugin options | Centralize settings in `app.config.otel`. Keep pre-start settings for explicit early mode and remove conflicting application settings.                                                                                                                             |
+| Setting only the environment endpoint should start ordinary export  | Set the application endpoint or explicitly set `enabled: true` to allow fallback to the environment target.                                                                                                                                                        |
+| Early logs always use HTTP, or h2c has no authentication            | Select one protocol for all signals and verify target-bound authentication. Bare gRPC addresses default to TLS when the exporter is created during early startup, and to h2c in ordinary setup or deferred attachment. Make the transport explicit when migrating. |
+| Environment credentials carry over to a changed destination         | Migrate authentication and TLS credentials with the actual target and verify each signal.                                                                                                                                                                          |
+| Dashboards use raw paths or depend on duplicate error counts        | Query by route template and use once-per-request settlement counts. Verify requests that pass through and bypass middleware.                                                                                                                                       |
+| Healthy status means delivery succeeded                             | Use status for committed configuration and verify the Collector and storage separately.                                                                                                                                                                            |
+
+<a id="access-to-other-frameworks"></a>
 
 ## Related documentation
 
-- [Preload](/guide/preload): project and dependency entries, development and production lifecycle.
-- [Plugins](/guide/plugins): setup, dependency order, and shutdown.
-- [Logger](/guide/logger) and [access log](/api/access-log): output fields, context, and response completion timing.
-- [Deployment](/guide/deployment): startup, processes, and shutdown budget.
+- [Plugin 2.2.0 README and other framework integrations](https://github.com/devcodex-labs/opentelemetry/blob/v2.2.0/README.md)
+- [Plugin 2.2.0 release notes](https://github.com/devcodex-labs/opentelemetry/releases/tag/v2.2.0)
+- [VextJS Preload](/guide/preload), [Logger](/guide/logger), and [Cluster](/guide/cluster)
