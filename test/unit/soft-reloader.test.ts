@@ -408,6 +408,57 @@ describe("SoftReloader", () => {
       expect(compiler.rebuildWithNewEntryPoints).not.toHaveBeenCalled();
     });
 
+    it("passes Prisma-only edits through Docs re-registration without compiling or evicting schema files", async () => {
+      const compiler = createMockCompiler();
+      const openapiConfig = {
+        docs: { code: { models: { parsers: ["prisma"] } } },
+      };
+      const options = createDefaultOptions({
+        compiler: compiler as any,
+        openapiConfig,
+      });
+      const result = await new SoftReloader(options).reload([
+        { path: "src/models/schema.prisma", type: "modify" },
+      ]);
+
+      expect(result).toMatchObject({
+        success: true,
+        requestedColdRestart: false,
+      });
+      expect(compiler.compileFiles).not.toHaveBeenCalled();
+      expect(compiler.resolveCompiled).not.toHaveBeenCalled();
+      expect(invalidateAndEvict).toHaveBeenCalledWith([], compiler.getOutDir());
+      expect(reloadRoutes).toHaveBeenCalledWith(
+        expect.objectContaining({ openapiConfig }),
+      );
+      expect(options.hotHandler.swap).toHaveBeenCalledOnce();
+      expect(options.logger.info).toHaveBeenCalledWith(
+        expect.stringContaining(
+          "The application manages Prisma Client generation and database migrations",
+        ),
+      );
+    });
+
+    it("compiles the model module and Locale in a mixed Prisma edit", async () => {
+      const compiler = createMockCompiler();
+      const options = createDefaultOptions({ compiler: compiler as any });
+      const result = await new SoftReloader(options).reload([
+        { path: "src/models/schema.prisma", type: "modify" },
+        { path: "src/models/item.ts", type: "modify" },
+        { path: "src/locales/order/en-US.json", type: "modify" },
+      ]);
+
+      expect(result.success).toBe(true);
+      const compiled = compiler.compileFiles.mock.calls[0]![0] as string[];
+      expect(compiled.map((file) => file.replaceAll("\\", "/"))).toEqual([
+        expect.stringMatching(/\/src\/models\/item\.ts$/),
+        expect.stringMatching(/\/src\/locales\/order\/en-US\.json$/),
+      ]);
+      expect(compiler.resolveCompiled.mock.calls.map(([file]) => file)).toEqual(
+        ["src/models/item.ts", "src/locales/order/en-US.json"],
+      );
+    });
+
     it("add 变更应使用 Tier 2（rebuildWithNewEntryPoints 全量增量编译）", async () => {
       const compiler = createMockCompiler();
       const options = createDefaultOptions({

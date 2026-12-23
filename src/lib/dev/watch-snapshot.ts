@@ -1,11 +1,29 @@
 import { createHash } from "node:crypto";
-import { readFileSync, statSync, type Stats } from "node:fs";
+import {
+  lstatSync,
+  readFileSync,
+  readdirSync,
+  statSync,
+  type Stats,
+} from "node:fs";
 import { readdir } from "node:fs/promises";
-import { dirname, join, relative, resolve } from "node:path";
+import {
+  basename,
+  dirname,
+  isAbsolute,
+  join,
+  relative,
+  resolve,
+  sep,
+} from "node:path";
 import { isPathInside } from "../path-boundary.js";
 import { resolveProjectRolePath } from "../project/layout.js";
 import { isTemporaryModuleFileName } from "../project/source-roles.js";
-import { classifyChange, type ClassifierOptions } from "./change-classifier.js";
+import {
+  classifyChange,
+  DEFAULT_FRONTEND_DIRECTORIES,
+  type ClassifierOptions,
+} from "./change-classifier.js";
 
 /** 仅用于发现变更；stamp 含 stat + 内容指纹，避免 polling 同长度漏报。编译缓存另以完整源码 SHA256 判断 freshness。 */
 export type WatchSnapshot = ReadonlyMap<string, string>;
@@ -19,6 +37,20 @@ interface WatchDirectory {
   path: string;
   recursive: boolean;
   allFiles: boolean;
+}
+
+export interface WatchScope {
+  root: string;
+  options?: ClassifierOptions;
+  directories: WatchDirectory[];
+  files: ReadonlySet<string>;
+  clientPaths: string[];
+  clientRules: string;
+}
+
+export interface WatchBaseline {
+  scope: WatchScope;
+  snapshot: WatchSnapshot;
 }
 
 const ROOT_COLD_FILES = new Set([
@@ -119,27 +151,120 @@ function watchDirectories(
   return directories;
 }
 
+export function createWatchScope(
+  root: string,
+  options?: ClassifierOptions,
+): WatchScope {
+  const frontendDirectories =
+    options?.frontendDirectories ?? DEFAULT_FRONTEND_DIRECTORIES;
+  const frontendFiles = options?.frontendFiles ?? [];
+  return {
+    root,
+    options,
+    directories: watchDirectories(root, options),
+    files: new Set(
+      frontendFiles
+        .map((file) =>
+          resolveProjectRolePath(root, root, file, "dev watch file"),
+        )
+        .filter((file) => isPathInside(root, file)),
+    ),
+    clientPaths: [...frontendDirectories, ...frontendFiles].map((file) =>
+      resolve(root, file),
+    ),
+    clientRules: JSON.stringify([
+      frontendDirectories,
+      frontendFiles,
+      options?.backendDirectories?.map(({ path }) => path) ?? [],
+      options?.coldPatterns ?? [],
+      options?.ignorePatterns ?? [],
+    ]),
+  };
+}
+
+function isRootWatchFile(name: string): boolean {
+  return ROOT_COLD_FILES.has(name) || /^\.env(\..+)?$/.test(name);
+}
+
+function includesAllFiles(
+  scope: WatchScope,
+  directory: WatchDirectory,
+  file: string,
+): boolean {
+  return (
+    directory.allFiles ||
+    classifyChange(relative(scope.root, file), scope.options).action ===
+      "client"
+  );
+}
+
+function watchChildDirectory(
+  scope: WatchScope,
+  directory: WatchDirectory,
+  name: string,
+): WatchDirectory | undefined {
+  if (!directory.recursive || ["node_modules", ".git", ".vext"].includes(name))
+    return undefined;
+  const path = join(directory.path, name);
+  const allFiles = includesAllFiles(scope, directory, path);
+  if (allFiles || !name.startsWith("."))
+    return { path, allFiles, recursive: true };
+}
+
+function watchesFile(
+  scope: WatchScope,
+  directory: WatchDirectory,
+  name: string,
+): boolean {
+  return (
+    !isTemporaryModuleFileName(name) &&
+    (includesAllFiles(scope, directory, join(directory.path, name)) ||
+      /\.(ts|mts|cts|tsx|js|jsx|mjs|cjs|json|css|html|svg|png|jpe?g|gif|webp|ico|woff2?|ttf|eot)$/.test(
+        name,
+      ))
+  );
+}
+
+function directoryKey(directory: WatchDirectory): string {
+  return `${directory.path}:${directory.allFiles}:${directory.recursive}`;
+}
+
+function fileStamp(file: string): string | undefined {
+  const stat = optionalStat(file);
+  if (stat?.isFile())
+    return `${stat.dev}:${stat.ino}:${stat.size}:${stat.mtimeMs}:${stat.ctimeMs}:${contentFingerprint(file)}`;
+}
+
+function storeFile(
+  root: string,
+  snapshot: Map<string, string>,
+  file: string,
+): void {
+  const stamp = fileStamp(file);
+  if (stamp !== undefined)
+    snapshot.set(relative(root, file).replaceAll("\\", "/"), stamp);
+}
+
 /** 独立构建快照；任何未知读错误都交给调用方，不能变成“目录为空”。 */
 export async function readWatchSnapshot(
   root: string,
   options?: ClassifierOptions,
 ): Promise<WatchSnapshot> {
+  return readWatchScopeSnapshot(createWatchScope(root, options));
+}
+
+export async function readWatchScopeSnapshot(
+  scope: WatchScope,
+): Promise<WatchSnapshot> {
+  const { root } = scope;
   const snapshot = new Map<string, string>();
   const visited = new Set<string>();
   // 项目根必须存在；可选角色目录缺失才表示空目录。
   const rootEntries = await readdir(root, { withFileTypes: true });
-  const addFile = (file: string) => {
-    const stat = optionalStat(file);
-    if (!stat?.isFile()) return;
-    snapshot.set(
-      relative(root, file).replaceAll("\\", "/"),
-      `${stat.dev}:${stat.ino}:${stat.size}:${stat.mtimeMs}:${stat.ctimeMs}:${contentFingerprint(file)}`,
-    );
-  };
   const walk = async (directory: WatchDirectory): Promise<void> => {
-    const visitKey = `${directory.path}:${directory.allFiles}:${directory.recursive}`;
-    if (visited.has(visitKey)) return;
-    visited.add(visitKey);
+    const key = directoryKey(directory);
+    if (visited.has(key)) return;
+    visited.add(key);
     let entries;
     try {
       entries = await readdir(directory.path, { withFileTypes: true });
@@ -150,40 +275,198 @@ export async function readWatchSnapshot(
     for (const entry of entries.sort((a, b) =>
       a.name.localeCompare(b.name, "en"),
     )) {
-      // 采集和事件分类共同排除临时模块；防止启动时捕获、删除后触发冷重启。
-      if (entry.isFile() && isTemporaryModuleFileName(entry.name)) continue;
-      const file = join(directory.path, entry.name);
-      const allFiles =
-        directory.allFiles ||
-        classifyChange(relative(root, file), options).action === "client";
       if (entry.isDirectory()) {
-        if (
-          directory.recursive &&
-          (allFiles || !entry.name.startsWith(".")) &&
-          !["node_modules", ".git", ".vext"].includes(entry.name)
-        )
-          await walk({ path: file, recursive: true, allFiles });
-      } else if (
-        entry.isFile() &&
-        (allFiles ||
-          /\.(ts|mts|cts|tsx|js|jsx|mjs|cjs|json|css|html|svg|png|jpe?g|gif|webp|ico|woff2?|ttf|eot)$/.test(
-            entry.name,
-          ))
-      ) {
-        addFile(file);
+        const child = watchChildDirectory(scope, directory, entry.name);
+        if (child) await walk(child);
+      } else if (entry.isFile() && watchesFile(scope, directory, entry.name)) {
+        storeFile(root, snapshot, join(directory.path, entry.name));
       }
     }
   };
-  for (const directory of watchDirectories(root, options))
-    await walk(directory);
-  for (const entry of rootEntries) {
-    if (ROOT_COLD_FILES.has(entry.name) || /^\.env(\..+)?$/.test(entry.name))
-      addFile(join(root, entry.name));
+  for (const directory of scope.directories) await walk(directory);
+  for (const entry of rootEntries)
+    if (isRootWatchFile(entry.name))
+      storeFile(root, snapshot, join(root, entry.name));
+  for (const file of scope.files) storeFile(root, snapshot, file);
+  return snapshot;
+}
+
+function watchDirectoryAt(
+  scope: WatchScope,
+  directory: WatchDirectory,
+  target: string,
+  isLink: (file: string) => boolean,
+): WatchDirectory | undefined {
+  const subpath = relative(directory.path, target);
+  if (!subpath) return directory;
+  if (isAbsolute(subpath) || subpath === ".." || subpath.startsWith(`..${sep}`))
+    return undefined;
+  let current = directory;
+  for (const name of subpath.split(sep)) {
+    const child = watchChildDirectory(scope, current, name);
+    // Only a declared root can enter through a symlink. A missing path can
+    // still be in scope, so real deletions remain visible in the next diff.
+    if (!child || isLink(child.path)) return undefined;
+    current = child;
   }
-  for (const value of options?.frontendFiles ?? []) {
-    const file = resolveProjectRolePath(root, root, value, "dev watch file");
-    if (isPathInside(root, file)) addFile(file);
+  return current;
+}
+
+function coveredFile(
+  scope: WatchScope,
+  isLink: (file: string, parent: string) => boolean,
+): (file: string, checkFileLink: boolean) => boolean {
+  const parents = new Map<string, WatchDirectory[]>();
+  return (file, checkFileLink) => {
+    const name = basename(file);
+    const parent = dirname(file);
+    if (
+      scope.files.has(file) ||
+      (parent === scope.root && isRootWatchFile(name))
+    )
+      return true;
+    let directories = parents.get(parent);
+    if (!directories) {
+      directories = scope.directories.flatMap((directory) => {
+        const match = watchDirectoryAt(scope, directory, parent, (entry) =>
+          isLink(entry, parent),
+        );
+        return match ? [match] : [];
+      });
+      parents.set(parent, directories);
+    }
+    return (
+      directories.some((directory) => watchesFile(scope, directory, name)) &&
+      (!checkFileLink || !isLink(file, parent))
+    );
+  };
+}
+
+function sameCoverage(left: WatchScope, right: WatchScope): boolean {
+  if (
+    left.clientRules !== right.clientRules ||
+    left.files.size !== right.files.size
+  )
+    return false;
+  const keys = new Set(left.directories.map(directoryKey));
+  return (
+    [...left.files].every((file) => right.files.has(file)) &&
+    keys.size === new Set(right.directories.map(directoryKey)).size &&
+    right.directories.every((directory) => keys.has(directoryKey(directory)))
+  );
+}
+
+/**
+ * Capture only newly covered files before the layout update returns. Keep
+ * previous observations until the confirming scan so adjacent revisions
+ * cannot erase an already-observed file or its previously observed absence.
+ */
+export function readWatchLayoutBaseline(
+  scope: WatchScope,
+  current: WatchBaseline,
+  lastScan: WatchBaseline,
+): WatchSnapshot {
+  if (sameCoverage(current.scope, scope)) return current.snapshot;
+  const known = current === lastScan ? [current] : [current, lastScan];
+  const snapshot = new Map<string, string>();
+  const links = new Map<string, boolean>();
+  const explicitFiles = new Set(known.flatMap(({ scope }) => [...scope.files]));
+  for (const file of scope.files) explicitFiles.add(file);
+  const isLink = (file: string): boolean => {
+    let result = links.get(file);
+    if (result === undefined) {
+      try {
+        result = lstatSync(file).isSymbolicLink();
+      } catch (error) {
+        if (!isMissingWatchPath(error)) throw error;
+        result = false;
+      }
+      links.set(file, result);
+    }
+    return result;
+  };
+  const previouslyCovered = known.map(({ scope }) =>
+    coveredFile(scope, isLink),
+  );
+  for (const { scope: previousScope, snapshot: previous } of known) {
+    // A previously sampled file could only have been reached through a link
+    // at or above a declared root/file. A new link elsewhere is a real removal.
+    const contains = coveredFile(
+      scope,
+      (path, parent) =>
+        isLink(path) &&
+        previousScope.directories.some(
+          ({ path: target }) =>
+            isPathInside(path, target, true) &&
+            isPathInside(target, parent, true),
+        ),
+    );
+    const containsExplicitFile = coveredFile(scope, isLink);
+    for (const [file, stamp] of previous) {
+      const absolute = resolve(scope.root, file);
+      const retained = previousScope.files.has(absolute)
+        ? containsExplicitFile(absolute, true)
+        : contains(absolute, explicitFiles.has(absolute));
+      if (retained) snapshot.set(file, stamp);
+    }
   }
+  const seed = (file: string, checkFileLink = false) => {
+    const key = relative(scope.root, file).replaceAll("\\", "/");
+    if (
+      !snapshot.has(key) &&
+      !previouslyCovered.some((contains) => contains(file, checkFileLink))
+    ) {
+      const stamp = fileStamp(file);
+      if (stamp !== undefined) snapshot.set(key, stamp);
+    }
+  };
+  const visited = new Set<string>();
+  const walk = (directory: WatchDirectory): void => {
+    const key = directoryKey(directory);
+    if (visited.has(key)) return;
+    visited.add(key);
+    let entries;
+    try {
+      entries = readdirSync(directory.path, { withFileTypes: true });
+    } catch (error) {
+      if (isMissingWatchPath(error)) return;
+      throw error;
+    }
+    for (const entry of entries) {
+      if (entry.isDirectory()) {
+        const child = watchChildDirectory(scope, directory, entry.name);
+        if (child) walk(child);
+      } else if (entry.isFile() && watchesFile(scope, directory, entry.name)) {
+        seed(join(directory.path, entry.name));
+      }
+    }
+  };
+  for (const directory of scope.directories) {
+    const covered = known.some(({ scope: previous }) =>
+      previous.directories.some((candidate) => {
+        const match = watchDirectoryAt(
+          previous,
+          candidate,
+          directory.path,
+          isLink,
+        );
+        return (
+          match &&
+          (!directory.recursive || match.recursive) &&
+          (match.allFiles ||
+            (!directory.allFiles &&
+              (previous.clientRules === scope.clientRules ||
+                !scope.clientPaths.some(
+                  (path) =>
+                    isPathInside(directory.path, path, true) ||
+                    isPathInside(path, directory.path, true),
+                ))))
+        );
+      }),
+    );
+    if (!covered) walk(directory);
+  }
+  for (const file of scope.files) seed(file, true);
   return snapshot;
 }
 

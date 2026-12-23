@@ -1,7 +1,8 @@
-import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, rm, symlink, writeFile } from "node:fs/promises";
+import { renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   createFrontendWatchLayout,
   isFrontendWatchLayout,
@@ -317,5 +318,213 @@ describe("dev watcher resolved layout", () => {
       "export default () => 'new';",
     );
     expect((await event).action).toBe("client");
+  });
+  it.each([false, true])(
+    "baselines new coverage and preserves real edits on both sides of the handoff (poll=%s)",
+    async (usePolling) => {
+      const root = await mkdtemp(path.join(tmpdir(), "vext-watch-transition-"));
+      roots.push(root);
+      const write = async (file: string) => {
+        const target = path.join(root, file);
+        await mkdir(path.dirname(target), { recursive: true });
+        await writeFile(target, file);
+      };
+      await Promise.all(
+        [
+          "src/locales/.gitkeep",
+          "src/locales/dictionary.json",
+          "src/models/probe.prisma",
+          "src/models/schema.prisma",
+          "src/routes/modify.js",
+          "src/routes/remove.js",
+          "src/routes/before.js",
+        ].map(write),
+      );
+      const watcher = new VextFileWatcher({
+        root,
+        usePolling,
+        pollInterval: 30,
+        debounce: 15,
+      });
+      watchers.push(watcher);
+      const events: FileChangeEvent[] = [];
+      watcher.on("change", (event: FileChangeEvent) => events.push(event));
+      await watcher.start();
+      const layout = createProjectWatchLayout(root, {});
+      writeFileSync(
+        path.join(root, "src/routes/modify.js"),
+        "// changed before layout",
+      );
+      rmSync(path.join(root, "src/routes/remove.js"));
+      renameSync(
+        path.join(root, "src/routes/before.js"),
+        path.join(root, "src/routes/after.js"),
+      );
+      watcher.updateClassifierOptions(layout);
+      watcher.updateClassifierOptions(layout);
+      writeFileSync(
+        path.join(root, "src/locales/dictionary.json"),
+        '{"key":"changed"}',
+      );
+      writeFileSync(
+        path.join(root, "src/models/probe.prisma"),
+        "// changed after layout",
+      );
+      rmSync(path.join(root, "src/models/schema.prisma"));
+      writeFileSync(
+        path.join(root, "src/models/new.prisma"),
+        "// new after layout",
+      );
+      const expected = [
+        { path: "src/locales/dictionary.json", type: "modify" },
+        { path: "src/models/new.prisma", type: "add" },
+        { path: "src/models/probe.prisma", type: "modify" },
+        { path: "src/models/schema.prisma", type: "delete" },
+        { path: "src/routes/after.js", type: "add" },
+        { path: "src/routes/before.js", type: "delete" },
+        { path: "src/routes/modify.js", type: "modify" },
+        { path: "src/routes/remove.js", type: "delete" },
+      ];
+      await vi.waitFor(() => {
+        expect(events.flatMap((event) => event.files)).toEqual(
+          expect.arrayContaining(expected),
+        );
+      });
+      expect(events.every((event) => event.action === "soft")).toBe(true);
+      expect(
+        events
+          .flatMap((event) => event.files)
+          .every((file) =>
+            expected.some(
+              (entry) => entry.path === file.path && entry.type === file.type,
+            ),
+          ),
+      ).toBe(true);
+    },
+  );
+
+  it("projects overlapping roles, external roots and client paths through adjacent and settled updates", async () => {
+    const base = await mkdtemp(path.join(tmpdir(), "vext-watch-overlap-"));
+    roots.push(base);
+    const root = path.join(base, "project");
+    const external = path.join(base, "models");
+    const write = async (file: string, contents: string) => {
+      await mkdir(path.dirname(file), { recursive: true });
+      await writeFile(file, contents);
+    };
+    await Promise.all([
+      write(path.join(root, "src/.hidden/ui/card.asset"), "client"),
+      write(path.join(root, "src/models/nested/schema.prisma"), "nested"),
+      write(path.join(root, "src/models/.vext/generated.prisma"), "ignored"),
+      write(path.join(external, "probe.prisma"), "external"),
+      write(path.join(root, ".env"), "MODE=old"),
+    ]);
+    const watcher = new VextFileWatcher({
+      root,
+      usePolling: true,
+      pollInterval: 30,
+    });
+    watchers.push(watcher);
+    const events: FileChangeEvent[] = [];
+    watcher.on("change", (event: FileChangeEvent) => events.push(event));
+    await watcher.start();
+    const layout = {
+      frontendDirectories: ["src/.hidden"],
+      coldPatterns: ["../models/**"],
+      backendDirectories: [
+        { path: external, action: "cold" as const },
+        { path: path.join(root, "src/models"), action: "soft" as const },
+        { path: path.join(root, "src/models/nested"), action: "cold" as const },
+      ],
+    };
+    watcher.updateClassifierOptions(layout);
+    await new Promise((resolve) => setTimeout(resolve, 90));
+    expect(events).toEqual([]);
+    // A transient contraction cannot discard the preceding committed stamp.
+    watcher.updateClassifierOptions({});
+    writeFileSync(path.join(external, "probe.prisma"), "between layouts");
+    watcher.updateClassifierOptions(layout);
+    await vi.waitFor(() =>
+      expect(events).toEqual([
+        {
+          action: "cold",
+          files: [{ path: "../models/probe.prisma", type: "modify" }],
+        },
+      ]),
+    );
+    events.length = 0;
+    watcher.updateClassifierOptions({
+      ...layout,
+      backendDirectories: [
+        { path: path.join(root, "src/models/nested"), action: "cold" },
+      ],
+    });
+    await new Promise((resolve) => setTimeout(resolve, 90));
+    writeFileSync(
+      path.join(external, "probe.prisma"),
+      "outside observed coverage",
+    );
+    watcher.updateClassifierOptions(layout);
+    watcher.updateClassifierOptions(layout);
+    await new Promise((resolve) => setTimeout(resolve, 90));
+    expect(events).toEqual([]);
+    const nested = nextChange(
+      watcher,
+      "src/models/nested/schema.prisma",
+      "modify",
+    );
+    writeFileSync(
+      path.join(root, "src/models/nested/schema.prisma"),
+      "still watched",
+    );
+    expect((await nested).action).toBe("soft");
+    const asset = nextChange(watcher, "src/.hidden/ui/card.asset", "modify");
+    writeFileSync(
+      path.join(root, "src/.hidden/ui/card.asset"),
+      "changed client resource",
+    );
+    expect((await asset).action).toBe("client");
+    const config = nextChange(watcher, ".env", "modify");
+    writeFileSync(path.join(root, ".env"), "MODE=new");
+    expect((await config).action).toBe("cold");
+  });
+  it("preserves a true deletion when a regular subtree becomes a link during a layout change", async () => {
+    const root = await mkdtemp(path.join(tmpdir(), "vext-watch-link-"));
+    roots.push(root);
+    const source = path.join(root, "src", "formerly-regular");
+    await mkdir(path.join(source, "narrow"), { recursive: true });
+    await mkdir(path.join(root, "target"));
+    await mkdir(path.join(root, "src/models"));
+    await writeFile(path.join(source, "known.js"), "export {};");
+    await writeFile(
+      path.join(root, "src/models/schema.prisma"),
+      "// historical",
+    );
+    const watcher = new VextFileWatcher({
+      root,
+      usePolling: true,
+      pollInterval: 25,
+      classifierOptions: {
+        backendDirectories: [
+          { path: path.join(source, "narrow"), action: "cold" },
+        ],
+      },
+    });
+    watchers.push(watcher);
+    const events: FileChangeEvent[] = [];
+    watcher.on("change", (event: FileChangeEvent) => events.push(event));
+    await watcher.start();
+    rmSync(source, { recursive: true });
+    await symlink(
+      path.join(root, "target"),
+      source,
+      process.platform === "win32" ? "junction" : "dir",
+    );
+    watcher.updateClassifierOptions(createProjectWatchLayout(root, {}));
+    await vi.waitFor(() => {
+      expect(events.flatMap((event) => event.files)).toEqual([
+        { path: "src/formerly-regular/known.js", type: "delete" },
+      ]);
+    });
   });
 });

@@ -4,9 +4,11 @@ import { EventEmitter } from "node:events";
 import { classifyChange } from "./change-classifier.js";
 import type { ClassifierOptions } from "./change-classifier.js";
 import {
-  readWatchSnapshot,
+  createWatchScope,
+  readWatchLayoutBaseline,
+  readWatchScopeSnapshot,
   readWatchTargets,
-  type WatchSnapshot,
+  type WatchBaseline,
   type WatchTarget,
 } from "./watch-snapshot.js";
 
@@ -119,7 +121,8 @@ export class VextFileWatcher extends EventEmitter {
   private scanRunner: Promise<void> | undefined;
   private scanRequested = false;
   private dirtyPaths = new Set<string>();
-  private snapshot: WatchSnapshot = new Map();
+  private baseline: WatchBaseline | undefined;
+  private lastScan: WatchBaseline | undefined;
   private pendingChanges = new Map<string, PendingChange>();
   private debounceTimer: ReturnType<typeof setTimeout> | undefined;
   private pollTimer: ReturnType<typeof setInterval> | undefined;
@@ -147,8 +150,16 @@ export class VextFileWatcher extends EventEmitter {
   /** 配置由 child 一次求值；parent 只消费目录 DTO，不执行用户配置。 */
   updateClassifierOptions(options: ClassifierOptions): void {
     this.options.classifierOptions = { ...options, rootDir: this.options.root };
-    this.configurationRevision++;
-    this.requestScan();
+    const revision = ++this.configurationRevision;
+    const generation = this.generation;
+    try {
+      this.applyWatchLayout(generation, revision);
+      this.requestScan();
+    } catch (error) {
+      if (revision === this.configurationRevision)
+        this.retryScan(error, generation);
+      else this.requestScan();
+    }
   }
 
   start(): Promise<void> {
@@ -159,19 +170,24 @@ export class VextFileWatcher extends EventEmitter {
     const task = (async () => {
       try {
         let revision: number;
-        let snapshot: WatchSnapshot;
+        let baseline: WatchBaseline;
         do {
           revision = this.configurationRevision;
-          snapshot = await readWatchSnapshot(
+          const scope = createWatchScope(
             this.options.root,
             this.options.classifierOptions,
           );
+          baseline = { scope, snapshot: await readWatchScopeSnapshot(scope) };
           if (!this.isCurrent(generation)) return;
         } while (revision !== this.configurationRevision);
-        this.snapshot = snapshot;
+        this.baseline = this.lastScan = baseline;
         this.initializing = false;
         if (this.options.usePolling) this.startPolling();
-        else this.reconcileNativeWatchers(generation);
+        else
+          this.reconcileNativeWatchers(
+            generation,
+            readWatchTargets(this.options.root, baseline.scope.options),
+          );
         // 挂载与初次扫描之间的变化也必须得到下一轮检查。
         this.requestScan();
       } catch (error) {
@@ -199,7 +215,7 @@ export class VextFileWatcher extends EventEmitter {
     this.debounceTimer = this.retryTimer = this.pollTimer = undefined;
     this.pendingChanges.clear();
     this.dirtyPaths.clear();
-    this.snapshot = new Map();
+    this.baseline = this.lastScan = undefined;
     this.lastScanError = undefined;
   }
 
@@ -212,25 +228,64 @@ export class VextFileWatcher extends EventEmitter {
     this.nativeWatchers.clear();
   }
 
-  private reconcileNativeWatchers(generation: number): void {
-    if (!this.isCurrent(generation) || this.options.usePolling) return;
-    const targets = readWatchTargets(
-      this.options.root,
-      this.options.classifierOptions,
-    );
-    for (const [target, current] of this.nativeWatchers) {
-      const next = targets.get(target);
+  private applyWatchLayout(generation: number, revision: number): void {
+    const current = this.baseline;
+    const lastScan = this.lastScan;
+    const options = this.options.classifierOptions;
+    if (!current || !lastScan || current.scope.options === options) return;
+    const scope = createWatchScope(this.options.root, options);
+    const targets = this.options.usePolling
+      ? undefined
+      : readWatchTargets(this.options.root, options);
+    // Subscribe before sampling newly covered files. Keep other subscriptions
+    // through the handoff so the baseline scan can reuse their pending hints.
+    const previousTargets = new Set(this.nativeWatchers.keys());
+    try {
+      if (targets) this.reconcileNativeWatchers(generation, targets, false);
       if (
-        !next ||
-        next.identity !== current.identity ||
-        next.recursive !== current.recursive
-      ) {
-        current.watcher.close();
-        this.nativeWatchers.delete(target);
-      }
+        !this.isCurrent(generation) ||
+        revision !== this.configurationRevision
+      )
+        return;
+      const snapshot = readWatchLayoutBaseline(scope, current, lastScan);
+      if (
+        !this.isCurrent(generation) ||
+        revision !== this.configurationRevision
+      )
+        return;
+      this.baseline = { scope, snapshot };
+      if (targets) this.retainNativeWatchers(targets);
+    } catch (error) {
+      if (this.isCurrent(generation) && revision === this.configurationRevision)
+        this.retainNativeWatchers(previousTargets);
+      throw error;
     }
+  }
+
+  private retainNativeWatchers(
+    targets: ReadonlySet<string> | ReadonlyMap<string, WatchTarget>,
+  ): void {
+    for (const [target, { watcher }] of this.nativeWatchers) {
+      if (targets.has(target)) continue;
+      watcher.close();
+      this.nativeWatchers.delete(target);
+    }
+  }
+
+  private reconcileNativeWatchers(
+    generation: number,
+    targets: ReadonlyMap<string, WatchTarget>,
+    removeStale = true,
+  ): boolean {
+    if (!this.isCurrent(generation) || this.options.usePolling) return false;
+    let attached = false;
     for (const [target, descriptor] of targets) {
-      if (this.nativeWatchers.has(target)) continue;
+      const current = this.nativeWatchers.get(target);
+      if (
+        current?.identity === descriptor.identity &&
+        current.recursive === descriptor.recursive
+      )
+        continue;
       try {
         const watcher = watch(
           target,
@@ -254,22 +309,26 @@ export class VextFileWatcher extends EventEmitter {
             this.fallbackToPolling(error);
         });
         this.nativeWatchers.set(target, { ...descriptor, watcher });
+        current?.watcher.close();
+        attached = true;
       } catch (error) {
         this.fallbackToPolling(error);
-        return;
+        return false;
       }
     }
+    if (removeStale) this.retainNativeWatchers(targets);
+    return attached;
   }
 
   private fallbackToPolling(error: unknown): void {
     if (!this.running) return;
+    this.closeNativeWatchers();
+    this.options.usePolling = true;
+    this.startPolling();
     console.warn(
       "[vext dev] native file watch failed; falling back to polling:",
       error,
     );
-    this.closeNativeWatchers();
-    this.options.usePolling = true;
-    this.startPolling();
     // 保留已知快照和积压事件；重新 start 会丢掉降级期间的修改。
     this.requestScan();
   }
@@ -304,28 +363,45 @@ export class VextFileWatcher extends EventEmitter {
       this.dirtyPaths = new Set();
       const revision = this.configurationRevision;
       try {
-        const next = await readWatchSnapshot(
+        this.applyWatchLayout(generation, revision);
+        if (!this.isCurrent(generation)) return;
+        const baseline = this.baseline!;
+        const scope = createWatchScope(
           this.options.root,
-          this.options.classifierOptions,
+          baseline.scope.options,
         );
+        const next = await readWatchScopeSnapshot(scope);
         if (!this.isCurrent(generation)) return;
         if (revision !== this.configurationRevision) {
           for (const hint of hints) this.dirtyPaths.add(hint);
           this.scanRequested = true;
           continue;
         }
-        this.reconcileNativeWatchers(generation);
+        if (
+          !this.options.usePolling &&
+          this.reconcileNativeWatchers(
+            generation,
+            readWatchTargets(this.options.root, scope.options),
+          )
+        )
+          this.scanRequested = true;
+        if (!this.isCurrent(generation)) return;
+        if (revision !== this.configurationRevision) {
+          for (const hint of hints) this.dirtyPaths.add(hint);
+          this.scanRequested = true;
+          continue;
+        }
         const changes: FileChangeInfo[] = [];
         for (const [file, stamp] of next) {
-          const previous = this.snapshot.get(file);
+          const previous = baseline.snapshot.get(file);
           if (previous === undefined) changes.push({ path: file, type: "add" });
           else if (stamp !== previous || hints.has(file))
             changes.push({ path: file, type: "modify" });
         }
-        for (const file of this.snapshot.keys()) {
+        for (const file of baseline.snapshot.keys()) {
           if (!next.has(file)) changes.push({ path: file, type: "delete" });
         }
-        this.snapshot = next;
+        this.baseline = this.lastScan = { scope, snapshot: next };
         for (const change of changes)
           this.onFileChange(change.path, change.type);
         if (this.lastScanError !== undefined) {
@@ -335,23 +411,32 @@ export class VextFileWatcher extends EventEmitter {
       } catch (error) {
         if (!this.isCurrent(generation)) return;
         for (const hint of hints) this.dirtyPaths.add(hint);
-        this.scanRequested = false;
-        const detail = error instanceof Error ? error.message : String(error);
-        if (detail !== this.lastScanError) {
-          this.lastScanError = detail;
-          console.warn(
-            "[vext dev] file scan failed; retaining previous state and retrying:",
-            error,
-          );
+        if (revision !== this.configurationRevision) {
+          this.scanRequested = true;
+          continue;
         }
-        if (!this.retryTimer) {
-          this.retryTimer = setTimeout(() => {
-            this.retryTimer = undefined;
-            if (this.isCurrent(generation)) this.requestScan();
-          }, this.options.pollInterval);
-        }
+        this.retryScan(error, generation);
         return;
       }
+    }
+  }
+
+  private retryScan(error: unknown, generation: number): void {
+    if (!this.isCurrent(generation)) return;
+    this.scanRequested = false;
+    const detail = error instanceof Error ? error.message : String(error);
+    if (detail !== this.lastScanError) {
+      this.lastScanError = detail;
+      console.warn(
+        "[vext dev] file scan failed; retaining previous state and retrying:",
+        error,
+      );
+    }
+    if (this.isCurrent(generation) && !this.retryTimer) {
+      this.retryTimer = setTimeout(() => {
+        this.retryTimer = undefined;
+        if (this.isCurrent(generation)) this.requestScan();
+      }, this.options.pollInterval);
     }
   }
 

@@ -10,6 +10,9 @@ import {
 const faults = vi.hoisted(() => ({
   readPath: "",
   statPath: "",
+  syncPath: "",
+  watchPath: "",
+  afterRead: null as null | (() => void),
   scans: 0,
   hold: null as null | ((target: string, result: unknown) => Promise<unknown>),
   watched: [] as { path: string; watcher: import("node:fs").FSWatcher }[],
@@ -39,7 +42,20 @@ vi.mock("node:fs", async (importOriginal) => {
         throw Object.assign(new Error("stat denied"), { code: "EACCES" });
       return Reflect.apply(real.statSync, real, args);
     },
+    readdirSync: (...args: unknown[]) => {
+      if (String(args[0]) === faults.syncPath && !faults.afterRead)
+        throw Object.assign(new Error("layout read denied"), {
+          code: "EACCES",
+        });
+      const result = Reflect.apply(real.readdirSync, real, args);
+      if (String(args[0]) === faults.syncPath) faults.afterRead?.();
+      return result;
+    },
     watch: (...args: unknown[]) => {
+      if (String(args[0]) === faults.watchPath)
+        throw Object.assign(new Error("layout watch capacity"), {
+          code: "ENOSPC",
+        });
       const watcher = Reflect.apply(
         real.watch,
         real,
@@ -66,7 +82,8 @@ beforeEach(() => {
     path.join(root, "src/services/z.ts"),
     "export const value = 2;",
   );
-  faults.readPath = faults.statPath = "";
+  faults.readPath = faults.statPath = faults.syncPath = faults.watchPath = "";
+  faults.afterRead = null;
   faults.scans = 0;
   faults.hold = null;
   faults.watched = [];
@@ -76,7 +93,8 @@ beforeEach(() => {
 
 afterEach(() => {
   watcher?.stop();
-  faults.readPath = faults.statPath = "";
+  faults.readPath = faults.statPath = faults.syncPath = faults.watchPath = "";
+  faults.afterRead = null;
   faults.hold = null;
   vi.restoreAllMocks();
   fs.rmSync(root, { recursive: true, force: true });
@@ -257,4 +275,110 @@ describe("watcher coherent state and recovery", () => {
       type: "modify",
     });
   });
+  it("subscribes before sampling and discovers a file added after the new directory was listed", async () => {
+    const extra = path.join(root, "models");
+    fs.mkdirSync(extra);
+    fs.writeFileSync(path.join(extra, "old.prisma"), "// old");
+    await start(false, 0);
+    faults.syncPath = extra;
+    faults.afterRead = () => {
+      expect(faults.watched.some((entry) => entry.path === extra)).toBe(true);
+      fs.writeFileSync(path.join(extra, "new.prisma"), "// during sampling");
+    };
+    watcher.updateClassifierOptions({
+      backendDirectories: [{ path: extra, action: "cold" }],
+    });
+    await waitUntil(() => events.length > 0);
+    expect(events.flatMap((event) => event.files)).toEqual([
+      { path: "models/new.prisma", type: "add" },
+    ]);
+  });
+
+  it("retries a failed layout sample and keeps the old observed stamp through native fallback", async () => {
+    const extra = path.join(root, "models");
+    fs.mkdirSync(extra);
+    fs.writeFileSync(path.join(extra, "old.prisma"), "// old");
+    await start(false, 0);
+    faults.syncPath = faults.watchPath = extra;
+    watcher.updateClassifierOptions({
+      backendDirectories: [{ path: extra, action: "cold" }],
+    });
+    expect(console.warn).toHaveBeenCalledWith(
+      expect.stringContaining("falling back to polling"),
+      expect.objectContaining({ code: "ENOSPC" }),
+    );
+    expect(console.warn).toHaveBeenCalledWith(
+      expect.stringContaining("retaining previous state"),
+      expect.objectContaining({ code: "EACCES" }),
+    );
+    fs.writeFileSync(
+      path.join(root, "src/services/a.ts"),
+      "export const value = 90;",
+    );
+    expect(events).toEqual([]);
+    faults.syncPath = "";
+    await waitUntil(() => events.length > 0);
+    expect(events.flatMap((event) => event.files)).toEqual([
+      { path: "src/services/a.ts", type: "modify" },
+    ]);
+    fs.writeFileSync(path.join(extra, "new.prisma"), "// after recovery");
+    await waitUntil(() => events.length > 1);
+    expect(events[1].files).toEqual([
+      { path: "models/new.prisma", type: "add" },
+    ]);
+  });
+  it.each([false, true])(
+    "replays a held scan without replacing old stamps (stale scan fails=%s)",
+    async (staleScanFails) => {
+      const extra = path.join(root, "models");
+      fs.mkdirSync(extra);
+      fs.writeFileSync(
+        path.join(extra, "old.prisma"),
+        "// sampled before real edit",
+      );
+      await start(true, 0);
+      let release!: () => void;
+      const paused = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      let entered = false;
+      faults.hold = async (target, result) => {
+        if (target === path.join(root, "src/services")) {
+          entered = true;
+          await paused;
+          if (staleScanFails)
+            throw Object.assign(new Error("obsolete scan denied"), {
+              code: "EACCES",
+            });
+        }
+        return result;
+      };
+      try {
+        await waitUntil(() => entered);
+        const layout = {
+          backendDirectories: [{ path: extra, action: "cold" as const }],
+        };
+        watcher.updateClassifierOptions(layout);
+        fs.writeFileSync(
+          path.join(extra, "old.prisma"),
+          "// changed after first sample",
+        );
+        watcher.updateClassifierOptions(layout);
+        fs.writeFileSync(
+          path.join(root, "src/services/a.ts"),
+          "export const value = 300;",
+        );
+        fs.unlinkSync(path.join(root, "src/services/z.ts"));
+      } finally {
+        faults.hold = null;
+        release();
+      }
+      await waitUntil(() => events.length > 0);
+      expect(events.flatMap((event) => event.files)).toEqual([
+        { path: "models/old.prisma", type: "modify" },
+        { path: "src/services/a.ts", type: "modify" },
+        { path: "src/services/z.ts", type: "delete" },
+      ]);
+    },
+  );
 });

@@ -518,6 +518,14 @@ export class SoftReloader {
     const reloadAll = changedFiles.some(
       (file) => file.path === "src/" || file.path === "src",
     );
+    // Prisma declarations can feed Models Docs when the routes are rebuilt.
+    // They have no backend artifact or module-cache entry.
+    const hasPrismaChange = changedFiles.some((file) =>
+      file.path.endsWith(".prisma"),
+    );
+    const backendChanges = hasPrismaChange
+      ? changedFiles.filter((file) => !file.path.endsWith(".prisma"))
+      : changedFiles;
     const hasStructuralChange =
       reloadAll ||
       changedFiles.some((f) => f.type === "add" || f.type === "delete");
@@ -534,7 +542,7 @@ export class SoftReloader {
       } else {
         // Tier 1: 代码变更 → 单文件编译（O(1)，与项目大小无关）
         const projectRoot = this.compiler.getProjectRoot();
-        const srcFiles = changedFiles
+        const srcFiles = backendChanges
           .filter((f) => f.path.startsWith("src/"))
           .map((f) => path.resolve(projectRoot, f.path));
 
@@ -547,7 +555,7 @@ export class SoftReloader {
       // ── Step 1: 清除 require.cache ──────────────────────
 
       const outDir = this.compiler.getOutDir();
-      const filePaths = changedFiles.map((f) => f.path);
+      const filePaths = backendChanges.map((f) => f.path);
       const compiledFiles = reloadAll
         ? [outDir]
         : filePaths.map((f) => this.compiler.resolveCompiled(f));
@@ -683,6 +691,12 @@ export class SoftReloader {
 
       this.hotHandler.swap(routeResult.handler);
       swapEnd = performance.now();
+
+      if (hasPrismaChange) {
+        this.logger.info(
+          "[hot-reload] Prisma schema changed. Configured Models Docs read static declarations. The application manages Prisma Client generation and database migrations.",
+        );
+      }
 
       // ── Step 7: 性能报告 + 内存监控 ─────────────────────
 

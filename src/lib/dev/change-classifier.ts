@@ -121,7 +121,7 @@ const IGNORE_PATTERNS: RegExp[] = [
   /^docs\//,
 ];
 
-const DEFAULT_FRONTEND_DIRECTORIES = ["src/frontend", "public"];
+export const DEFAULT_FRONTEND_DIRECTORIES = ["src/frontend", "public"];
 
 /**
  * 源码文件模式

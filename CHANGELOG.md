@@ -12,6 +12,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.2.2] - 2026-12-23
+
+- Fixes redundant Dev Worker restarts when the watch layout first includes
+  existing files.
+- Refreshes Models Docs after watched Prisma schema edits through the
+  existing Dev soft-reload path.
+- See the [release notes](./changelogs/v2.2.2.md).
+
+---
+
 ## [2.2.0] - 2026-12-21
 
 - Adds opt-in static Models Docs sources through `openapi.docs.code.models.parsers`.
