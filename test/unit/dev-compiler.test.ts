@@ -4,6 +4,10 @@ import path from "node:path";
 import os from "node:os";
 import { DevCompiler } from "../../src/lib/dev/compiler.js";
 import {
+  ARTIFACT_JOURNAL_FILE,
+  ARTIFACT_MANIFEST_FILE,
+} from "../../src/lib/project/artifact-manifest.js";
+import {
   createBaseEsbuildConfig,
   getLoaderForExtension,
   LOADER_MAP,
@@ -506,26 +510,43 @@ describe("DevCompiler", () => {
       );
     });
 
-    it("不把被外部修改的编译输出当缓存命中，也不覆盖修改", async () => {
-      compiler = new DevCompiler({
-        srcDir,
-        outDir,
-        tsconfig: path.join(projectRoot, "tsconfig.json"),
-      });
-      await compiler.start();
-      await compiler.dispose();
-      const file = path.join(outDir, "index.js");
-      fs.writeFileSync(file, "external edit");
-      compiler = new DevCompiler({
-        srcDir,
-        outDir,
-        tsconfig: path.join(projectRoot, "tsconfig.json"),
-      });
-      await expect(compiler.start()).rejects.toMatchObject({
-        code: "VEXT_OUTPUT_CONFLICT",
-      });
-      expect(fs.readFileSync(file, "utf8")).toBe("external edit");
-    });
+    it.each([
+      [
+        ".vext/dev",
+        /backend:\.vext\/dev.*does not match the recorded digest.*Stop this project's vext dev/,
+      ],
+      ["custom-dev", /Output changed outside its recorded producer/],
+    ])(
+      "拒绝 %s 中修改过的已归属产物，保留原字节和登记",
+      async (directory, message) => {
+        outDir = path.join(projectRoot, directory);
+        compiler = new DevCompiler({
+          srcDir,
+          outDir,
+          tsconfig: path.join(projectRoot, "tsconfig.json"),
+        });
+        await compiler.start();
+        await compiler.dispose();
+        const manifest = path.join(projectRoot, ARTIFACT_MANIFEST_FILE);
+        const originalManifest = fs.readFileSync(manifest);
+        const file = path.join(outDir, "index.js");
+        fs.writeFileSync(file, "external edit");
+        compiler = new DevCompiler({
+          srcDir,
+          outDir,
+          tsconfig: path.join(projectRoot, "tsconfig.json"),
+        });
+        await expect(compiler.start()).rejects.toMatchObject({
+          code: "VEXT_OUTPUT_CONFLICT",
+          message: expect.stringMatching(message),
+        });
+        expect(fs.readFileSync(file, "utf8")).toBe("external edit");
+        expect(fs.readFileSync(manifest)).toEqual(originalManifest);
+        expect(
+          fs.existsSync(path.join(projectRoot, ARTIFACT_JOURNAL_FILE)),
+        ).toBe(false);
+      },
+    );
   });
 
   // ── compileSingle() — 单文件编译（Tier 1）─────────────

@@ -48,6 +48,100 @@ afterEach(() => {
 });
 
 describe("project index source views", () => {
+  it.each([
+    [
+      "factory.ts",
+      'import { make } from "third-party"; export default make();',
+      "package-factory",
+    ],
+    [
+      "factory.ts",
+      'import { make as factory } from "@scope/package/subpath"; export default factory();',
+      "package-factory",
+    ],
+    [
+      "factory.js",
+      'import factory from "workspace-style"; export default factory();',
+      "package-factory",
+    ],
+    [
+      "factory.ts",
+      'import type factory from "pkg"; export default factory();',
+      "opaque-plugin-export",
+    ],
+    [
+      "factory.ts",
+      'import { type factory } from "pkg"; export default factory();',
+      "opaque-plugin-export",
+    ],
+    [
+      "factory.ts",
+      'import factory from "pkg"; const factory = () => ({}); export default factory();',
+      "ambiguous-factory-binding",
+    ],
+    [
+      "factory.ts",
+      'import factory from "pkg"; ({ factory } = override); export default factory();',
+      "ambiguous-factory-binding",
+    ],
+    [
+      "factory.ts",
+      'import factory from "pkg"; export default enabled ? factory() : {};',
+      "opaque-plugin-export",
+    ],
+    [
+      "factory.ts",
+      'import factory from "pkg"; export default factory?.();',
+      "opaque-plugin-export",
+    ],
+    [
+      "factory.ts",
+      'import * as pkg from "pkg"; export default pkg["factory"]();',
+      "opaque-plugin-export",
+    ],
+    [
+      "factory.ts",
+      'import factory from "./local.js"; export default factory();',
+      "opaque-plugin-export",
+    ],
+    [
+      "factory.ts",
+      'import factory from "#alias"; export default factory();',
+      "opaque-plugin-export",
+    ],
+    [
+      "factory.ts",
+      "const factory = () => ({}); export default factory();",
+      "opaque-plugin-export",
+    ],
+    ["factory.ts", "export default unboundFactory();", "opaque-plugin-export"],
+  ])(
+    "records the projection reason from sealed syntax (%s, %s)",
+    (file, source, reason) => {
+      const root = fixture();
+      const relative = `src/plugins/${file}`;
+      const view = createSourceView({
+        roots: [{ id: "project", realPath: root, kind: "service" }],
+        rolePolicyVersion: "test-project-roots-v1",
+        files: [
+          {
+            rootId: "project",
+            path: relative,
+            role: "plugin",
+            bytes: Buffer.from(source),
+          },
+        ],
+      });
+      const index = buildProjectIndexFromSourceView(root, view);
+      const filePath = path.join(root, relative);
+      expect(index.appExtensionIncompleteFiles).toEqual([filePath]);
+      expect(index.appExtensionProjectionReasons?.get(filePath)).toEqual(
+        new Set([reason]),
+      );
+      expect(index.appExtensions).toEqual([]);
+    },
+  );
+
   it("uses AST keys for nested declarations and actual lifecycle registrations only", async () => {
     const root = fixture();
     write(

@@ -1,5 +1,6 @@
 import { detectProject } from "./utils/detect-project.js";
 import { readRequiredOptionValue } from "./utils/command-args.js";
+import { logTypegenWarnings } from "./utils/typegen-warnings.js";
 
 interface TypegenOptions {
   rootDir: string;
@@ -21,21 +22,25 @@ export async function typegenCommand(args: string[] = []): Promise<void> {
   }
 
   const project = detectProject(options.rootDir);
-  const { runTypegen } = await import("../tooling/typegen/index.js");
+  const { runTypegen, runTypegenForCli } =
+    await import("../tooling/typegen/index.js");
 
   const generateServices =
     options.services || (!options.services && !options.appExtensions);
   const generateAppExtensions =
     options.appExtensions || (!options.services && !options.appExtensions);
 
-  const result = await runTypegen({
+  const runOptions = {
     rootDir: project.rootDir,
     generateServices,
     generateAppExtensions,
     generateShim: project.language === "ts",
     checkOnly: options.checkOnly,
     writeManifest: options.writeManifest,
-  });
+  };
+  const { result, projectionWarnings } = options.json
+    ? { result: await runTypegen(runOptions), projectionWarnings: [] }
+    : await runTypegenForCli(runOptions);
 
   if (options.json) {
     console.log(JSON.stringify(result, null, 2));
@@ -50,9 +55,12 @@ export async function typegenCommand(args: string[] = []): Promise<void> {
       );
     }
 
-    for (const warning of result.warnings) {
-      console.warn(`[vext typegen] warning: ${warning}`);
-    }
+    logTypegenWarnings(
+      "[vext typegen]",
+      result.warnings,
+      projectionWarnings,
+      true,
+    );
 
     for (const diagnostic of result.diagnostics) {
       const logger = diagnostic.level === "error" ? console.error : console.log;

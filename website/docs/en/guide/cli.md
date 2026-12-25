@@ -755,6 +755,8 @@ vext typegen --services --root ./examples/hello-world
 
 The service manifest records `sourceRevision`, `complete`, and `incompleteFiles` from the sealed source view. Generated files do not prove complete inference. Unknown plugin extensions or dependencies remain incomplete; current hashes are never attached to old manifests to fabricate freshness.
 
+When a plugin directly exports a call to a factory imported from a package-style specifier, typegen can identify the import form. If the factory's return value cannot be statically projected, `vext dev` shows one informational summary. Run `vext typegen` or `vext dev --verbose-lifecycle` for the affected files. Other warnings in those files still appear, and `vext typegen --json` retains its incomplete projection warnings. Use the installed package's declarations and the project's `tsc --noEmit` to check types. Module resolution and runtime extensions require their own evidence.
+
 ## `vext doctor routes` — Static routing diagnosis (experimental)
 
 `vext doctor all` performs a separate aggregate analysis of routes, service dependencies and statically provable plugin extensions. JSON includes profile, valid, per-domain status and evidence. Effective runtime configuration and database connectivity remain unchecked without runtime evidence; `routes` is scoped to routes.

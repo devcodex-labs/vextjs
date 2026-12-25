@@ -398,6 +398,10 @@ export class DevCompiler {
         outDir: this.outDir,
         producer: "backend",
         owner: this.owner,
+        formatRecordedConflict(relative, scopeId) {
+          if (scopeId !== "backend:.vext/dev") return undefined;
+          return `Development output ${JSON.stringify(relative)} in scope ${scopeId} does not match the recorded digest. Stop this project's vext dev, move the reported file to a safe location outside the project's source and output directories, then retry.`;
+        },
       },
       operation,
     );

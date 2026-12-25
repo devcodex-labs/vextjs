@@ -5,6 +5,7 @@ import type {
 import { publishGeneratedFiles } from "../../lib/project/generated-files.js";
 import {
   buildProjectIndex,
+  type AppExtensionProjectionReason,
   type ProjectIndex,
 } from "../project-index/index.js";
 import {
@@ -56,15 +57,36 @@ export interface TypegenDraftResult {
   manifest?: GeneratedFileDraft;
 }
 
-export async function runTypegen(
+export interface TypegenProjectionWarning {
+  filePath: string;
+  warningIndex: number;
+  reasons: ReadonlySet<AppExtensionProjectionReason>;
+}
+
+export function runTypegen(options: RunTypegenOptions): Promise<TypegenResult> {
+  return runTypegenWithOwner(options);
+}
+
+/** CLI presentation refers to warnings in the same generation as the result. */
+export async function runTypegenForCli(options: RunTypegenOptions): Promise<{
+  result: TypegenResult;
+  projectionWarnings: TypegenProjectionWarning[];
+}> {
+  const projectionWarnings: TypegenProjectionWarning[] = [];
+  const result = await runTypegenWithOwner(options, projectionWarnings);
+  return { result, projectionWarnings };
+}
+
+function runTypegenWithOwner(
   options: RunTypegenOptions,
+  projectionWarnings?: TypegenProjectionWarning[],
 ): Promise<TypegenResult> {
-  if (options.checkOnly) return runTypegenOwned(options);
+  if (options.checkOnly) return runTypegenOwned(options, projectionWarnings);
   return withProjectOwner(
     options.rootDir,
     "typegen",
     [".vext", "src/types/generated"],
-    () => runTypegenOwned(options),
+    () => runTypegenOwned(options, projectionWarnings),
   );
 }
 
@@ -72,6 +94,7 @@ export async function runTypegen(
 export function createTypegenDrafts(
   index: ProjectIndex,
   options: TypegenGenerationOptions,
+  projectionWarnings?: TypegenProjectionWarning[],
 ): TypegenDraftResult {
   const {
     generateServices,
@@ -105,12 +128,21 @@ export function createTypegenDrafts(
   }
 
   const serviceDeps = analyzeIndexedServiceDependencies(index);
-  const incomplete = [
-    ...serviceDeps.incompleteFiles,
-    ...(index.appExtensionIncompleteFiles ?? []),
-  ];
-  for (const file of incomplete)
+  const incompletePlugins = index.appExtensionIncompleteFiles ?? [];
+  const incomplete = [...serviceDeps.incompleteFiles, ...incompletePlugins];
+  for (const file of serviceDeps.incompleteFiles)
     warnings.push(`Static projection is incomplete: ${file}`);
+  for (const filePath of incompletePlugins) {
+    const reasons = index.appExtensionProjectionReasons?.get(filePath);
+    if (reasons) {
+      projectionWarnings?.push({
+        filePath,
+        warningIndex: warnings.length,
+        reasons,
+      });
+    }
+    warnings.push(`Static projection is incomplete: ${filePath}`);
+  }
   const complete = incomplete.length === 0 && warnings.length === 0;
   const manifestDraft = writeManifest
     ? createServiceManifestFile(
@@ -137,6 +169,7 @@ export function createTypegenDrafts(
 
 async function runTypegenOwned(
   options: RunTypegenOptions,
+  projectionWarnings?: TypegenProjectionWarning[],
 ): Promise<TypegenResult> {
   const { rootDir, checkOnly = false } = options;
   const index = await buildProjectIndex(rootDir, options.sourceOptions);
@@ -146,7 +179,7 @@ async function runTypegenOwned(
     warnings,
     diagnostics,
     manifest: manifestDraft,
-  } = createTypegenDrafts(index, options);
+  } = createTypegenDrafts(index, options, projectionWarnings);
   const blocked = diagnostics.some(
     (diagnostic) => diagnostic.level === "error",
   );

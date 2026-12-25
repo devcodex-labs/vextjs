@@ -55,6 +55,11 @@ export interface ArtifactScopeUpdate extends ArtifactScopeTarget {
   files: readonly ArtifactCandidate[];
   inputDigest?: string;
   mode?: "replace" | "merge";
+  /** Optional diagnostic for a digest mismatch on a recorded output. */
+  formatRecordedConflict?: (
+    relative: string,
+    scopeId: string,
+  ) => string | undefined;
 }
 
 export interface ArtifactGroupTransaction {
@@ -104,17 +109,21 @@ export async function withArtifactTransaction<T>(
     outDir: string;
     producer: string;
     owner?: ProjectOwner;
+    formatRecordedConflict?: ArtifactScopeUpdate["formatRecordedConflict"];
   },
   operation: (transaction: ArtifactTransaction) => Promise<T>,
 ): Promise<T> {
-  const target = { outDir: options.outDir, producer: options.producer };
+  const { rootDir, owner, outDir, producer, formatRecordedConflict } = options;
+  const target = { outDir, producer };
   return withArtifactGroupTransaction(
-    { ...options, outputs: [target] },
+    { rootDir, owner, outputs: [target] },
     (group) =>
       operation({
         isFresh: (inputDigest) => group.isFresh(target, inputDigest),
         commit: (files, commitOptions = {}) =>
-          group.commit([{ ...target, ...commitOptions, files }]),
+          group.commit([
+            { ...target, ...commitOptions, files, formatRecordedConflict },
+          ]),
       }),
   );
 }

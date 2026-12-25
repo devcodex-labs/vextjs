@@ -4,6 +4,7 @@ import { join } from "node:path";
 const mocks = vi.hoisted(() => {
   const existsSync = vi.fn();
   const runTypegen = vi.fn();
+  const projectionWarnings = vi.fn();
   const spawn = vi.fn();
   const state = {
     tscExitCode: 0,
@@ -39,6 +40,7 @@ const mocks = vi.hoisted(() => {
   return {
     existsSync,
     runTypegen,
+    projectionWarnings,
     spawn,
     state,
     createEmitter,
@@ -54,7 +56,10 @@ vi.mock("node:child_process", () => ({
 }));
 
 vi.mock("../../../src/tooling/typegen/index.js", () => ({
-  runTypegen: mocks.runTypegen,
+  runTypegenForCli: async (options: unknown) => ({
+    result: await mocks.runTypegen(options),
+    projectionWarnings: mocks.projectionWarnings(),
+  }),
 }));
 
 vi.mock("../../../src/lib/consumer-resolver.js", () => ({
@@ -80,6 +85,7 @@ describe("runDevPreflight", () => {
       diagnostics: [],
       warnings: [],
     });
+    mocks.projectionWarnings.mockReturnValue([]);
     mocks.state.tscExitCode = 0;
     mocks.state.tscOutput = "";
     mocks.spawn.mockImplementation(() => {
@@ -177,6 +183,51 @@ describe("runDevPreflight", () => {
       tsOk: true,
     });
     expect(mocks.spawn).not.toHaveBeenCalled();
+  });
+
+  it("aggregates factory information without dropping overlapping warnings in concise mode", async () => {
+    const ordinary = "src/plugins/factory.ts";
+    const mixed = "src/plugins/mixed.ts";
+    const serviceWarning = "Static projection is incomplete: src/services/a.ts";
+    const ordinaryWarning = `Static projection is incomplete: ${ordinary}`;
+    const mixedWarning = `Static projection is incomplete: ${mixed}`;
+    mocks.runTypegen.mockResolvedValueOnce({
+      ok: true,
+      files: [],
+      diagnostics: [],
+      warnings: [serviceWarning, ordinaryWarning, mixedWarning],
+    });
+    mocks.projectionWarnings.mockReturnValueOnce([
+      {
+        filePath: ordinary,
+        warningIndex: 1,
+        reasons: new Set(["package-factory"]),
+      },
+      {
+        filePath: mixed,
+        warningIndex: 2,
+        reasons: new Set([
+          "package-factory",
+          "unsupported-app-extensions-declaration",
+        ]),
+      },
+    ]);
+
+    await runDevPreflight({
+      rootDir: "/app",
+      language: "js",
+      reason: "initial start",
+      logTypegenDetails: false,
+    });
+
+    expect(consoleWarnSpy.mock.calls).toEqual([
+      [`[vext dev] typegen warning: ${serviceWarning}`],
+      [`[vext dev] typegen warning: ${mixedWarning}`],
+    ]);
+    expect(consoleLogSpy).toHaveBeenCalledTimes(1);
+    expect(consoleLogSpy).toHaveBeenCalledWith(
+      expect.stringContaining("2 plugin file(s)"),
+    );
   });
 
   it("can suppress successful typegen details while keeping warnings and errors visible", async () => {

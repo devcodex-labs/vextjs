@@ -748,6 +748,8 @@ vext typegen --services --root ./examples/hello-world
 
 service manifest 同时记录 `sourceRevision`、`complete`、`incompleteFiles`，绑定当次封存源码；文件生成不代表静态推断完整。无法证明插件扩展或依赖时保留 incomplete，不把当前摘要补写到旧 manifest 来伪造新鲜度。
 
+插件直接导出包样式导入的工厂调用时，typegen 可识别这种导入形式。如果工厂返回值无法静态投影，`vext dev` 会显示一条汇总信息。用 `vext typegen` 或 `vext dev --verbose-lifecycle` 查看涉及的文件。同文件的其他警告仍会显示，`vext typegen --json` 也会保留投影不完整的警告。类型检查使用已安装包的声明和项目本地 `tsc --noEmit`。模块解析与运行时扩展各自需要对应的验证。
+
 ## `vext doctor routes` — 静态路由诊断（experimental）
 
 `vext doctor all` 使用独立的综合分析，检查路由、服务依赖和可静态证明的插件扩展，JSON 中列出 profile、valid、每域状态与证据。运行配置、数据库连接等未实测域保留未检查状态；`routes` 只检查路由，不将部分检查冒充整个项目健康。

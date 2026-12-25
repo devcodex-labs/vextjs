@@ -12,6 +12,7 @@ import {
 import { dirname, join } from "node:path";
 import { tmpdir } from "node:os";
 import { typegenCommand } from "../../../src/cli/typegen.js";
+import { runDevPreflight } from "../../../src/cli/utils/dev-preflight.js";
 import { buildProjectIndex } from "../../../src/tooling/project-index/index.js";
 
 const consoleLog = vi.spyOn(console, "log").mockImplementation(() => {});
@@ -88,6 +89,143 @@ describe("typegenCommand", () => {
     if (projectRoot) {
       await rm(projectRoot, { recursive: true, force: true });
     }
+  });
+
+  it("keeps warnings for dynamic definePlugin arguments in dev and typegen", async () => {
+    projectRoot = await mkdtemp(join(tmpdir(), "vext-typegen-wrapper-"));
+    const sources = {
+      "package.json": '{"name":"typegen-wrapper","type":"module"}',
+      "src/config/default.ts": "export default { port: 3000 };",
+      "src/plugins/conditional.ts":
+        'import { definePlugin as wrap } from "vextjs"; export default wrap(Math.random() > 0.5 ? { name: "a" } : { name: "b" });',
+      "src/plugins/factory.ts":
+        'import { nacosPlugin } from "@devcodex/nacos"; export default nacosPlugin();',
+      "src/plugins/local.ts":
+        'import { definePlugin } from "vextjs"; function makeLocalPlugin() { return { name: "local" }; } export default definePlugin(makeLocalPlugin());',
+      "src/plugins/mixed.ts":
+        'import { opentelemetryPlugin } from "@devcodex/opentelemetry/vextjs"; export const appExtensions = {}; export default opentelemetryPlugin();',
+    };
+    for (const [file, source] of Object.entries(sources)) {
+      const target = join(projectRoot, file);
+      await mkdir(dirname(target), { recursive: true });
+      await writeFile(target, source);
+    }
+    const warning = (file: string) =>
+      `Static projection is incomplete: ${join(projectRoot, "src/plugins", file)}`;
+    const humanWarnings = ["conditional.ts", "local.ts", "mixed.ts"];
+    const args = ["--root", projectRoot, "--write-manifest"];
+
+    await typegenCommand(args);
+    expect
+      .soft(consoleWarn.mock.calls)
+      .toEqual(
+        humanWarnings.map((file) => [
+          `[vext typegen] warning: ${warning(file)}`,
+        ]),
+      );
+    expect
+      .soft(consoleLog)
+      .toHaveBeenCalledWith(
+        expect.stringContaining(
+          `${join(projectRoot, "src/plugins/factory.ts")} (package-style import factory)`,
+        ),
+      );
+
+    consoleLog.mockClear();
+    consoleWarn.mockClear();
+    await runDevPreflight({
+      rootDir: projectRoot,
+      language: "ts",
+      reason: "test",
+      tsDiagnosticsMode: "skip",
+      logTypegenDetails: false,
+    });
+    expect
+      .soft(consoleWarn.mock.calls)
+      .toEqual(
+        humanWarnings.map((file) => [
+          `[vext dev] typegen warning: ${warning(file)}`,
+        ]),
+      );
+    expect
+      .soft(consoleLog.mock.calls)
+      .toEqual([[expect.stringContaining("(2 plugin file(s))")]]);
+
+    consoleLog.mockClear();
+    consoleWarn.mockClear();
+    await typegenCommand([...args, "--check", "--json"]);
+    expect(consoleWarn).not.toHaveBeenCalled();
+    expect(consoleLog).toHaveBeenCalledTimes(1);
+    expect(JSON.parse(consoleLog.mock.calls[0]![0])).toMatchObject({
+      ok: true,
+      complete: false,
+      warnings: ["conditional.ts", "factory.ts", "local.ts", "mixed.ts"].map(
+        warning,
+      ),
+    });
+  });
+
+  it("keeps ordered machine warnings distinct from human factory information", async () => {
+    projectRoot = await mkdtemp(join(tmpdir(), "vext-typegen-factory-"));
+    const paths = {
+      service: join(projectRoot, "src/services/dynamic.ts"),
+      factory: join(projectRoot, "src/plugins/factory.ts"),
+      mixed: join(projectRoot, "src/plugins/mixed.ts"),
+    };
+    const sources = {
+      "package.json": '{"name":"typegen-factory","type":"module"}',
+      "src/config/default.ts": "export default { port: 3000 };",
+      [paths.service]:
+        "export default class Dynamic { run(key) { return this.app.services[key]; } }",
+      [paths.factory]:
+        'import make from "unknown-package"; export default make();',
+      [paths.mixed]:
+        'import { make } from "@scope/plugin/factory"; export const appExtensions = {}; export default make();',
+    };
+    for (const [file, content] of Object.entries(sources)) {
+      const target =
+        file === "package.json" || file === "src/config/default.ts"
+          ? join(projectRoot, file)
+          : file;
+      await mkdir(dirname(target), { recursive: true });
+      await writeFile(target, content);
+    }
+    const warn = (file: string) => `Static projection is incomplete: ${file}`;
+    const args = ["--root", projectRoot, "--write-manifest"];
+    await typegenCommand(args);
+    expect(consoleWarn.mock.calls).toEqual([
+      [`[vext typegen] warning: ${warn(paths.service)}`],
+      [`[vext typegen] warning: ${warn(paths.mixed)}`],
+    ]);
+    expect(consoleLog).toHaveBeenCalledWith(
+      expect.stringContaining(
+        `${paths.factory} (package-style import factory)`,
+      ),
+    );
+    const index = await buildProjectIndex(projectRoot);
+    expect(index.appExtensionProjectionReasons?.get(paths.mixed)).toEqual(
+      new Set(["unsupported-app-extensions-declaration", "package-factory"]),
+    );
+
+    consoleLog.mockClear();
+    consoleWarn.mockClear();
+    await typegenCommand([...args, "--check", "--json"]);
+    expect(consoleWarn).not.toHaveBeenCalled();
+    expect(consoleLog).toHaveBeenCalledTimes(1);
+    const result = JSON.parse(consoleLog.mock.calls[0]![0]);
+    expect(Object.keys(result)).toEqual([
+      "ok",
+      "complete",
+      "files",
+      "diagnostics",
+      "warnings",
+      "manifest",
+    ]);
+    expect(result).toMatchObject({
+      ok: true,
+      complete: false,
+      warnings: [warn(paths.service), warn(paths.factory), warn(paths.mixed)],
+    });
   });
 
   it("matches golden outputs for the TypeScript fixture and ignores app.extend outside plugin lifecycles", async () => {

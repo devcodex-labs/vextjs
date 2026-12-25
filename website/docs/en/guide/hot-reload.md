@@ -166,6 +166,8 @@ Explicit external locale and Model read directories are registered separately by
 
 `vext dev` compiles backend sources into `.vext/dev/`, and the Worker loads those development outputs. It does not require a prior `vext build`.
 
+When `VEXT_OUTPUT_CONFLICT` reports a file in `backend:.vext/dev` whose bytes differ from the recorded digest, stop this project's `vext dev`. Move only the reported file to a safe location outside the project's source and output directories, then start `vext dev` again. If another file is reported, handle it the same way.
+
 | Command      | Source                                                     | Compilation                                              | Reload                         |
 | ------------ | ---------------------------------------------------------- | -------------------------------------------------------- | ------------------------------ |
 | `vext dev`   | `src/`                                                     | esbuild on demand                                        | Three-layer development reload |

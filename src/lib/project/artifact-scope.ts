@@ -100,8 +100,14 @@ export function prepareArtifactScope(
     const recorded = previous.get(relative)?.sha256;
     const desired = next.get(relative)?.sha256 ?? null;
     const expected = recorded === undefined ? desired : recorded;
-    if (before !== null && actual !== expected && normalized !== expected)
+    if (before !== null && actual !== expected && normalized !== expected) {
+      if (recorded !== undefined) {
+        const message = update.formatRecordedConflict?.(relative, id);
+        if (message !== undefined)
+          throw new ArtifactError("VEXT_OUTPUT_CONFLICT", message);
+      }
       conflict(relative);
+    }
     // A CRLF checkout of the exact desired output is kept as-is (no rewrite
     // churn); the manifest still records the producer's LF digest.
     if (actual === desired || (desired !== null && normalized === desired))

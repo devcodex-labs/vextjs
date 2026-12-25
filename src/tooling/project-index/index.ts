@@ -23,6 +23,17 @@ import {
   renderTypeStringLiteral,
 } from "../typegen/property-key.js";
 
+import { classifyPackageFactory } from "./package-factory.js";
+
+export type AppExtensionProjectionReason =
+  | "package-factory"
+  | "ambiguous-factory-binding"
+  | "opaque-plugin-export"
+  | "unsupported-app-extensions-declaration"
+  | "unsupported-plugin-shape"
+  | "dynamic-app-extension"
+  | "low-confidence-app-extension";
+
 export type ExtensionSourceKind =
   | "setup"
   | "onReady"
@@ -54,6 +65,10 @@ export interface ProjectIndex {
   serviceEntries: ServiceIndexEntry[];
   appExtensions: AppExtensionIndexEntry[];
   appExtensionIncompleteFiles?: string[];
+  appExtensionProjectionReasons?: ReadonlyMap<
+    string,
+    ReadonlySet<AppExtensionProjectionReason>
+  >;
 }
 
 const LIFECYCLE_METHODS: Array<Exclude<ExtensionSourceKind, "declaration">> = [
@@ -102,6 +117,10 @@ export function buildProjectIndexFromSourceView(
     .sort((a, b) => a.serviceKey.localeCompare(b.serviceKey));
 
   const appExtensionIncompleteFiles: string[] = [];
+  const appExtensionProjectionReasons = new Map<
+    string,
+    ReadonlySet<AppExtensionProjectionReason>
+  >();
   const appExtensions = view
     .list({ rootId, roles: ["plugin"] })
     .flatMap((record) => {
@@ -117,7 +136,10 @@ export function buildProjectIndexFromSourceView(
         );
       }
       const scan = scanAppExtensions(filePath, paths.appExtensionsDts, source);
-      if (scan.incomplete) appExtensionIncompleteFiles.push(filePath);
+      if (scan.reasons.size > 0) {
+        appExtensionIncompleteFiles.push(filePath);
+        appExtensionProjectionReasons.set(filePath, scan.reasons);
+      }
       return scan.entries;
     })
     .sort((a, b) => a.propertyKey.localeCompare(b.propertyKey));
@@ -127,6 +149,7 @@ export function buildProjectIndexFromSourceView(
     serviceEntries,
     appExtensions,
     appExtensionIncompleteFiles,
+    appExtensionProjectionReasons,
   };
 }
 
@@ -134,10 +157,13 @@ function scanAppExtensions(
   pluginFile: string,
   generatedFilePath: string,
   source: string,
-): { entries: AppExtensionIndexEntry[]; incomplete: boolean } {
+): {
+  entries: AppExtensionIndexEntry[];
+  reasons: Set<AppExtensionProjectionReason>;
+} {
   const program = parseSourceSyntax(pluginFile, source);
   const entries: AppExtensionIndexEntry[] = [];
-  let incomplete = false;
+  const reasons = new Set<AppExtensionProjectionReason>();
   const factories = new Map<string, string>();
   for (const node of program.body) {
     if (node.type !== "ImportDeclaration" || node.source.value !== "vextjs")
@@ -192,12 +218,12 @@ function scanAppExtensions(
         init.callee.type !== "Identifier" ||
         factories.get(init.callee.name) !== "defineAppExtensions"
       ) {
-        incomplete = true;
+        reasons.add("unsupported-app-extensions-declaration");
         continue;
       }
       const type = init.typeArguments?.params[0];
       if (type?.type !== "TSTypeLiteral") {
-        incomplete = true;
+        reasons.add("unsupported-app-extensions-declaration");
         continue;
       }
       for (const member of type.members) {
@@ -205,12 +231,12 @@ function scanAppExtensions(
           member.type !== "TSPropertySignature" &&
           member.type !== "TSMethodSignature"
         ) {
-          incomplete = true;
+          reasons.add("unsupported-app-extensions-declaration");
           continue;
         }
         const key = !member.computed ? keyOf(member.key) : undefined;
         if (!key) {
-          incomplete = true;
+          reasons.add("unsupported-app-extensions-declaration");
           continue;
         }
         entries.push({
@@ -260,19 +286,23 @@ function scanAppExtensions(
       factories.get(value.callee.name) === "definePlugin"
     ) {
       const argument = value.arguments[0];
-      if (!argument || argument.type === "SpreadElement") {
-        incomplete = true;
+      const plugin = argument && unwrap(argument);
+      if (plugin?.type !== "ObjectExpression") {
+        reasons.add("unsupported-plugin-shape");
         continue;
       }
-      value = unwrap(argument);
+      value = plugin;
     }
     if (value.type !== "ObjectExpression") {
-      incomplete = true;
+      reasons.add(
+        classifyPackageFactory(program, node.declaration) ??
+          "opaque-plugin-export",
+      );
       continue;
     }
     for (const property of value.properties) {
       if (property.type !== "Property") {
-        incomplete = true;
+        reasons.add("unsupported-plugin-shape");
         continue;
       }
       const lifecycle = !property.computed ? keyOf(property.key) : undefined;
@@ -287,17 +317,17 @@ function scanAppExtensions(
         fn.type !== "FunctionExpression" &&
         fn.type !== "ArrowFunctionExpression"
       ) {
-        incomplete = true;
+        reasons.add("unsupported-plugin-shape");
         continue;
       }
       if (!fn.body) {
-        incomplete = true;
+        reasons.add("unsupported-plugin-shape");
         continue;
       }
       const body = fn.body;
       const app = fn.params[0];
       if (app?.type !== "Identifier") {
-        incomplete = true;
+        reasons.add("unsupported-plugin-shape");
         continue;
       }
       const bindings = new Map<string, SyntaxNode>();
@@ -320,7 +350,7 @@ function scanAppExtensions(
           unwrap(current.init).type === "Identifier" &&
           (unwrap(current.init) as { name: string }).name === app.name
         )
-          incomplete = true;
+          reasons.add("dynamic-app-extension");
         if (current.type === "CallExpression") {
           const frameworkCall =
             current.callee.type === "MemberExpression" &&
@@ -329,7 +359,7 @@ function scanAppExtensions(
             !current.callee.computed;
           for (const argument of current.arguments)
             for (const reference of sourceValueReferences(argument)) {
-              if (reference === app.name) incomplete = true;
+              if (reference === app.name) reasons.add("dynamic-app-extension");
               if (
                 !frameworkCall &&
                 bindings.has(reference) &&
@@ -367,7 +397,7 @@ function scanAppExtensions(
             }
           }
       }
-      if (mutable.has(app.name)) incomplete = true;
+      if (mutable.has(app.name)) reasons.add("dynamic-app-extension");
       const infer = (
         input: SyntaxNode,
         visited = new Set<string>(),
@@ -464,7 +494,7 @@ function scanAppExtensions(
               argument.type === "Identifier" && argument.name === app.name,
           )
         )
-          incomplete = true;
+          reasons.add("dynamic-app-extension");
         if (
           call.type !== "CallExpression" ||
           call.callee.type !== "MemberExpression" ||
@@ -473,7 +503,7 @@ function scanAppExtensions(
         )
           return;
         if (call.callee.computed) {
-          incomplete = true;
+          reasons.add("dynamic-app-extension");
           return;
         }
         const method = !call.callee.computed
@@ -486,7 +516,7 @@ function scanAppExtensions(
             ? keyNode.value
             : undefined;
         if (!key) {
-          incomplete = true;
+          reasons.add("dynamic-app-extension");
           return;
         }
         if (declared.has(key)) return;
@@ -508,7 +538,8 @@ function scanAppExtensions(
           argument && argument.type !== "SpreadElement" && !conditional
             ? infer(argument)
             : { type: "unknown", confidence: "low" as const };
-        if (inferred.confidence === "low") incomplete = true;
+        if (inferred.confidence === "low")
+          reasons.add("low-confidence-app-extension");
         entries.push({
           pluginFile,
           propertyKey: key,
@@ -519,5 +550,5 @@ function scanAppExtensions(
       });
     }
   }
-  return { entries, incomplete };
+  return { entries, reasons };
 }

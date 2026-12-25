@@ -1,8 +1,13 @@
 import { existsSync } from "node:fs";
 import { join, relative, win32 } from "node:path";
 
-import { runTypegen } from "../../tooling/typegen/index.js";
+import {
+  runTypegenForCli,
+  type TypegenProjectionWarning,
+  type TypegenResult,
+} from "../../tooling/typegen/index.js";
 import { runLocalTsc } from "./local-tsc.js";
+import { logTypegenWarnings } from "./typegen-warnings.js";
 
 export type TsDiagnosticsMode = "blocking" | "async" | "skip";
 
@@ -39,14 +44,19 @@ export async function runDevPreflight(
     logTypegenDetails = true,
   } = options;
 
-  const typegenResult = await runTypegen({
+  const { result: typegenResult, projectionWarnings } = await runTypegenForCli({
     rootDir,
     generateServices: true,
     generateAppExtensions: true,
     generateShim: language === "ts",
   });
 
-  logTypegenResult(rootDir, typegenResult, { logDetails: logTypegenDetails });
+  logTypegenResult(
+    rootDir,
+    typegenResult,
+    projectionWarnings,
+    logTypegenDetails,
+  );
 
   if (!typegenResult.ok) {
     console.error(
@@ -120,10 +130,11 @@ function logTypeScriptDiagnostics(
 
 function logTypegenResult(
   rootDir: string,
-  result: Awaited<ReturnType<typeof runTypegen>>,
-  options: { logDetails: boolean },
+  result: TypegenResult,
+  projectionWarnings: readonly TypegenProjectionWarning[],
+  logDetails: boolean,
 ): void {
-  if (options.logDetails) {
+  if (logDetails) {
     for (const file of result.files) {
       if (file.status === "written") {
         console.log(
@@ -139,12 +150,15 @@ function logTypegenResult(
     }
   }
 
-  for (const warning of result.warnings) {
-    console.warn(`[vext dev] typegen warning: ${warning}`);
-  }
+  logTypegenWarnings(
+    "[vext dev] typegen",
+    result.warnings,
+    projectionWarnings,
+    logDetails,
+  );
 
   for (const diagnostic of result.diagnostics) {
-    if (diagnostic.level === "info" && !options.logDetails) {
+    if (diagnostic.level === "info" && !logDetails) {
       continue;
     }
     const logger = diagnostic.level === "error" ? console.error : console.log;

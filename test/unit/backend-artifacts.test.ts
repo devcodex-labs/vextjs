@@ -5,7 +5,11 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { BuildCompiler } from "../../src/lib/build/build-compiler.js";
 import { DevCompiler } from "../../src/lib/dev/compiler.js";
-import { ARTIFACT_MANIFEST_FILE } from "../../src/lib/project/artifact-manifest.js";
+import {
+  ARTIFACT_JOURNAL_FILE,
+  ARTIFACT_MANIFEST_FILE,
+  ArtifactError,
+} from "../../src/lib/project/artifact-manifest.js";
 
 let root: string;
 let srcDir: string;
@@ -126,6 +130,34 @@ describe("backend artifact consumers", () => {
       expect(fs.readFileSync(path.join(root, ARTIFACT_MANIFEST_FILE))).toEqual(
         manifest,
       );
+    },
+  );
+
+  it.each(["dist", ".vext/dev"])(
+    "keeps the production build conflict error shape for %s",
+    async (directory) => {
+      const outDir = path.join(root, directory);
+      const build = new BuildCompiler({ rootDir: root, srcDir, outDir });
+      expect((await build.build()).success).toBe(true);
+      const manifestPath = path.join(root, ARTIFACT_MANIFEST_FILE);
+      const manifest = fs.readFileSync(manifestPath);
+      write(`${directory}/index.js`, "external edit");
+
+      const error: unknown = await build.build().catch((err: unknown) => err);
+      expect.soft(error).toMatchObject({
+        name: "ArtifactError",
+        code: "VEXT_OUTPUT_CONFLICT",
+        message: `[vextjs] VEXT_OUTPUT_CONFLICT: Output changed outside its recorded producer: ${directory}/index.js. Preserve or move the conflicting file before retrying; no forced overwrite was performed.`,
+      });
+      expect.soft(Object.getPrototypeOf(error)).toBe(ArtifactError.prototype);
+      expect
+        .soft(Object.keys(error as ArtifactError).sort())
+        .toEqual(["code", "name"]);
+      expect(fs.readFileSync(path.join(outDir, "index.js"), "utf8")).toBe(
+        "external edit",
+      );
+      expect(fs.readFileSync(manifestPath)).toEqual(manifest);
+      expect(fs.existsSync(path.join(root, ARTIFACT_JOURNAL_FILE))).toBe(false);
     },
   );
 
