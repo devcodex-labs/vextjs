@@ -3,8 +3,7 @@ import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import ts from "typescript";
-import { checkMcpConsumerTypes } from "../../helpers/mcp-consumer-types.js";
+import { checkMcpConsumerTypesInChild } from "../../helpers/source-type-check.mjs";
 import { DEPENDENCY_KNOWLEDGE } from "../../../src/assistant/knowledge/index.js";
 import { inspectKnowledgeDependencies } from "../../../src/assistant/knowledge/context.js";
 import { parseMcpToolInput } from "../../../src/assistant/contracts.js";
@@ -73,17 +72,20 @@ describe("versioned dependency knowledge consumers", () => {
     ).toBe(false);
   });
 
-  it("typechecks the published examples and their real imports without declaring replacement database APIs", () => {
+  it("typechecks the published examples and their real imports without declaring replacement database APIs", async ({
+    signal,
+  }) => {
     const files = exampleFiles();
     expect(files.size).toBeGreaterThanOrEqual(4);
-    const errors = checkMcpConsumerTypes(files).map(
-      (d) =>
-        `${d.file?.fileName}: TS${d.code}: ${ts.flattenDiagnosticMessageText(d.messageText, "\n")}`,
-    );
+    const errors = (
+      await checkMcpConsumerTypesInChild(repository, files, signal)
+    ).map((d) => `${d.fileName}: TS${d.code}: ${d.message}`);
     expect(errors).toEqual([]);
   });
 
-  it("rejects the former two-argument pagination and incorrect return property through native types", () => {
+  it("rejects the former two-argument pagination and incorrect return property through native types", async ({
+    signal,
+  }) => {
     const files = exampleFiles();
     const service = [...files.keys()].find((file) =>
       file.endsWith("/services/posts.ts"),
@@ -93,15 +95,11 @@ describe("versioned dependency knowledge consumers", () => {
       files.get(service)!.replace("result.items", "result.data") +
         '\nexport function wrong(app: VextApp) { return app.db!.model("posts").findPage({}, { limit: 20 }); }\n',
     );
-    const errors = checkMcpConsumerTypes(files).filter(
-      (d) => d.file?.fileName.replaceAll("\\", "/") === service,
-    );
+    const errors = (
+      await checkMcpConsumerTypesInChild(repository, files, signal)
+    ).filter((d) => d.fileName?.replaceAll("\\", "/") === service);
     expect(
-      errors.some(
-        (d) =>
-          d.code === 2339 &&
-          ts.flattenDiagnosticMessageText(d.messageText, " ").includes("data"),
-      ),
+      errors.some((d) => d.code === 2339 && d.message.includes("data")),
     ).toBe(true);
     expect(errors.some((d) => d.code === 2554)).toBe(true);
   });

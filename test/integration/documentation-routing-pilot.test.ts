@@ -4,7 +4,7 @@ import { mkdir, mkdtemp, readFile, rm } from "node:fs/promises";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { writeFile } from "node:fs/promises";
-import ts from "typescript";
+import { checkDocumentationExampleTypes } from "../helpers/source-type-check.mjs";
 import { buildRouteIndex } from "../../src/tooling/project-index/scan-routes.js";
 import {
   addRequestCloseHandler,
@@ -34,37 +34,23 @@ async function example(page: string, file: string): Promise<string> {
   return block[1];
 }
 
-function checkTypeScript(sourceFiles: string[], label: string) {
-  const config = ts.readConfigFile(
-    path.join(root, "tsconfig.json"),
-    ts.sys.readFile,
-  );
-  const compilerOptions = ts.convertCompilerOptionsFromJson(
-    config.config.compilerOptions,
-    root,
-  );
-  const program = ts.createProgram(sourceFiles, {
-    ...compilerOptions.options,
-    rootDir: root,
-    declaration: false,
-    noEmit: true,
-    skipLibCheck: true,
-    esModuleInterop: true,
-    baseUrl: root,
-    paths: { vextjs: ["src/index.ts"] },
-  });
-  const diagnostics = ts.getPreEmitDiagnostics(program);
+async function checkTypeScript(
+  sourceFiles: string[],
+  label: string,
+  signal: AbortSignal,
+) {
   expect(
-    ts.formatDiagnosticsWithColorAndContext(diagnostics, {
-      getCurrentDirectory: () => root,
-      getCanonicalFileName: (name) => name,
-      getNewLine: () => "\n",
-    }),
+    await checkDocumentationExampleTypes(root, sourceFiles, false, signal),
     `${label} must typecheck against current public types`,
   ).toBe("");
 }
 
-async function writeExamples(project: string, page: string, files: string[]) {
+async function writeExamples(
+  signal: AbortSignal,
+  project: string,
+  page: string,
+  files: string[],
+) {
   const sourceRoot = path.join(project, "source-contract");
   const sources = [];
   for (const file of files) {
@@ -77,9 +63,10 @@ async function writeExamples(project: string, page: string, files: string[]) {
   // Check the complete documented app once, including cross-file imports.
   // Recreating the framework's type graph for every fragment is expensive
   // under coverage and can exhaust the integration test's runtime budget.
-  checkTypeScript(
+  await checkTypeScript(
     sources.map(({ sourceFile }) => sourceFile),
     page,
+    signal,
   );
   const routeFiles = files.filter((file) => file.startsWith("src/routes/"));
   if (routeFiles.length > 0) {
@@ -126,32 +113,36 @@ async function writeExamples(project: string, page: string, files: string[]) {
 }
 
 describe("Chinese routing documentation executable examples", () => {
-  it("checks the documented frontend options against the exact public type including readonly arrays", async () => {
-    const cache = path.join(root, "node_modules/.cache");
-    await mkdir(cache, { recursive: true });
-    const project = await mkdtemp(path.join(cache, "docs-types-"));
-    try {
-      const markdown = await readFile(
-        path.join(root, "website/docs/zh/api/route-definition.md"),
-        "utf8",
-      );
-      const block = [
-        ...markdown.matchAll(/```(?:typescript|ts)\r?\n([\s\S]*?)```/g),
-      ].find((match) =>
-        match[1]?.startsWith("interface VextRouteFrontendOptions"),
-      )?.[1];
-      expect(block).toBeDefined();
-      const file = path.join(project, "frontend-options.ts");
-      await writeFile(
-        file,
-        `import type { RouteOptions } from "vextjs";\n${block}\ndeclare let documented: VextRouteFrontendOptions;\ndeclare let actual: NonNullable<RouteOptions["frontend"]>;\ndocumented = actual;\nactual = documented;\nconst readonlyOptions = { tags: ["public"], staticParams: [{ id: 1 }] } as const;\nconst accepted: VextRouteFrontendOptions = readonlyOptions;\n`,
-        "utf8",
-      );
-      checkTypeScript([file], "Reference frontend type");
-    } finally {
-      await rm(project, { recursive: true, force: true });
-    }
-  });
+  it(
+    "checks the documented frontend options against the exact public type including readonly arrays",
+    { timeout: 60_000 },
+    async ({ signal }) => {
+      const cache = path.join(root, "node_modules/.cache");
+      await mkdir(cache, { recursive: true });
+      const project = await mkdtemp(path.join(cache, "docs-types-"));
+      try {
+        const markdown = await readFile(
+          path.join(root, "website/docs/zh/api/route-definition.md"),
+          "utf8",
+        );
+        const block = [
+          ...markdown.matchAll(/```(?:typescript|ts)\r?\n([\s\S]*?)```/g),
+        ].find((match) =>
+          match[1]?.startsWith("interface VextRouteFrontendOptions"),
+        )?.[1];
+        expect(block).toBeDefined();
+        const file = path.join(project, "frontend-options.ts");
+        await writeFile(
+          file,
+          `import type { RouteOptions } from "vextjs";\n${block}\ndeclare let documented: VextRouteFrontendOptions;\ndeclare let actual: NonNullable<RouteOptions["frontend"]>;\ndocumented = actual;\nactual = documented;\nconst readonlyOptions = { tags: ["public"], staticParams: [{ id: 1 }] } as const;\nconst accepted: VextRouteFrontendOptions = readonlyOptions;\n`,
+          "utf8",
+        );
+        await checkTypeScript([file], "Reference frontend type", signal);
+      } finally {
+        await rm(project, { recursive: true, force: true });
+      }
+    },
+  );
   it("keeps normal response completion distinct from cancellation and preserves ordinary Error statusCode", () => {
     const request = {};
     const incoming = new AbortController();
@@ -186,13 +177,15 @@ describe("Chinese routing documentation executable examples", () => {
     ).toBe(409);
     expect(normalizeErrorForResponse(new Error("Unknown")).status).toBe(500);
   });
-  it("reproduces the six troubleshooting responses from the documented source", async () => {
+  it("reproduces the six troubleshooting responses from the documented source", async ({
+    signal,
+  }) => {
     const cache = path.join(root, "node_modules/.cache");
     await mkdir(cache, { recursive: true });
     const project = await mkdtemp(path.join(cache, "docs-errors-"));
     let app: Awaited<ReturnType<typeof createTestApp>> | undefined;
     try {
-      await writeExamples(project, "guide/error-handling.md", [
+      await writeExamples(signal, project, "guide/error-handling.md", [
         "src/routes/error-demo.ts",
       ]);
       app = await createTestApp({
@@ -236,13 +229,15 @@ describe("Chinese routing documentation executable examples", () => {
     }
   });
 
-  it("runs the reference factory binding and cache examples", async () => {
+  it("runs the reference factory binding and cache examples", async ({
+    signal,
+  }) => {
     const cache = path.join(root, "node_modules/.cache");
     await mkdir(cache, { recursive: true });
     const project = await mkdtemp(path.join(cache, "docs-reference-"));
     let app: Awaited<ReturnType<typeof createTestApp>> | undefined;
     try {
-      await writeExamples(project, "api/route-definition.md", [
+      await writeExamples(signal, project, "api/route-definition.md", [
         "src/routes/binding-demo.ts",
         "src/routes/cache-demo.ts",
       ]);
@@ -266,13 +261,15 @@ describe("Chinese routing documentation executable examples", () => {
     }
   });
 
-  it("runs documented middleware defaults and route overrides", async () => {
+  it("runs documented middleware defaults and route overrides", async ({
+    signal,
+  }) => {
     const cache = path.join(root, "node_modules/.cache");
     await mkdir(cache, { recursive: true });
     const project = await mkdtemp(path.join(cache, "docs-middleware-"));
     let app: Awaited<ReturnType<typeof createTestApp>> | undefined;
     try {
-      await writeExamples(project, "guide/middleware.md", [
+      await writeExamples(signal, project, "guide/middleware.md", [
         "src/middlewares/audit-log.ts",
         "src/middlewares/response-label.ts",
         "src/config/default.ts",
@@ -296,13 +293,15 @@ describe("Chinese routing documentation executable examples", () => {
     }
   });
 
-  it("runs the documented route-demo and its four expected HTTP results", async () => {
+  it("runs the documented route-demo and its four expected HTTP results", async ({
+    signal,
+  }) => {
     const cache = path.join(root, "node_modules/.cache");
     await mkdir(cache, { recursive: true });
     const project = await mkdtemp(path.join(cache, "docs-routing-"));
     let app: Awaited<ReturnType<typeof createTestApp>> | undefined;
     try {
-      await writeExamples(project, "guide/routing.md", [
+      await writeExamples(signal, project, "guide/routing.md", [
         "src/routes/route-demo.ts",
       ]);
       app = await createTestApp({

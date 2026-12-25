@@ -357,7 +357,7 @@ Cluster 模式启动时，Master 进程会写入 PID 文件（默认 `.vext.pid`
 PID 文件在以下时机自动管理：
 
 - **创建**：Master 启动时
-- **删除**：Master 正常退出时
+- **删除**：Master 正常退出时，包括已取得 PID 文件所有权、首个 Worker 尚未就绪时收到的可处理关闭请求
 - **检测**：启动时检测是否已有运行中的 Cluster
 
 ```typescript

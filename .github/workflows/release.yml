@@ -87,6 +87,10 @@ jobs:
       - name: Build
         run: npm run build
 
+      - name: Verify package documentation source contracts
+        if: matrix.node-version == 22
+        run: npm run verify:docs-contract -- --package-source
+
       - name: Cache MongoDB memory server binary
         uses: actions/cache@v6
         with:
@@ -177,7 +181,7 @@ jobs:
   freeze-candidate:
     name: Freeze immutable release candidate
     runs-on: ubuntu-latest
-    needs: [ci, version-check, docs-build]
+    needs: [ci, version-check]
 
     outputs:
       consumer-commit: ${{ steps.consumer-checkout.outputs.commit }}

@@ -1,78 +1,27 @@
-import path from "node:path";
-import ts from "typescript";
 import { describe, expect, it } from "vitest";
 
-const compilerOptions: ts.CompilerOptions = {
-  target: ts.ScriptTarget.ES2022,
-  module: ts.ModuleKind.NodeNext,
-  moduleResolution: ts.ModuleResolutionKind.NodeNext,
-  strict: true,
-  skipLibCheck: true,
-  noEmit: true,
-  esModuleInterop: true,
-  allowSyntheticDefaultImports: true,
-  noUncheckedIndexedAccess: true,
-  exactOptionalPropertyTypes: true,
-  types: ["node"],
-};
+import { checkVirtualTypeProbe } from "../../helpers/source-type-check.mjs";
 
-function compileTypeProbe(source: string): readonly ts.Diagnostic[] {
-  const root = process.cwd();
-  const fileName = path.join(
-    root,
-    "test",
-    "unit",
-    "plugins",
-    "monsqlize-model-definition-probe.ts",
+function compileTypeProbe(signal: AbortSignal, source: string) {
+  return checkVirtualTypeProbe(
+    process.cwd(),
+    "test/unit/plugins/monsqlize-model-definition-probe.ts",
+    source,
+    signal,
+    true,
   );
-  const normalizedFileName = path.normalize(fileName);
-  const host = ts.createCompilerHost(compilerOptions, true);
-  const readFile = host.readFile.bind(host);
-  const fileExists = host.fileExists.bind(host);
-
-  host.fileExists = (file) =>
-    path.normalize(file) === normalizedFileName || fileExists(file);
-  host.readFile = (file) =>
-    path.normalize(file) === normalizedFileName ? source : readFile(file);
-  host.getSourceFile = (file, languageVersion) => {
-    const text =
-      path.normalize(file) === normalizedFileName ? source : readFile(file);
-    return text === undefined
-      ? undefined
-      : ts.createSourceFile(file, text, languageVersion, true);
-  };
-
-  const program = ts.createProgram([fileName], compilerOptions, host);
-  return ts.getPreEmitDiagnostics(program).filter((diagnostic) => {
-    if (!diagnostic.file) return false;
-    const diagnosticFileName = path.normalize(diagnostic.file.fileName);
-    return (
-      diagnosticFileName === normalizedFileName ||
-      (diagnostic.code === 2430 &&
-        diagnosticFileName.endsWith(
-          path.normalize("src/lib/plugins/monsqlize/types.ts"),
-        ))
-    );
-  });
-}
-
-function formatDiagnostic(diagnostic: ts.Diagnostic): string {
-  const message = ts.flattenDiagnosticMessageText(diagnostic.messageText, "\n");
-  if (!diagnostic.file || diagnostic.start === undefined) {
-    return message;
-  }
-  const { line, character } = diagnostic.file.getLineAndCharacterOfPosition(
-    diagnostic.start,
-  );
-  return `${diagnostic.file.fileName}:${line + 1}:${character + 1} ${message}`;
 }
 
 // Source compilation has a separate budget from runtime behavior tests.
 const compileBudget = { timeout: 60_000 };
 
 describe("VextModelDefinition public type", compileBudget, () => {
-  it("accepts documented monSQLize schema, hooks and options shapes", () => {
-    const diagnostics = compileTypeProbe(`
+  it("accepts documented monSQLize schema, hooks and options shapes", async ({
+    signal,
+  }) => {
+    const diagnostics = await compileTypeProbe(
+      signal,
+      `
 import type { VextModelDefinition } from "../../../src/lib/plugins/monsqlize/types.js";
 
 const docStyleModel = {
@@ -137,15 +86,20 @@ void docStyleModel;
 void factoryStyleModel;
 void invalidHookModel;
 void invalidOptionsModel;
-`);
+`,
+    );
 
-    expect(diagnostics.map(formatDiagnostic)).toEqual([]);
+    expect(diagnostics).toEqual([]);
   });
 });
 
 describe("MonSQLizeDatabaseConfig public type", compileBudget, () => {
-  it("accepts documented Redis cache uri and rejects misspelled connection fields", () => {
-    const diagnostics = compileTypeProbe(`
+  it("accepts documented Redis cache uri and rejects misspelled connection fields", async ({
+    signal,
+  }) => {
+    const diagnostics = await compileTypeProbe(
+      signal,
+      `
 import type { MonSQLizeDatabaseConfig } from "../../../src/lib/plugins/monsqlize/types.js";
 
 const docStyleRedisCache = {
@@ -184,13 +138,18 @@ const invalidRedisCache = {
 void docStyleRedisCache;
 void legacyRedisCache;
 void invalidRedisCache;
-`);
+`,
+    );
 
-    expect(diagnostics.map(formatDiagnostic)).toEqual([]);
+    expect(diagnostics).toEqual([]);
   });
 
-  it("exposes controlled 3.3.0 options and preserves the raw-instance capability boundary", () => {
-    const diagnostics = compileTypeProbe(`
+  it("exposes controlled 3.3.0 options and preserves the raw-instance capability boundary", async ({
+    signal,
+  }) => {
+    const diagnostics = await compileTypeProbe(
+      signal,
+      `
 import { defineModel, Model } from "monsqlize";
 import type {
   MonSQLizeDatabaseConfig,
@@ -331,8 +290,9 @@ void database;
 void protectedOptions;
 void unknownOptions;
 void assertDescriptorInference;
-`);
+`,
+    );
 
-    expect(diagnostics.map(formatDiagnostic)).toEqual([]);
+    expect(diagnostics).toEqual([]);
   });
 });

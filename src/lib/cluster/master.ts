@@ -189,6 +189,7 @@ export class ClusterMaster extends EventEmitter {
 
   /** 是否正在优雅关闭 */
   private isShuttingDown = false;
+  private shutdownTask?: Promise<void>;
 
   /** 是否正在执行 Rolling Restart */
   private isReloading = false;
@@ -288,10 +289,10 @@ export class ClusterMaster extends EventEmitter {
    *   1. 计算 Worker 数量
    *   2. 设置进程标题
    *   3. 写入 PID 文件
-   *   4. 配置 cluster 调度策略
-   *   5. 串行 fork Worker（首个失败 Fail Fast）
+   *   4. 注册 OS 信号及 IPC 关闭处理
+   *   5. 配置 cluster 调度策略
    *   6. 注册 Worker exit 事件
-   *   7. 注册 OS 信号处理
+   *   7. 串行 fork Worker（首个失败 Fail Fast）
    *   8. 启动健康检查（如果启用）
    *
    * @throws 首个 Worker 启动失败时抛出错误
@@ -308,6 +309,9 @@ export class ClusterMaster extends EventEmitter {
     if (!pidResult.ok) {
       throw new Error(`[cluster] ${pidResult.error}`);
     }
+
+    // Cancellation owns cleanup as soon as this Master owns the PID file.
+    this.registerShutdownSignals();
 
     // Ordinary Cluster uses Node's shared-listener policy. IP mode owns TCP ingress.
     if (this.config.sticky === "none") {
@@ -348,6 +352,7 @@ export class ClusterMaster extends EventEmitter {
           this.config.listen.host,
         );
       } catch (error) {
+        if (this.shutdownTask) return this.shutdownTask;
         this.startupFailed = true;
         this.isStarting = false;
         this.cleanup();
@@ -355,6 +360,7 @@ export class ClusterMaster extends EventEmitter {
       }
     }
 
+    if (this.shutdownTask) return this.shutdownTask;
     if (shouldLogStartupLifecycle()) {
       console.log(
         `[cluster] master ${process.pid} starting ${this.workerCount} workers`,
@@ -380,6 +386,7 @@ export class ClusterMaster extends EventEmitter {
       try {
         await this.forkWorker({ slotId: i });
       } catch (err) {
+        if (this.shutdownTask) return this.shutdownTask;
         if (i === 0) {
           // 首个 Worker 失败 → Fail Fast
           console.error(
@@ -395,11 +402,13 @@ export class ClusterMaster extends EventEmitter {
           `[cluster] worker ${i + 1} failed to start: ${(err as Error).message}`,
         );
       }
+      if (this.shutdownTask) return this.shutdownTask;
     }
 
     try {
       await this.jobs.activateInitial();
     } catch (error) {
+      if (this.shutdownTask) return this.shutdownTask;
       this.startupFailed = true;
       this.jobs.stop();
       const exits: Promise<void>[] = [];
@@ -409,13 +418,14 @@ export class ClusterMaster extends EventEmitter {
         exits.push(this.disposeCandidate(worker));
       }
       await Promise.allSettled(exits);
+      if (this.shutdownTask) return this.shutdownTask;
       this.isStarting = false;
       this.cleanup();
       throw error;
     }
 
-    // ── 注册 OS 信号处理 ──────────────────────────────────
-    this.registerSignals();
+    if (this.shutdownTask) return this.shutdownTask;
+    this.registerReloadSignals();
 
     // ── 启动健康检查 ──────────────────────────────────────
     if (this.config.healthCheck.enabled) {
@@ -449,6 +459,14 @@ export class ClusterMaster extends EventEmitter {
   async gracefulShutdown(trigger: string, exitCode = 0): Promise<void> {
     if (this.isShuttingDown) return;
     this.isShuttingDown = true;
+    this.shutdownTask = this.finishShutdown(trigger, exitCode);
+    return this.shutdownTask;
+  }
+
+  private async finishShutdown(
+    trigger: string,
+    exitCode: number,
+  ): Promise<void> {
     this.jobs.stop();
     this.dispatcher?.beginShutdown();
     for (const timer of this.pendingRestarts) clearTimeout(timer);
@@ -458,9 +476,6 @@ export class ClusterMaster extends EventEmitter {
 
     // 停止健康检查
     this.stopHealthCheck();
-
-    // 移除信号处理器
-    this.removeSignalHandlers();
 
     // 通知所有 Worker 关闭
     const promises: Promise<void>[] = [];
@@ -805,6 +820,11 @@ export class ClusterMaster extends EventEmitter {
         if (old) old.state = "draining";
       }
       if (this.jobs.isInitialized) await this.jobs.activate(worker);
+      if (this.isShuttingDown) {
+        throw new Error(
+          `worker ${worker.id} stopped before activation completed`,
+        );
+      }
       this.ownedStartupWorkerIds.delete(worker.id);
       this.capacityLossEmitted = false;
 
@@ -815,7 +835,12 @@ export class ClusterMaster extends EventEmitter {
 
       return worker;
     } catch (error) {
-      if (candidate && !this.exitedWorkers.has(candidate)) {
+      // Once shutdown starts, its drain owns candidates already in the worker map.
+      if (
+        candidate &&
+        !this.isShuttingDown &&
+        !this.exitedWorkers.has(candidate)
+      ) {
         try {
           await this.disposeCandidate(candidate);
         } catch (cleanupError) {
@@ -850,7 +875,7 @@ export class ClusterMaster extends EventEmitter {
       const timeout = setTimeout(() => {
         if (settled) return;
         settled = true;
-        this.terminateUnreadyWorker(worker);
+        if (!this.isShuttingDown) this.terminateUnreadyWorker(worker);
         cleanup();
         reject(
           new Error(
@@ -869,9 +894,12 @@ export class ClusterMaster extends EventEmitter {
           return;
         }
         this.preparedWorkers.add(worker);
-        if (this.workers.get(worker.id)?.state === "stopping") {
+        if (
+          this.isShuttingDown ||
+          this.workers.get(worker.id)?.state === "stopping"
+        ) {
           settled = true;
-          // forkWorker owns cleanup; appReady candidates must get onClose.
+          // The active shutdown or fork owner must let appReady workers close.
           cleanup();
           reject(new Error(`worker ${worker.id} stopped before ready`));
           return;
@@ -1269,42 +1297,32 @@ export class ClusterMaster extends EventEmitter {
 
   // ── 信号处理 ──────────────────────────────────────────────
 
-  /**
-   * registerSignals — 注册 OS 信号处理器
-   *
-   * | 信号     | 行为           |
-   * |---------|---------------|
-   * | SIGTERM | 优雅关闭       |
-   * | SIGINT  | 同 SIGTERM     |
-   * | SIGHUP  | Rolling Restart |
-   * | SIGUSR2 | 同 SIGHUP      |
-   *
-   * Windows 不支持 SIGHUP / SIGUSR2，仅注册 SIGTERM / SIGINT。
-   */
-  private registerSignals(): void {
-    process.on("message", this.onParentMessage);
-    const registerHandler = (signal: string, handler: () => void) => {
-      process.on(signal, handler);
-      this.signalHandlers.push({ signal, handler });
-    };
+  private registerSignal(signal: string, handler: () => void): void {
+    process.on(signal, handler);
+    this.signalHandlers.push({ signal, handler });
+  }
 
-    registerHandler("SIGTERM", () => {
+  private registerShutdownSignals(): void {
+    process.on("message", this.onParentMessage);
+    this.registerSignal("SIGTERM", () => {
       this.gracefulShutdown("SIGTERM").catch((err) => {
         console.error(`[cluster] shutdown error: ${(err as Error).message}`);
         process.exit(1);
       });
     });
 
-    registerHandler("SIGINT", () => {
+    this.registerSignal("SIGINT", () => {
       this.gracefulShutdown("SIGINT").catch((err) => {
         console.error(`[cluster] shutdown error: ${(err as Error).message}`);
         process.exit(1);
       });
     });
+  }
 
+  private registerReloadSignals(): void {
     // Windows 不支持 SIGHUP / SIGUSR2
     if (process.platform !== "win32") {
-      registerHandler("SIGHUP", () => {
+      this.registerSignal("SIGHUP", () => {
         this.rollingRestart("SIGHUP").catch((err) => {
           console.error(
             `[cluster] rolling restart error: ${(err as Error).message}`,
@@ -1312,7 +1330,7 @@ export class ClusterMaster extends EventEmitter {
         });
       });
 
-      registerHandler("SIGUSR2", () => {
+      this.registerSignal("SIGUSR2", () => {
         this.rollingRestart("SIGUSR2").catch((err) => {
           console.error(
             `[cluster] rolling restart error: ${(err as Error).message}`,

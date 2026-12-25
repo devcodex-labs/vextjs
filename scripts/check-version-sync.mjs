@@ -1,12 +1,13 @@
 #!/usr/bin/env node
 
-import { readFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { classifyReleaseVersion } from "./release-channel.mjs";
 
 const scriptDir = path.dirname(fileURLToPath(import.meta.url));
 const defaultProjectRoot = path.resolve(scriptDir, "..");
+const capabilitiesPath = "website/docs/public/capabilities.json";
 
 function addCheck(checks, ok, description, detail) {
   checks.push({ ok, description, ...(detail ? { detail } : {}) });
@@ -42,6 +43,12 @@ export function validateVersionContract(input) {
     lockVersion === packageVersion && lockRootVersion === packageVersion,
     "package-lock.json matches package.json",
     `top=${lockVersion ?? "missing"}, root=${lockRootVersion ?? "missing"}`,
+  );
+  addCheck(
+    checks,
+    packageRelease !== undefined &&
+      input.capabilitiesVersion === packageVersion,
+    `${capabilitiesPath} version matches package.json`,
   );
   addCheck(
     checks,
@@ -157,6 +164,9 @@ export function readVersionContract(
   const packageLock = readJson(projectRoot, "package-lock.json");
   return {
     packageVersion: packageJson.version,
+    capabilitiesVersion: parseCapabilities(
+      readText(projectRoot, capabilitiesPath),
+    )?.version,
     lockVersion: packageLock.version,
     lockRootVersion: packageLock.packages?.[""]?.version,
     channels: readJson(projectRoot, "website/version-channels.json"),
@@ -180,17 +190,78 @@ export function readVersionContract(
   };
 }
 
+function parseCapabilities(text) {
+  try {
+    return JSON.parse(text);
+  } catch {
+    throw new Error(`${capabilitiesPath} must be valid JSON`);
+  }
+}
+
+export function syncCapabilitiesVersion(
+  projectRoot = defaultProjectRoot,
+  release = false,
+) {
+  const input = readVersionContract(projectRoot, release);
+  if (!classifyOrUndefined(input.capabilitiesVersion)) {
+    throw new Error(
+      `${capabilitiesPath} must have a valid framework version to synchronize`,
+    );
+  }
+
+  const result = validateVersionContract({
+    ...input,
+    capabilitiesVersion: input.packageVersion,
+  });
+  if (result.errors.length > 0) {
+    throw new Error(
+      result.errors.map(({ description }) => description).join("\n"),
+    );
+  }
+  if (input.capabilitiesVersion === input.packageVersion) return false;
+
+  // Update the canonical top-level member without reformatting authored content.
+  const text = readText(projectRoot, capabilitiesPath);
+  const field = /^(  "version":[ \t]*)"[^"\r\n]*"(?=[ \t]*,?[ \t]*\r?$)/gmu;
+  const updated = text.replace(
+    field,
+    (_, key) => key + JSON.stringify(input.packageVersion),
+  );
+  if (
+    [...text.matchAll(field)].length !== 1 ||
+    parseCapabilities(text)?.version !== input.capabilitiesVersion ||
+    parseCapabilities(updated)?.version !== input.packageVersion
+  ) {
+    throw new Error(`Cannot isolate the version field in ${capabilitiesPath}`);
+  }
+  writeFileSync(path.join(projectRoot, capabilitiesPath), updated);
+  return true;
+}
+
 export function runVersionCheck(args = process.argv.slice(2)) {
-  const unknown = args.filter((arg) => arg !== "--release");
+  const unknown = args.filter(
+    (arg) => !["--release", "--sync-capabilities"].includes(arg),
+  );
   if (unknown.length > 0) {
     console.error(`ERROR: unknown argument(s): ${unknown.join(", ")}`);
     return 1;
   }
 
-  const input = readVersionContract(
-    defaultProjectRoot,
-    args.includes("--release"),
-  );
+  const release = args.includes("--release");
+  let input;
+  try {
+    if (args.includes("--sync-capabilities")) {
+      const updated = syncCapabilitiesVersion(defaultProjectRoot, release);
+      console.log(
+        `${capabilitiesPath}: ${updated ? "updated" : "already synchronized"}`,
+      );
+      return 0;
+    }
+    input = readVersionContract(defaultProjectRoot, release);
+  } catch (error) {
+    console.error(`ERROR: ${error.message}`);
+    return 1;
+  }
   const result = validateVersionContract(input);
   console.log(
     `Version contract mode: ${input.release ? "release" : "development"}`,

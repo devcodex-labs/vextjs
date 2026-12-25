@@ -385,6 +385,15 @@ If you want to contribute a new adapter:
 
 ---
 
+## Release preparation
+
+Use `npm run release:sync-capabilities` to copy the root package version into
+`website/docs/public/capabilities.json` after preparing the existing release
+channel and lockfile. The version gate checks the result without changing files.
+Package and website admission report separately in CI. The `CI ✅` status
+continues to require both, and standalone release preflight runs the full site
+checks alongside package checks.
+
 ## Framework and MCP maintenance contract
 
 Every requirement, dependency upgrade, behavior change or bug fix must assess its public API, configuration, CLI, directory roles, documentation, examples and tests together. Run `npm run verify:public-surface`; adding/removing an unmapped public item fails. The documentation gate includes the same check. Update a mapping only after checking its behavior and limits, never merely to silence the gate.

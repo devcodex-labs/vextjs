@@ -4,6 +4,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
 import { classifyReleaseVersion } from "./release-channel.mjs";
+import { isPackagePublicationJob } from "./release-entry.mjs";
 import {
   assertPublishable,
   resolveDocsRollout,
@@ -262,6 +263,13 @@ if (finalMode) {
   }
 }
 
+// Only the tagged publication job with a verified candidate uses package-only
+// checks. Standalone source and final preflight still validate the whole website.
+const packagePublication =
+  finalMode &&
+  candidateReceiptVerification !== undefined &&
+  externalArtifactSha256 !== undefined &&
+  isPackagePublicationJob(process.env, pkg.version);
 const npm = "npm";
 const coverageArgs = ["run", "test:cov"];
 // Match main CI's worker cap for coverage on GitHub-hosted release runners.
@@ -297,7 +305,15 @@ const checks = [
   ["schema-dsl v3 boundary", npm, ["run", "verify:schema-v3"]],
   ["exports and adapter startup", npm, ["run", "test:audit"]],
   ["CLI smoke", process.execPath, ["dist/cli/index.js", "--help"]],
-  ["documentation source contract", npm, ["run", "verify:docs-contract"]],
+  [
+    "documentation source contract",
+    npm,
+    [
+      "run",
+      "verify:docs-contract",
+      ...(packagePublication ? ["--", "--package-source"] : []),
+    ],
+  ],
   [
     "production dependency audit",
     npm,
@@ -323,33 +339,35 @@ if (finalMode && candidateReceiptVerification) {
   }
 }
 
-const websiteModules = path.join(root, "website", "node_modules");
-if (!existsSync(websiteModules)) {
+if (!packagePublication) {
+  const websiteModules = path.join(root, "website", "node_modules");
+  if (!existsSync(websiteModules)) {
+    run(
+      "website dependency install",
+      npm,
+      ["ci", "--ignore-scripts"],
+      path.join(root, "website"),
+    );
+  }
   run(
-    "website dependency install",
+    "website production dependency audit",
     npm,
-    ["ci", "--ignore-scripts"],
+    ["audit", "--omit=dev", "--audit-level=high"],
     path.join(root, "website"),
   );
+  run(
+    "website build",
+    npm,
+    ["run", "build:publish", "--", "--rollout=final"],
+    path.join(root, "website"),
+  );
+  run("rendered documentation contract", npm, [
+    "run",
+    "verify:docs-contract",
+    "--",
+    "--rendered",
+  ]);
 }
-run(
-  "website production dependency audit",
-  npm,
-  ["audit", "--omit=dev", "--audit-level=high"],
-  path.join(root, "website"),
-);
-run(
-  "website build",
-  npm,
-  ["run", "build:publish", "--", "--rollout=final"],
-  path.join(root, "website"),
-);
-run("rendered documentation contract", npm, [
-  "run",
-  "verify:docs-contract",
-  "--",
-  "--rendered",
-]);
 if (!finalMode) {
   run("pack dry-run", npm, ["pack", "--dry-run", "--json", "--ignore-scripts"]);
 }

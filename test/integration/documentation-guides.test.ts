@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { build } from "esbuild";
-import ts from "typescript";
+import { checkDocumentationExampleTypes } from "../helpers/source-type-check.mjs";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
@@ -16,7 +16,12 @@ import type { VextServerHandle } from "../../src/types/adapter.js";
 const root = process.cwd();
 const cache = path.join(root, "node_modules/.cache");
 
-async function fixture(page: string, sourceFiles?: string[], section?: string) {
+async function fixture(
+  signal: AbortSignal,
+  page: string,
+  sourceFiles?: string[],
+  section?: string,
+) {
   await mkdir(cache, { recursive: true });
   const directory = await mkdtemp(path.join(cache, "docs-guide-"));
   const sourceRoot = path.join(directory, "source");
@@ -60,33 +65,8 @@ async function fixture(page: string, sourceFiles?: string[], section?: string) {
       await writeFile(file, match[1]!, "utf8");
       files.push(file);
     }
-    const config = ts.readConfigFile(
-      path.join(root, "tsconfig.json"),
-      ts.sys.readFile,
-    );
-    const converted = ts.convertCompilerOptionsFromJson(
-      config.config.compilerOptions,
-      root,
-    );
-    const program = ts.createProgram(files, {
-      ...converted.options,
-      rootDir: root,
-      noEmit: true,
-      declaration: false,
-      skipLibCheck: true,
-      baseUrl: root,
-      paths: {
-        vextjs: ["src/index.ts"],
-        "vextjs/adapters/*": ["src/adapters/*/index.ts"],
-      },
-    });
-    const diagnostics = ts.getPreEmitDiagnostics(program);
     expect(
-      ts.formatDiagnosticsWithColorAndContext(diagnostics, {
-        getCurrentDirectory: () => root,
-        getCanonicalFileName: (name) => name,
-        getNewLine: () => "\n",
-      }),
+      await checkDocumentationExampleTypes(root, files, true, signal),
     ).toBe("");
     const indexed = await buildRouteIndex(sourceRoot);
     expect(indexed.length).toBeGreaterThan(0);
@@ -149,8 +129,10 @@ async function fixture(page: string, sourceFiles?: string[], section?: string) {
 const compileBudget = { timeout: 60_000 };
 
 describe("Chinese guide examples from Markdown", compileBudget, () => {
-  it("runs the adapters guide on all built-ins and its custom delegate over HTTP", async () => {
-    const project = await fixture("guide/adapters.md", [
+  it("runs the adapters guide on all built-ins and its custom delegate over HTTP", async ({
+    signal,
+  }) => {
+    const project = await fixture(signal, "guide/adapters.md", [
       "src/config/default.ts",
       "src/routes/adapter-demo.ts",
       "src/adapters/custom.ts",
@@ -215,8 +197,10 @@ describe("Chinese guide examples from Markdown", compileBudget, () => {
       await project.cleanup();
     }
   });
-  it("runs the i18n guide language, fallback, interpolation and validation examples", async () => {
-    const project = await fixture("guide/i18n.md", [
+  it("runs the i18n guide language, fallback, interpolation and validation examples", async ({
+    signal,
+  }) => {
+    const project = await fixture(signal, "guide/i18n.md", [
       "src/config/default.ts",
       "src/locales/zh-CN.ts",
       "src/locales/en-US.ts",
@@ -275,8 +259,10 @@ describe("Chinese guide examples from Markdown", compileBudget, () => {
       await project.cleanup();
     }
   });
-  it("runs the Fetch guide against its documented upstream over real HTTP", async () => {
-    const project = await fixture("guide/fetch.md", [
+  it("runs the Fetch guide against its documented upstream over real HTTP", async ({
+    signal,
+  }) => {
+    const project = await fixture(signal, "guide/fetch.md", [
       "src/config/default.ts",
       "src/routes/fetch-demo.ts",
     ]);
@@ -328,8 +314,10 @@ describe("Chinese guide examples from Markdown", compileBudget, () => {
       await project.cleanup();
     }
   });
-  it("runs the OpenAPI guide and projects its actual route contracts", async () => {
-    const project = await fixture("guide/openapi.md", [
+  it("runs the OpenAPI guide and projects its actual route contracts", async ({
+    signal,
+  }) => {
+    const project = await fixture(signal, "guide/openapi.md", [
       "src/config/default.ts",
       "src/routes/users.ts",
     ]);
@@ -418,8 +406,11 @@ describe("Chinese guide examples from Markdown", compileBudget, () => {
       await project.cleanup();
     }
   });
-  it("runs cache hits, bypasses, vary and tag invalidation from the guide", async () => {
+  it("runs cache hits, bypasses, vary and tag invalidation from the guide", async ({
+    signal,
+  }) => {
     const project = await fixture(
+      signal,
       "guide/cache.md",
       ["src/config/default.ts", "src/routes/cache-demo.ts"],
       "## 两文件完整示例与验证",
@@ -487,8 +478,11 @@ describe("Chinese guide examples from Markdown", compileBudget, () => {
       await project.cleanup();
     }
   });
-  it("runs hook observations and cleanup from the guide", async () => {
+  it("runs hook observations and cleanup from the guide", async ({
+    signal,
+  }) => {
     const project = await fixture(
+      signal,
       "guide/hooks.md",
       [
         "src/config/default.ts",
@@ -537,8 +531,11 @@ describe("Chinese guide examples from Markdown", compileBudget, () => {
       await project.cleanup();
     }
   });
-  it("runs the preload guide before configuration in a fresh Node process", async () => {
+  it("runs the preload guide before configuration in a fresh Node process", async ({
+    signal,
+  }) => {
     const project = await fixture(
+      signal,
       "guide/preload.md",
       [
         "src/preload/01-bootstrap-port.ts",
@@ -582,8 +579,11 @@ describe("Chinese guide examples from Markdown", compileBudget, () => {
       await project.cleanup();
     }
   });
-  it("runs plugin dependencies, middleware, ready and LIFO close from the guide", async () => {
+  it("runs plugin dependencies, middleware, ready and LIFO close from the guide", async ({
+    signal,
+  }) => {
     const project = await fixture(
+      signal,
       "guide/plugins.md",
       [
         "src/config/default.ts",
@@ -647,8 +647,11 @@ describe("Chinese guide examples from Markdown", compileBudget, () => {
       await project.cleanup();
     }
   });
-  it("loads the configuration guide development, production and CLI layers", async () => {
+  it("loads the configuration guide development, production and CLI layers", async ({
+    signal,
+  }) => {
     const project = await fixture(
+      signal,
       "guide/configuration.md",
       [
         "src/config/default.ts",
@@ -717,8 +720,8 @@ describe("Chinese guide examples from Markdown", compileBudget, () => {
       await project.cleanup();
     }
   });
-  it("runs the complete manual quick-start API example", async () => {
-    const project = await fixture("guide/quick-start.md", [
+  it("runs the complete manual quick-start API example", async ({ signal }) => {
+    const project = await fixture(signal, "guide/quick-start.md", [
       "src/config/default.ts",
       "src/routes/index.ts",
       "src/routes/greet.ts",
@@ -746,8 +749,8 @@ describe("Chinese guide examples from Markdown", compileBudget, () => {
       await project.cleanup();
     }
   });
-  it("runs the introduction route and plugin lifecycle", async () => {
-    const project = await fixture("guide/introduction.md", [
+  it("runs the introduction route and plugin lifecycle", async ({ signal }) => {
+    const project = await fixture(signal, "guide/introduction.md", [
       "src/config/default.ts",
       "src/routes/index.ts",
       "src/plugins/user-cache.ts",
@@ -780,8 +783,10 @@ describe("Chinese guide examples from Markdown", compileBudget, () => {
       await project.cleanup();
     }
   });
-  it("runs validation examples with conversion, failure ordering and a Zod adapter", async () => {
-    const project = await fixture("guide/validation.md", [
+  it("runs validation examples with conversion, failure ordering and a Zod adapter", async ({
+    signal,
+  }) => {
+    const project = await fixture(signal, "guide/validation.md", [
       "src/config/default.ts",
       "src/routes/validation.ts",
       "src/routes/translate.ts",
@@ -865,8 +870,10 @@ describe("Chinese guide examples from Markdown", compileBudget, () => {
       await project.cleanup();
     }
   });
-  it("runs the services guide and rejects invalid input before creation", async () => {
-    const project = await fixture("guide/services.md", [
+  it("runs the services guide and rejects invalid input before creation", async ({
+    signal,
+  }) => {
+    const project = await fixture(signal, "guide/services.md", [
       "src/config/default.ts",
       "src/routes/users.ts",
       "src/services/user.ts",
@@ -906,8 +913,10 @@ describe("Chinese guide examples from Markdown", compileBudget, () => {
       await project.cleanup();
     }
   });
-  it("runs the project-structure guide route and service mapping", async () => {
-    const project = await fixture("guide/project-structure.md", [
+  it("runs the project-structure guide route and service mapping", async ({
+    signal,
+  }) => {
+    const project = await fixture(signal, "guide/project-structure.md", [
       "src/config/default.ts",
       "src/routes/users.ts",
       "src/services/user.ts",
@@ -932,8 +941,10 @@ describe("Chinese guide examples from Markdown", compileBudget, () => {
       await project.cleanup();
     }
   });
-  it("runs the uploads guide with required fields and independent limits", async () => {
-    const project = await fixture("guide/uploads.md");
+  it("runs the uploads guide with required fields and independent limits", async ({
+    signal,
+  }) => {
+    const project = await fixture(signal, "guide/uploads.md");
     let app: Awaited<ReturnType<typeof createTestApp>> | undefined;
     const boundary = "docs-upload-boundary";
     function multipart(
@@ -1004,8 +1015,10 @@ describe("Chinese guide examples from Markdown", compileBudget, () => {
       await project.cleanup();
     }
   });
-  it("runs the rate-limit guide defaults, overrides and disabled-global boundary", async () => {
-    const project = await fixture("guide/rate-limit.md");
+  it("runs the rate-limit guide defaults, overrides and disabled-global boundary", async ({
+    signal,
+  }) => {
+    const project = await fixture(signal, "guide/rate-limit.md");
     let app: Awaited<ReturnType<typeof createTestApp>> | undefined;
     try {
       app = await createTestApp({
@@ -1047,8 +1060,8 @@ describe("Chinese guide examples from Markdown", compileBudget, () => {
       await project.cleanup();
     }
   });
-  it("runs the security guide identity and guard flow", async () => {
-    const project = await fixture("guide/security.md");
+  it("runs the security guide identity and guard flow", async ({ signal }) => {
+    const project = await fixture(signal, "guide/security.md");
     let app: Awaited<ReturnType<typeof createTestApp>> | undefined;
     try {
       app = await createTestApp({

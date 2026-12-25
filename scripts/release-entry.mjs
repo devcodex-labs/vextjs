@@ -19,6 +19,19 @@ export function classifyReleaseEntry({ eventName, ref, version }) {
   throw new Error("publication requires a pushed tag matching package.json");
 }
 
+export function isPackagePublicationJob(env, version) {
+  const tag = `refs/tags/v${version}`;
+  return (
+    env.GITHUB_ACTIONS === "true" &&
+    env.GITHUB_EVENT_NAME === "push" &&
+    env.GITHUB_REF_TYPE === "tag" &&
+    env.GITHUB_REF === tag &&
+    env.GITHUB_JOB === "publish" &&
+    env.GITHUB_WORKFLOW_REF ===
+      `devcodex-labs/vextjs/.github/workflows/release.yml@${tag}`
+  );
+}
+
 const invokedPath = process.argv[1]
   ? pathToFileURL(path.resolve(process.argv[1])).href
   : undefined;

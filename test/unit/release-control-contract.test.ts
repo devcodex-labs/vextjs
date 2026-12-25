@@ -2,7 +2,10 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { classifyReleaseVersion } from "../../scripts/release-channel.mjs";
-import { classifyReleaseEntry } from "../../scripts/release-entry.mjs";
+import {
+  classifyReleaseEntry,
+  isPackagePublicationJob,
+} from "../../scripts/release-entry.mjs";
 import { verifyReleaseAncestry } from "../../scripts/verify-release-ancestry.mjs";
 
 function read(relativePath: string): string {
@@ -91,6 +94,31 @@ describe("release control contract", () => {
     );
   });
 
+  it("limits package-only final checks to the canonical tag publication job", () => {
+    const env = {
+      GITHUB_ACTIONS: "true",
+      GITHUB_EVENT_NAME: "push",
+      GITHUB_REF_TYPE: "tag",
+      GITHUB_REF: "refs/tags/v2.2.2",
+      GITHUB_JOB: "publish",
+      GITHUB_WORKFLOW_REF:
+        "devcodex-labs/vextjs/.github/workflows/release.yml@refs/tags/v2.2.2",
+    };
+    expect(isPackagePublicationJob(env, "2.2.2")).toBe(true);
+    for (const field of Object.keys(env)) {
+      expect(
+        isPackagePublicationJob({ ...env, [field]: undefined }, "2.2.2"),
+      ).toBe(false);
+    }
+    expect(
+      isPackagePublicationJob(
+        { ...env, GITHUB_EVENT_NAME: "workflow_dispatch" },
+        "2.2.2",
+      ),
+    ).toBe(false);
+    expect(isPackagePublicationJob(env, "2.2.3")).toBe(false);
+  });
+
   it("maps stable and prerelease SemVer to one channel tuple", () => {
     expect(classifyReleaseVersion("2.0.0")).toEqual({
       version: "2.0.0",
@@ -172,7 +200,7 @@ describe("release control contract", () => {
     const aggregate = jobBlock(release, "aggregate-evidence");
     const publish = jobBlock(release, "publish");
 
-    expect(freeze).toContain("needs: [ci, version-check, docs-build]");
+    expect(freeze).toContain("needs: [ci, version-check]");
     expect(freeze).toContain("repository: devcodex-labs/vextjs-test");
     expect(freeze).toContain(
       "consumer-commit: ${{ steps.consumer-checkout.outputs.commit }}",

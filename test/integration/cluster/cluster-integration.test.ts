@@ -674,6 +674,49 @@ describe("Cluster Integration Tests", () => {
       TEST_TIMEOUT,
     );
 
+    it.each(process.platform === "win32" ? ["IPC"] : ["SIGTERM", "IPC"])(
+      "removes its PID on %s cancellation before the first Worker is ready",
+      async (trigger) => {
+        const pidFile = uniquePidFile();
+        const owner = startMaster(
+          {
+            STUB_WORKERS: "2",
+            STUB_STARTUP_DELAY: "30000",
+            STUB_RELOAD_READY_TIMEOUT: "35000",
+          },
+          pidFile,
+        );
+        await owner.waitForOutput("waiting 30000ms before ready");
+        expect(readPidFileContent(pidFile)).toBe(owner.child.pid);
+
+        const contender = startMaster({ STUB_WORKERS: "1" }, pidFile);
+        expect((await contender.waitForExit(5_000)).exitCode).toBe(1);
+        expect(readPidFileContent(pidFile)).toBe(owner.child.pid);
+
+        if (trigger === "IPC") owner.child.send({ type: "shutdown" });
+        else owner.sendSignal("SIGTERM");
+        const result = await owner.waitForExit(5_000);
+
+        // Inspect the PID before the test cleanup can remove it.
+        expect(pidFileExists(pidFile)).toBe(false);
+        expect(result.exitCode).toBe(0);
+        expect(result.signal).toBeNull();
+        expect(result.allLines.join("\n")).not.toMatch(
+          /event:worker-ready|master started successfully|stub-worker:2/u,
+        );
+
+        const restarted = await startMasterAndWaitReady(
+          { STUB_WORKERS: "1" },
+          pidFile,
+        );
+        expect(readPidFileContent(pidFile)).toBe(restarted.child.pid);
+        restarted.child.send({ type: "shutdown" });
+        expect((await restarted.waitForExit(5_000)).exitCode).toBe(0);
+        expect(pidFileExists(pidFile)).toBe(false);
+      },
+      TEST_TIMEOUT,
+    );
+
     it(
       "Master 优雅关闭后应删除 PID 文件",
       async () => {

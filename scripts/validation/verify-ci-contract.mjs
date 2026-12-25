@@ -173,6 +173,7 @@ requireTokens("package-contracts", jobBlock("package-contracts"), [
   "npm run verify:exports",
   "npm run verify:package-composition",
   "npm run verify:public-surface",
+  "npm run verify:docs-contract -- --package-source",
   "npm run verify:adapters",
 ]);
 
@@ -245,8 +246,21 @@ requireTokens("CI aggregate", jobBlock("ci-ok"), [
   "needs.windows-node22.result",
 ]);
 
+requireTokens("package admission", jobBlock("package-admission"), [
+  "name: Package Admission",
+  'all(.[]; .result == "success")',
+]);
+requireTokens("website admission", jobBlock("website-admission"), [
+  "name: Website Admission",
+  "needs: docs-build",
+  'test "$DOCS_RESULT" = success',
+]);
+requireTokens("release package source", releaseJobBlock("ci"), [
+  "npm run verify:docs-contract -- --package-source",
+]);
+
 requireTokens("release freeze-candidate", releaseJobBlock("freeze-candidate"), [
-  "needs: [ci, version-check, docs-build]",
+  "needs: [ci, version-check]",
   "npm run freeze:release-candidate",
   "repository: devcodex-labs/vextjs-test",
   "consumer-commit: ${{ steps.consumer-checkout.outputs.commit }}",

@@ -349,7 +349,7 @@ When started in Cluster mode, the Master process will write to the PID file (def
 PID files are automatically managed at the following times:
 
 - **Create**: when Master starts
-- **Delete**: When Master exits normally
+- **Delete**: When the Master exits normally, including handled shutdown after claiming the PID file and before the first Worker is ready
 - **Detection**: Detect whether there is a running Cluster at startup
 
 ```typescript

@@ -21,18 +21,22 @@ function script(name: string): string {
   return readFileSync(path.join(process.cwd(), "scripts", name), "utf8");
 }
 
-function deploymentGraph(): Map<string, string[]> {
+function workflowGraph(name = "docs.yml"): Map<string, string[]> {
   const jobs = new Map<string, string[]>();
-  for (const match of workflow("docs.yml").matchAll(
+  for (const match of workflow(name).matchAll(
     /^  ([a-z][a-z-]+):\s*\n([\s\S]*?)(?=^  [a-z][a-z-]+:|$(?![\s\S]))/gmu,
   )) {
-    const dependencies = match[2].match(/^    needs: (.+)$/mu)?.[1];
+    const dependencies = match[2].match(
+      /^    needs:[ \t]*(?:[ \t]*\n[ \t]+)?(\[[^\]]*\]|[^\n]+)$/mu,
+    )?.[1];
     jobs.set(
       match[1],
       dependencies
         ?.trim()
         .replace(/[\[\]]/gu, "")
-        .split(/,\s*/u) ?? [],
+        .split(",")
+        .map((need) => need.trim())
+        .filter(Boolean) ?? [],
     );
   }
   return jobs;
@@ -151,6 +155,53 @@ describe("main CI and deployment workflow contract", () => {
     );
   });
 
+  it("isolates website and package admission while preserving the legacy summary", () => {
+    const graph = workflowGraph("ci.yml");
+    const withWebsiteFailure = blockedByFailure(graph, "docs-build");
+    expect(withWebsiteFailure.has("website-admission")).toBe(true);
+    expect(withWebsiteFailure.has("package-admission")).toBe(false);
+    expect(withWebsiteFailure.has("ci-ok")).toBe(true);
+
+    const packageGates = [
+      "version-check",
+      "lint-typecheck",
+      "unit-tests",
+      "jobs-node24",
+      "integration-tests",
+      "redis-integration",
+      "e2e-tests",
+      "coverage",
+      "package-contracts",
+      "mcp-contracts",
+      "windows-node22",
+      "frontend-browser",
+    ];
+    expect(graph.get("package-admission")).toEqual(packageGates);
+    expect(workflow("ci.yml")).toContain(`length == ${packageGates.length}`);
+    for (const gate of packageGates) {
+      const failed = blockedByFailure(graph, gate);
+      expect(failed.has("package-admission")).toBe(true);
+      expect(failed.has("ci-ok")).toBe(true);
+    }
+    expect(workflow("ci.yml")).toContain('all(.[]; .result == "success")');
+    expect(workflow("ci.yml")).toContain('test "$DOCS_RESULT" = success');
+  });
+
+  it("isolates release website failures without allowing package gate failures", () => {
+    const graph = workflowGraph("release.yml");
+    expect(graph.get("freeze-candidate")).toEqual(["ci", "version-check"]);
+    expect(blockedByFailure(graph, "docs-build").has("publish")).toBe(false);
+    for (const gate of [
+      "ci",
+      "version-check",
+      "freeze-candidate",
+      "external-consumer",
+      "aggregate-evidence",
+    ]) {
+      expect(blockedByFailure(graph, gate).has("publish")).toBe(true);
+    }
+  });
+
   it("keeps exact public-version validation in the tag release", () => {
     expect(workflow("release.yml")).toMatch(
       /push:\s*\n\s+tags:\s*\n\s+- "v\*"/u,
@@ -179,7 +230,7 @@ describe("main CI and deployment workflow contract", () => {
   ])(
     "isolates %s failure while blocking its own publication",
     (failed, own, other) => {
-      const graph = deploymentGraph();
+      const graph = workflowGraph();
       expect(graph.has(failed)).toBe(true);
       expect(graph.has(own)).toBe(true);
       expect(graph.has(other)).toBe(true);
@@ -191,7 +242,7 @@ describe("main CI and deployment workflow contract", () => {
 
   it("keeps organization publication failure outside the source publication dependency chain", () => {
     expect(
-      blockedByFailure(deploymentGraph(), "deploy-organization").has(
+      blockedByFailure(workflowGraph(), "deploy-organization").has(
         "deploy-pages",
       ),
     ).toBe(false);

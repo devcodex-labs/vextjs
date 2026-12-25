@@ -94,6 +94,7 @@
     "freeze:release-candidate": "node scripts/validation/freeze-release-candidate.mjs",
     "verify:external-consumer-cell": "node scripts/validation/run-external-consumer-cell.mjs",
     "assemble:external-evidence": "node scripts/validation/assemble-external-evidence.mjs",
+    "release:sync-capabilities": "node scripts/check-version-sync.mjs --sync-capabilities",
     "release:channel": "node scripts/release-channel.mjs",
     "prepublishOnly": "npm run release:preflight:final",
     "test:audit": "npm run verify:exports && npm run verify:adapters",

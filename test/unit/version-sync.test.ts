@@ -1,11 +1,25 @@
 import { describe, expect, it } from "vitest";
-import { validateVersionContract } from "../../scripts/check-version-sync.mjs";
+import {
+  mkdtempSync,
+  mkdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import {
+  readVersionContract,
+  syncCapabilitiesVersion,
+  validateVersionContract,
+} from "../../scripts/check-version-sync.mjs";
 
 function input(overrides: Record<string, unknown> = {}) {
   const stable = "1.0.2";
   const next = "2.0.0";
   return {
     packageVersion: next,
+    capabilitiesVersion: next,
     lockVersion: next,
     lockRootVersion: next,
     channels: { stable, next, channel: "next" },
@@ -95,6 +109,7 @@ describe("version channel contract", () => {
     const stable = "1.0.2";
     const current = input({
       packageVersion: version,
+      capabilitiesVersion: version,
       lockVersion: version,
       lockRootVersion: version,
       channels: { stable, next: version, channel: "next" },
@@ -113,6 +128,7 @@ describe("version channel contract", () => {
     const result = validateVersionContract(
       input({
         packageVersion: version,
+        capabilitiesVersion: version,
         lockVersion: version,
         lockRootVersion: version,
         channels: { stable: "1.0.2", next: version, channel: "stable" },
@@ -155,4 +171,66 @@ describe("version channel contract", () => {
       "website channel label matches stable/next state",
     );
   });
+});
+
+describe("capabilities release preparation", () => {
+  const capabilities = "website/docs/public/capabilities.json";
+
+  function withSource(run: (root: string) => void) {
+    const root = mkdtempSync(join(tmpdir(), "vext-version-sync-"));
+    try {
+      for (const file of [
+        "package.json",
+        "package-lock.json",
+        "README.md",
+        "website/version-channels.json",
+        "website/rspress.config.ts",
+        "website/docs/en/guide/cli.md",
+        "website/docs/en/guide/quick-start.md",
+        "website/docs/zh/guide/cli.md",
+        "website/docs/zh/guide/quick-start.md",
+        capabilities,
+      ]) {
+        mkdirSync(join(root, file, ".."), { recursive: true });
+        writeFileSync(join(root, file), readFileSync(file));
+      }
+      run(root);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  }
+
+  it("fails early on a stale version and updates only that field when explicitly requested", () => {
+    withSource((root) => {
+      const target = join(root, capabilities);
+      const original = readFileSync(target, "utf8");
+      const version = readVersionContract(root).packageVersion;
+      writeFileSync(
+        target,
+        original.replace(`"version": "${version}"`, '"version": "2.2.0"'),
+      );
+      expect(
+        validateVersionContract(readVersionContract(root)).errors.map(
+          ({ description }) => description,
+        ),
+      ).toContain(`${capabilities} version matches package.json`);
+      expect(syncCapabilitiesVersion(root)).toBe(true);
+      expect(readFileSync(target, "utf8")).toBe(original);
+      expect(syncCapabilitiesVersion(root)).toBe(false);
+      expect(readFileSync(target, "utf8")).toBe(original);
+    });
+  });
+
+  it.each(["{", "{}", '{"version":"invalid"}'])(
+    "refuses to write invalid capabilities input %s",
+    (content) =>
+      withSource((root) => {
+        const target = join(root, capabilities);
+        writeFileSync(target, content);
+        expect(() => syncCapabilitiesVersion(root)).toThrow(
+          /capabilities\.json/u,
+        );
+        expect(readFileSync(target, "utf8")).toBe(content);
+      }),
+  );
 });

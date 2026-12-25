@@ -38,9 +38,13 @@ const renderedBasePath = (process.env.VEXT_DOCS_BASE?.trim() || "/vextjs/")
   .replace(/^\/+|\/+$/g, "")
   .replace(/^(.+)$/, "/$1");
 const renderedOnly = process.argv.includes("--rendered");
+const packageSource = process.argv.includes("--package-source");
 const rollout = resolveDocsRollout();
 const verification = resolveDocsVerification();
 const stageVerification = verification.scope === "stage";
+if (packageSource && (renderedOnly || !stageVerification)) {
+  throw new Error("--package-source requires a complete source check");
+}
 const targetNeutralPath = verification.sourcePath?.replace(
   /^website\/docs\/(?:en|zh)\//,
   "",
@@ -436,6 +440,53 @@ function documentationSourceForRoute(route) {
   return null;
 }
 
+function verifyFrameworkCapabilities() {
+  const capabilities = readJson("website/docs/public/capabilities.json");
+  if (capabilities) {
+    if (capabilities.schemaVersion !== "vext.capabilities/v1") {
+      fail("capabilities.json must declare vext.capabilities/v1");
+    }
+    if (capabilities.version !== packageVersion) {
+      fail(
+        `capabilities.json must declare framework version ${packageVersion}`,
+      );
+    }
+    const capabilityEntries = capabilities.capabilities ?? [];
+    if (!Array.isArray(capabilityEntries)) {
+      fail("capabilities.json must contain a capabilities array");
+    } else {
+      const capabilityIds = new Set(capabilityEntries.map((item) => item.id));
+      for (const id of requiredCapabilityIds) {
+        if (!capabilityIds.has(id)) {
+          fail(`capabilities.json is missing required v2 capability: ${id}`);
+        }
+      }
+      for (const capability of capabilityEntries) {
+        if (
+          !capability.id ||
+          !capability.label ||
+          !documentationSourceForRoute(capability.documentationRoute)
+        ) {
+          fail(
+            `capabilities.json contains an incomplete or unmapped capability: ${capability.id ?? "unknown"}`,
+          );
+        }
+      }
+    }
+    const excluded = capabilities.frontend?.explicitNonGoals ?? [];
+    for (const id of [
+      "react-server-components",
+      "server-functions",
+      "partial-prerendering",
+      "bundler-plugin-ecosystem",
+    ]) {
+      if (!excluded.some((item) => item.id === id)) {
+        fail(`capabilities.json is missing explicit non-goal: ${id}`);
+      }
+    }
+  }
+}
+
 function verifyDocumentationGrowthContract() {
   const supportTokens = {
     en: [
@@ -519,51 +570,6 @@ function verifyDocumentationGrowthContract() {
     "nextVersion: docsVersions.next",
     "stability: docsVersions.channel",
   ]);
-
-  const capabilities = readJson("website/docs/public/capabilities.json");
-  if (capabilities) {
-    if (capabilities.schemaVersion !== "vext.capabilities/v1") {
-      fail("capabilities.json must declare vext.capabilities/v1");
-    }
-    if (capabilities.version !== packageVersion) {
-      fail(
-        `capabilities.json must declare framework version ${packageVersion}`,
-      );
-    }
-    const capabilityEntries = capabilities.capabilities ?? [];
-    if (!Array.isArray(capabilityEntries)) {
-      fail("capabilities.json must contain a capabilities array");
-    } else {
-      const capabilityIds = new Set(capabilityEntries.map((item) => item.id));
-      for (const id of requiredCapabilityIds) {
-        if (!capabilityIds.has(id)) {
-          fail(`capabilities.json is missing required v2 capability: ${id}`);
-        }
-      }
-      for (const capability of capabilityEntries) {
-        if (
-          !capability.id ||
-          !capability.label ||
-          !documentationSourceForRoute(capability.documentationRoute)
-        ) {
-          fail(
-            `capabilities.json contains an incomplete or unmapped capability: ${capability.id ?? "unknown"}`,
-          );
-        }
-      }
-    }
-    const excluded = capabilities.frontend?.explicitNonGoals ?? [];
-    for (const id of [
-      "react-server-components",
-      "server-functions",
-      "partial-prerendering",
-      "bundler-plugin-ecosystem",
-    ]) {
-      if (!excluded.some((item) => item.id === id)) {
-        fail(`capabilities.json is missing explicit non-goal: ${id}`);
-      }
-    }
-  }
 
   const questions = readJson("website/docs/public/ai-gold-questions.json");
   if (questions) {
@@ -3018,7 +3024,8 @@ if (renderedOnly) {
   verifyRenderedMachineArtifacts();
   verifyRenderedAnchors();
 } else {
-  sourceRuleRecords(verifyDocumentationSourceRollout());
+  if (packageSource) sourceRuleRecords(documentationSourceEntries());
+  else sourceRuleRecords(verifyDocumentationSourceRollout());
   const parserTests = spawnSync(
     process.execPath,
     ["--test", path.join(root, "test/specification-rules.test.mjs")],
@@ -3035,7 +3042,7 @@ if (renderedOnly) {
       readJson("test/fixtures/public-surface/coverage.json"),
     ),
   );
-  verifyMarkdownTables();
+  if (!packageSource) verifyMarkdownTables();
   failures.push(
     ...verifyJobsDocumentation({
       root,
@@ -3048,7 +3055,7 @@ if (renderedOnly) {
           ),
     }),
   );
-  verifyWebsiteNavigationContract();
+  if (!packageSource) verifyWebsiteNavigationContract();
   verifyCliDocs();
   verifySharedFoundationDocumentationContract();
   verifyPublicReferenceContracts();
@@ -3058,7 +3065,8 @@ if (renderedOnly) {
   verifyFrontendNavigationDocumentationContract();
   verifyFrontendFreshnessMediaDocumentationContract();
   verifyJscssUserGuideDocumentationContract();
-  verifyDocumentationGrowthContract();
+  verifyFrameworkCapabilities();
+  if (!packageSource) verifyDocumentationGrowthContract();
   verifyExampleAndMetadata();
   verifyExecutableExampleDocumentationContract();
   verifyV2MigrationAndDatabaseDocumentationContract();
@@ -3077,5 +3085,5 @@ if (failures.length > 0) {
 console.log(
   renderedOnly
     ? `Rendered documentation contract verified (${rollout}, ${verification.scope}${targetNeutralPath ? `: ${targetNeutralPath}` : ""}).`
-    : `Documentation source contract verified (${rollout}, ${verification.scope}${targetNeutralPath ? `: ${targetNeutralPath}` : ""}).`,
+    : `${packageSource ? "Package documentation" : "Documentation"} source contract verified (${rollout}, ${verification.scope}${targetNeutralPath ? `: ${targetNeutralPath}` : ""}).`,
 );

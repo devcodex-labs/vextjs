@@ -409,6 +409,9 @@ jobs:
       - name: Verify public surface coverage
         run: npm run verify:public-surface
 
+      - name: Verify package documentation source contracts
+        run: npm run verify:docs-contract -- --package-source
+
       - name: Verify adapter startup contract
         run: npm run verify:adapters
 
@@ -522,6 +525,42 @@ jobs:
 
   # 11. CI 总结（所有检查通过后的统一 status check）
   # ────────────────────────────────────────────────────────────
+  package-admission:
+    name: Package Admission
+    runs-on: ubuntu-latest
+    needs:
+      [
+        version-check,
+        lint-typecheck,
+        unit-tests,
+        jobs-node24,
+        integration-tests,
+        redis-integration,
+        e2e-tests,
+        coverage,
+        package-contracts,
+        mcp-contracts,
+        windows-node22,
+        frontend-browser,
+      ]
+    if: always()
+    steps:
+      - name: Require every package gate to succeed
+        env:
+          CHECK_RESULTS: ${{ toJSON(needs) }}
+        run: jq --exit-status 'length == 12 and all(.[]; .result == "success")' <<< "$CHECK_RESULTS"
+
+  website-admission:
+    name: Website Admission
+    runs-on: ubuntu-latest
+    needs: docs-build
+    if: always()
+    steps:
+      - name: Require the website gate to succeed
+        env:
+          DOCS_RESULT: ${{ needs.docs-build.result }}
+        run: test "$DOCS_RESULT" = success
+
   ci-ok:
     name: CI ✅
     runs-on: ubuntu-latest
@@ -540,6 +579,8 @@ jobs:
         mcp-contracts,
         windows-node22,
         frontend-browser,
+        package-admission,
+        website-admission,
       ]
     if: always()
 
@@ -560,8 +601,7 @@ jobs:
           echo "windows-node22: ${{ needs.windows-node22.result }}"
           echo "frontend-browser: ${{ needs.frontend-browser.result }}"
 
-          # version-check 可能被跳过（package.json 未变更），跳过视为通过
-          if [[ "${{ needs.version-check.result }}" != "success" && "${{ needs.version-check.result }}" != "skipped" ]]; then
+          if [[ "${{ needs.version-check.result }}" != "success" ]]; then
             echo "❌ version-check failed"
             exit 1
           fi
@@ -623,6 +663,11 @@ jobs:
 
           if [[ "${{ needs.frontend-browser.result }}" != "success" ]]; then
             echo "❌ frontend-browser failed"
+            exit 1
+          fi
+
+          if [[ "${{ needs.package-admission.result }}" != "success" || "${{ needs.website-admission.result }}" != "success" ]]; then
+            echo "❌ Package or website admission failed"
             exit 1
           fi
 

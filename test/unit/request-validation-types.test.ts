@@ -1,73 +1,26 @@
-import path from "node:path";
-import ts from "typescript";
 import { describe, expect, it } from "vitest";
 
-const compilerOptions: ts.CompilerOptions = {
-  target: ts.ScriptTarget.ES2022,
-  module: ts.ModuleKind.NodeNext,
-  moduleResolution: ts.ModuleResolutionKind.NodeNext,
-  strict: true,
-  skipLibCheck: true,
-  noEmit: true,
-  esModuleInterop: true,
-  allowSyntheticDefaultImports: true,
-  noUncheckedIndexedAccess: true,
-  exactOptionalPropertyTypes: false,
-  types: ["node"],
-};
+import { checkVirtualTypeProbe } from "../helpers/source-type-check.mjs";
 
-function compileTypeProbe(source: string): readonly ts.Diagnostic[] {
-  const root = process.cwd();
-  const fileName = path.join(
-    root,
-    "test",
-    "unit",
-    "request-validation-type-probe.ts",
+function compileTypeProbe(signal: AbortSignal, source: string) {
+  return checkVirtualTypeProbe(
+    process.cwd(),
+    "test/unit/request-validation-type-probe.ts",
+    source,
+    signal,
   );
-  const normalizedFileName = path.normalize(fileName);
-  const host = ts.createCompilerHost(compilerOptions, true);
-  const readFile = host.readFile.bind(host);
-  const fileExists = host.fileExists.bind(host);
-
-  host.fileExists = (file) =>
-    path.normalize(file) === normalizedFileName || fileExists(file);
-  host.readFile = (file) =>
-    path.normalize(file) === normalizedFileName ? source : readFile(file);
-  host.getSourceFile = (file, languageVersion) => {
-    const text =
-      path.normalize(file) === normalizedFileName ? source : readFile(file);
-    return text === undefined
-      ? undefined
-      : ts.createSourceFile(file, text, languageVersion, true);
-  };
-
-  const program = ts.createProgram([fileName], compilerOptions, host);
-  return ts
-    .getPreEmitDiagnostics(program)
-    .filter(
-      (diagnostic) =>
-        diagnostic.file &&
-        path.normalize(diagnostic.file.fileName) === normalizedFileName,
-    );
-}
-
-function formatDiagnostic(diagnostic: ts.Diagnostic): string {
-  const message = ts.flattenDiagnosticMessageText(diagnostic.messageText, "\n");
-  if (!diagnostic.file || diagnostic.start === undefined) {
-    return message;
-  }
-  const { line, character } = diagnostic.file.getLineAndCharacterOfPosition(
-    diagnostic.start,
-  );
-  return `${diagnostic.file.fileName}:${line + 1}:${character + 1} ${message}`;
 }
 
 // Source compilation has a separate budget from runtime behavior tests.
 const compileBudget = { timeout: 60_000 };
 
 describe("route validation public types", compileBudget, () => {
-  it("infers req.valid() from the route schema and preserves explicit overrides", () => {
-    const diagnostics = compileTypeProbe(`
+  it("infers req.valid() from the route schema and preserves explicit overrides", async ({
+    signal,
+  }) => {
+    const diagnostics = await compileTypeProbe(
+      signal,
+      `
 import {
   defineRoutes,
   schemaAdapter,
@@ -150,13 +103,18 @@ defineRoutes((app) => {
     res.json({ ok: true });
   });
 });
-`);
+`,
+    );
 
-    expect(diagnostics.map(formatDiagnostic)).toEqual([]);
+    expect(diagnostics).toEqual([]);
   });
 
-  it("distinguishes required slug/id fields from optional fields", () => {
-    const diagnostics = compileTypeProbe(`
+  it("distinguishes required slug/id fields from optional fields", async ({
+    signal,
+  }) => {
+    const diagnostics = await compileTypeProbe(
+      signal,
+      `
 import { defineRoutes } from "../../src/index.js";
 
 defineRoutes((app) => {
@@ -176,8 +134,9 @@ defineRoutes((app) => {
     res.json({ ok: true });
   });
 });
-`);
+`,
+    );
 
-    expect(diagnostics.map(formatDiagnostic)).toEqual([]);
+    expect(diagnostics).toEqual([]);
   });
 });
