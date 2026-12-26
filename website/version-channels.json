@@ -1,5 +1,5 @@
 {
-  "stable": "2.2.2",
+  "stable": "2.2.3",
   "next": "2.2.3",
-  "channel": "next"
+  "channel": "stable"
 }

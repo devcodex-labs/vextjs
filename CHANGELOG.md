@@ -12,7 +12,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### 2.2.3 candidate
+## [2.2.3] - 2026-12-27
 
 - Load the frontend compiler only for enabled projects and handle shutdown
   during startup and hot reload.
@@ -127,7 +127,8 @@ change list, migration checklist, reliability fixes, and release qualification.
 - [Contributing Guide](./CONTRIBUTING.md)
 - [Detailed Changelogs](./changelogs/)
 
-[Unreleased]: https://github.com/devcodex-labs/vextjs/compare/v2.2.2...HEAD
+[Unreleased]: https://github.com/devcodex-labs/vextjs/compare/v2.2.3...HEAD
+[2.2.3]: https://github.com/devcodex-labs/vextjs/compare/v2.2.2...v2.2.3
 [2.2.0]: https://github.com/devcodex-labs/vextjs/compare/v2.1.0...v2.2.0
 [2.0.0]: https://github.com/devcodex-labs/vextjs/compare/v1.0.2...v2.0.0
 [1.0.2]: https://github.com/devcodex-labs/vextjs/compare/v1.0.1...v1.0.2
