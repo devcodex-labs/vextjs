@@ -282,6 +282,7 @@ async function executeBuildStages(
 
   // ── 编译 ──────────────────────────────────────────────────
   const compiler = new BuildCompiler({
+    reportDiagnostics: true,
     rootDir: project.rootDir,
     srcDir: project.srcDir,
     outDir,
@@ -292,53 +293,32 @@ async function executeBuildStages(
     jobSources,
   });
 
-  try {
-    const result = await compiler.build();
+  // esbuild owns details and notes. The CLI reports the outcome once.
+  const result = await compiler.build();
 
-    if (!result.success) {
-      console.error(
-        `[vextjs] build failed with ${result.errors.length} error(s)`,
-      );
-      for (const err of result.errors) {
-        const loc = err.location;
-        if (loc) {
-          console.error(`  ${loc.file}:${loc.line} - ${err.text}`);
-        } else {
-          console.error(`  ${err.text}`);
-        }
-      }
-      throw new Error("[vextjs] backend compilation failed; build aborted.");
-    }
-
-    // ── 输出警告信息 ──────────────────────────────────────
-    if (result.warnings.length > 0) {
-      console.log(`[vextjs] ⚠️  ${result.warnings.length} warning(s):`);
-      for (const w of result.warnings) {
-        const loc = w.location;
-        if (loc) {
-          console.log(`  ${loc.file}:${loc.line} - ${w.text}`);
-        } else {
-          console.log(`  ${w.text}`);
-        }
-      }
-    }
-
-    // ── 输出编译报告 ────────────────────────────────────────
-    console.log("");
-    console.log("[vextjs] backend compiled");
-    console.log(`[vextjs]    files:   ${result.fileCount}`);
-    console.log(`[vextjs]    time:    ${result.elapsed}ms`);
-    console.log(`[vextjs]    output:  ${result.outDir}/`);
-    return await buildFrontendForCommand(
-      project.rootDir,
-      config.frontend,
-      options,
+  if (!result.success) {
+    console.error(
+      `[vextjs] build failed with ${result.errors.length} error(s)`,
     );
-  } catch (err) {
-    console.error("[vextjs] build failed:");
-    console.error(err);
-    throw err;
+    throw new Error("[vextjs] backend compilation failed; build aborted.");
   }
+
+  // ── 输出警告信息 ──────────────────────────────────────
+  if (result.warnings.length > 0) {
+    console.log(`[vextjs] ⚠️  ${result.warnings.length} warning(s)`);
+  }
+
+  // ── 输出编译报告 ────────────────────────────────────────
+  console.log("");
+  console.log("[vextjs] backend compiled");
+  console.log(`[vextjs]    files:   ${result.fileCount}`);
+  console.log(`[vextjs]    time:    ${result.elapsed}ms`);
+  console.log(`[vextjs]    output:  ${result.outDir}/`);
+  return await buildFrontendForCommand(
+    project.rootDir,
+    config.frontend,
+    options,
+  );
 }
 
 async function refreshRouteManifest(rootDir: string): Promise<void> {

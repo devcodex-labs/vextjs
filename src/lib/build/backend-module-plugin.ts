@@ -1,4 +1,5 @@
-import type { Plugin } from "esbuild";
+import type { PartialMessage, PartialNote, Plugin } from "esbuild";
+import type { ErrorLabel } from "oxc-parser";
 import { readFileSync, realpathSync } from "node:fs";
 import path from "node:path";
 import MagicString from "magic-string";
@@ -9,11 +10,62 @@ import {
 } from "../path-boundary.js";
 import {
   parseSourceSyntax,
+  SourceSyntaxError,
   walkSourceSyntax,
   type SyntaxNode,
 } from "../source-syntax.js";
 
 const MODULE_EXTENSION = /\.(?:ts|mts|cts|js|mjs|cjs)$/iu;
+
+// Oxc offsets index the JS string. esbuild columns and lengths count UTF-8 bytes.
+function sourceLocation(
+  file: string,
+  source: string,
+  { start, end }: ErrorLabel,
+) {
+  if (
+    !Number.isInteger(start) ||
+    !Number.isInteger(end) ||
+    start < 0 ||
+    end < start ||
+    end > source.length
+  )
+    return;
+  const lines = source.slice(0, start).split(/\r\n|[\r\n\u2028\u2029]/u);
+  const prefix = lines[lines.length - 1]!;
+  const rest = source.slice(start).split(/[\r\n\u2028\u2029]/u, 1)[0]!;
+  return {
+    file,
+    line: lines.length,
+    column: Buffer.byteLength(prefix),
+    length: Buffer.byteLength(rest.slice(0, end - start)),
+    lineText: prefix + rest,
+  };
+}
+
+function syntaxMessage(
+  file: string,
+  source: string,
+  error: SourceSyntaxError,
+): PartialMessage {
+  const { labels, message, helpMessage } = error.diagnostic;
+  const location = labels[0] && sourceLocation(file, source, labels[0]);
+  const notes: PartialNote[] = [];
+  for (const [index, label] of labels.entries()) {
+    if (label.message)
+      notes.push({
+        text: label.message,
+        location: index ? sourceLocation(file, source, label) : undefined,
+      });
+  }
+  if (helpMessage) notes.push({ text: helpMessage });
+  return {
+    text: location ? message : `${file}: ${message}`,
+    location,
+    notes,
+    detail: error,
+  };
+}
 
 function isStaticString(node: SyntaxNode): boolean {
   return (
@@ -122,15 +174,24 @@ export function createBackendModulePlugin(
           }),
         );
       }
-      build.onLoad({ filter: /\.(?:ts|mts|cts|js|mjs|cjs)$/i }, (args) => ({
-        contents: preserveRuntimeImports(
-          args.path,
-          readValidatedSource?.(args.path) ?? readFileSync(args.path, "utf8"),
-          dependencyScope !== undefined,
-        ),
-        loader: /\.(?:ts|mts|cts)$/iu.test(args.path) ? "ts" : "js",
-        resolveDir: path.dirname(args.path),
-      }));
+      build.onLoad({ filter: /\.(?:ts|mts|cts|js|mjs|cjs)$/i }, (args) => {
+        const source =
+          readValidatedSource?.(args.path) ?? readFileSync(args.path, "utf8");
+        try {
+          return {
+            contents: preserveRuntimeImports(
+              args.path,
+              source,
+              dependencyScope !== undefined,
+            ),
+            loader: /\.(?:ts|mts|cts)$/iu.test(args.path) ? "ts" : "js",
+            resolveDir: path.dirname(args.path),
+          };
+        } catch (error) {
+          if (!(error instanceof SourceSyntaxError)) throw error;
+          return { errors: [syntaxMessage(args.path, source, error)] };
+        }
+      });
       const outputOwners = new Map<string, string>();
       for (const entry of entryPoints) {
         const source = assertPathInside(

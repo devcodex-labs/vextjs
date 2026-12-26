@@ -24,7 +24,7 @@ const mocks = vi.hoisted(() => {
       onChildMessage?: (msg: unknown) => void;
       onChildExit?: (code: number | null, signal: string | null) => void;
     } = {};
-    restart = vi.fn(async () => undefined);
+    restart = vi.fn(async (): Promise<void> => undefined);
     sendToChild = vi.fn();
     requestOperation = vi.fn(async () => ({ success: true as const }));
     kill = vi.fn(async () => undefined);
@@ -99,7 +99,10 @@ vi.mock("../../../src/cli/utils/preload.js", () => ({
   resolvePreloads: mocks.resolvePreloads,
 }));
 
-vi.mock("../../../src/cli/utils/dev-preflight.js", () => ({
+vi.mock("../../../src/cli/utils/dev-preflight.js", async (importOriginal) => ({
+  ...(await importOriginal<
+    typeof import("../../../src/cli/utils/dev-preflight.js")
+  >()),
   runDevPreflight: mocks.runDevPreflight,
 }));
 
@@ -883,6 +886,8 @@ describe("cli interaction: start/dev", () => {
 
   it("devCommand serializes preflight, repeated saves and manual restart", async () => {
     await devCommand([]);
+    const checks = mocks.runDevPreflight.mock.calls[0]![0].checks;
+    const invalidate = vi.spyOn(checks, "invalidate");
     let release!: (value: {
       ok: boolean;
       typegenOk: boolean;
@@ -906,6 +911,9 @@ describe("cli interaction: start/dev", () => {
       action: "soft",
       files: [{ path: "src/routes/b.ts", type: "modify" }],
     });
+    // Both saves must invalidate results before the second preflight can run.
+    expect(invalidate).toHaveBeenCalledTimes(2);
+    expect(mocks.runDevPreflight).toHaveBeenCalledTimes(2);
     process.stdin.emit("data", "r");
     await flush();
     expect(mocks.runDevPreflight).toHaveBeenCalledTimes(2);

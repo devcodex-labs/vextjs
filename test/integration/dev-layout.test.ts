@@ -12,8 +12,10 @@ import {
 } from "node:fs/promises";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
+import { pathToFileURL } from "node:url";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
+import { acquireProjectOwner } from "../../src/lib/project/owner.js";
 
 async function availablePort(): Promise<number> {
   const server = createServer();
@@ -112,6 +114,426 @@ async function waitForText(url: string, expected: string): Promise<void> {
 }
 
 describe("built dev worker with dynamic directory configuration", () => {
+  it.each(["startup", "HMR"])(
+    "drains an in-flight %s frontend build after IPC shutdown",
+    async (phase) => {
+      const root = await mkdtemp(path.join(tmpdir(), "vext-dev-draft-"));
+      const port = await availablePort();
+      const owner = await acquireProjectOwner(root, "dev");
+      const file = (name: string) => path.join(root, name);
+      const write = (name: string, value: string) =>
+        writeFile(file(name), value);
+      const manifest = file(".vext/client/manifest.json");
+      const script = "src/frontend/hold.style.ts";
+      // JSCSS runs asynchronously inside the real frontend transaction.
+      const hold = `import {existsSync} from 'node:fs';
+      import {setTimeout} from 'node:timers/promises';
+      console.log("draft-wait",process.hrtime.bigint());
+      while(!existsSync("shutdown-received")) await setTimeout(10);
+      console.log("draft-release",process.hrtime.bigint());`;
+      let child: ChildProcess | undefined;
+      let output = "";
+      const messages: string[] = [];
+      try {
+        for (const dir of ["node_modules", "src/config", "src/frontend/pages"])
+          await mkdir(file(dir), { recursive: true });
+        await write("package.json", '{"name":"dev-draft","type":"module"}');
+        for (const name of ["vextjs", "react", "react-dom", "react-refresh"])
+          await symlink(
+            name === "vextjs"
+              ? process.cwd()
+              : path.resolve("node_modules", name),
+            file("node_modules/" + name),
+            "junction",
+          );
+        await write(
+          "src/config/default.js",
+          `import {writeFileSync} from "node:fs";
+        process.on("message",m=>{
+          if(m.type==="shutdown") {
+            console.log("draft-shutdown",process.hrtime.bigint());
+            writeFileSync("shutdown-received","yes");
+          }
+        });
+        export default {host:"127.0.0.1",port:${port},adapter:"native",frontend:{enabled:true,apiClient:false,entry:"src/frontend/main.ts"}};`,
+        );
+        await write("src/frontend/main.ts", "document.title='ready';");
+        await write(
+          "src/frontend/pages/_document.html",
+          "<html><body>{vext.root}{vext.data}{vext.entry}</body></html>",
+        );
+        if (phase === "startup") await write(script, hold);
+        const worker = (child = fork(
+          path.resolve("dist/lib/dev/dev-entry.js"),
+          [],
+          {
+            cwd: root,
+            execArgv: [],
+            silent: true,
+            env: {
+              ...process.env,
+              NODE_ENV: "development",
+              VEXT_ROOT: root,
+              VEXT_DEV_MODE: "1",
+              VEXT_DEV_OWNER_REQUIRED: "1",
+            },
+          },
+        ));
+        const timeout = { signal: AbortSignal.timeout(25000) };
+        const closed = once(worker, "close", timeout);
+        let sent = false;
+        let sentAt = 0;
+        worker.stdout!.on("data", (data) => {
+          output += data;
+          if (!sent && output.includes("draft-wait")) {
+            sent = true;
+            sentAt = performance.now();
+            worker.send({ type: "shutdown" });
+          }
+        });
+        worker.stderr!.on("data", (data) => {
+          output += data;
+        });
+        worker.on("message", (m: { type: string }) => {
+          messages.push(m.type);
+          if (m.type === "owner-request")
+            worker.send({ type: "owner-grant", grant: owner.createGrant() });
+        });
+        let previous = "";
+        if (phase === "HMR") {
+          while (!messages.includes("ready")) {
+            await Promise.race([
+              once(worker, "message", timeout),
+              closed.then(() => {
+                throw new Error(output);
+              }),
+            ]);
+          }
+          previous = await readFile(manifest, "utf8");
+          await write(script, hold);
+          const reply = await operation(worker, "frontend-rebuild", [
+            { path: script, type: "add" },
+          ]);
+          console.log("[draft reply]", reply);
+          expect(reply).toMatchObject({
+            success: false,
+            error: expect.stringContaining("canceled"),
+          });
+        }
+        const [code, signal] = await closed;
+        const shutdownMs = performance.now() - sentAt;
+        console.log(
+          "[draft]",
+          phase,
+          worker.pid,
+          messages,
+          code,
+          signal,
+          output,
+        );
+        expect([code, signal], output).toEqual([0, null]);
+        expect(output).toMatch(/draft-wait[\s\S]+draft-shutdown/u);
+        expect(output).not.toContain("frontend rebuilt:");
+        if (phase === "startup") {
+          expect(messages).not.toContain("ready");
+          // The JSCSS thread may be terminated before its next polling tick.
+          expect(await readFile(file("shutdown-received"), "utf8")).toBe("yes");
+          expect(output).toContain("worker startup canceled");
+          // Shutdown was handled in the draft, before commit.
+          expect(existsSync(manifest)).toBe(false);
+          expect(shutdownMs).toBeLessThan(5000);
+        } else {
+          expect(await readFile(manifest, "utf8")).toBe(previous);
+        }
+        expect(existsSync(file(".vext/freshness/v1/transaction.json"))).toBe(
+          false,
+        );
+        await assertPortReleased(port);
+      } finally {
+        if (child) await stopWorker(child);
+        await owner.release();
+        const next = await acquireProjectOwner(root, "dev");
+        await next.release();
+        await rm(root, { recursive: true, force: true });
+      }
+    },
+    35000,
+  );
+
+  // Hold the first dev import during evaluation. Waiting inside a Node loader
+  // callback can block the worker from processing IPC on some Node versions.
+  it.each(["cancel", "reject", "cancel and reject"])(
+    "handles %s during the first frontend compiler import",
+    async (mode) => {
+      const root = await mkdtemp(path.join(tmpdir(), "vext-dev-import-"));
+      const port = await availablePort();
+      const owner = await acquireProjectOwner(root, "dev");
+      const entry = path.resolve("dist/lib/dev/dev-entry.js");
+      let child: ChildProcess | undefined;
+      let output = "";
+      const messages: string[] = [];
+      try {
+        await mkdir(path.join(root, "src/config"), { recursive: true });
+        await writeFile(
+          path.join(root, "package.json"),
+          '{"name":"dev-import","type":"module"}',
+        );
+        await writeFile(
+          path.join(root, "src/config/default.js"),
+          `export default {host:"127.0.0.1",port:${port},adapter:"native",frontend:true};`,
+        );
+        await writeFile(
+          path.join(root, "loader.mjs"),
+          `
+          let target;
+          export async function resolve(specifier, context, next) {
+            const result = await next(specifier,context);
+            if (context.parentURL?.endsWith("/dev/frontend-client-build.js") &&
+                result.url.endsWith("/tooling/client-build-compiler.js")) target=result.url;
+            return result;
+          }
+          export async function load(url, context, next) {
+            const result = await next(url, context);
+            if (url !== target) return result;
+            if (${mode === "reject"}) throw new Error("test compiler import rejected");
+            const gate = new URL("./wait.mjs",import.meta.url);
+            return {...result, source:String(result.source)+"\\nawait import("+JSON.stringify(gate.href)+");"};
+          }`,
+        );
+        await writeFile(
+          path.join(root, "wait.mjs"),
+          `
+          // dev-entry installed its shutdown listener before requesting the grant.
+          await new Promise(done => {
+            process.once("message",msg=>{
+              if(msg.type!=="shutdown") throw new Error("unexpected IPC");
+              console.log("shutdown-delivered",process.hrtime.bigint());
+              done();
+            });
+            console.log("waiting-import",process.hrtime.bigint());
+          });
+          console.log("release-import",process.hrtime.bigint());
+          if (${mode.includes("reject")}) throw new Error("test compiler import rejected");`,
+        );
+        const setup = path.join(root, "gate.mjs");
+        await writeFile(
+          setup,
+          `
+          import {register} from "node:module";
+          register("./loader.mjs",import.meta.url);`,
+        );
+        const worker = (child = fork(entry, [], {
+          cwd: root,
+          execArgv: ["--import", pathToFileURL(setup).href],
+          silent: true,
+          env: {
+            ...process.env,
+            VEXT_ROOT: root,
+            VEXT_DEV_OWNER_REQUIRED: "1",
+            VEXT_DEV_MODE: "1",
+            NODE_ENV: "development",
+          },
+        }));
+        worker.on("message", (message: { type: string }) => {
+          messages.push(message.type);
+          if (message.type === "owner-request")
+            worker.send({ type: "owner-grant", grant: owner.createGrant() });
+        });
+        let sent = false;
+        worker.stdout!.on("data", (chunk) => {
+          output += chunk;
+          if (
+            !sent &&
+            mode.includes("cancel") &&
+            output.includes("waiting-import")
+          ) {
+            sent = true;
+            worker.send({ type: "shutdown" });
+          }
+        });
+        worker.stderr!.on("data", (chunk) => {
+          output += chunk;
+        });
+        const [code, signal] = await once(worker, "close", {
+          signal: AbortSignal.timeout(20000),
+        }).catch((cause: unknown) => {
+          throw new Error(JSON.stringify({ output, messages }), { cause });
+        });
+        console.log(
+          "[worker import]",
+          mode,
+          worker.pid,
+          messages,
+          code,
+          output,
+        );
+        expect(signal).toBeNull();
+        expect(messages).toContain("watch-layout");
+        expect(messages).not.toContain("ready");
+        if (mode.includes("cancel"))
+          expect(output).toMatch(
+            /waiting-import.*\nshutdown-delivered.*\nrelease-import/u,
+          );
+        expect(code, output).toBe(mode.includes("reject") ? 1 : 0);
+        expect(output).toContain(
+          mode.includes("reject")
+            ? "test compiler import rejected"
+            : "worker startup canceled",
+        );
+        expect(existsSync(path.join(root, ".vext/client/manifest.json"))).toBe(
+          false,
+        );
+        expect(
+          existsSync(path.join(root, ".vext/freshness/v1/transaction.json")),
+        ).toBe(false);
+        await assertPortReleased(port);
+      } finally {
+        if (child) await stopWorker(child);
+        await owner.release();
+        const next = await acquireProjectOwner(root, "dev");
+        await next.release();
+        await rm(root, { recursive: true, force: true });
+      }
+    },
+    30000,
+  );
+
+  it.each(process.platform === "win32" ? ["IPC"] : ["IPC", "SIGTERM"])(
+    "closes an API-only worker once during onReady via %s",
+    async (mode) => {
+      const root = await mkdtemp(path.join(tmpdir(), "vext-dev-ready-"));
+      const port = await availablePort();
+      let worker: ChildProcess | undefined;
+      try {
+        await mkdir(path.join(root, "src/config"), { recursive: true });
+        await mkdir(path.join(root, "src/plugins"));
+        await writeFile(path.join(root, "package.json"), '{"type":"module"}');
+        await writeFile(
+          path.join(root, "src/config/default.js"),
+          `export default {host:"127.0.0.1",port:${port},adapter:"native",frontend:false}`,
+        );
+        await writeFile(
+          path.join(root, "src/plugins/lifecycle.js"),
+          `export default {name:"lifecycle",setup(app){
+            app.onReady(async()=>{
+              await new Promise(done=>{
+                process.once("${mode === "IPC" ? "message" : "SIGTERM"}",()=>done());
+                console.log("enter-ready");
+              });
+              console.log("leave-ready");
+            });
+            app.onClose(()=>{console.log("closed-once")});
+          }};`,
+        );
+        const loader = `export function resolve(s,c,next) {
+          if(s.endsWith("/client-build-compiler.js")) throw new Error("API loaded frontend compiler");
+          return next(s,c);
+        }`;
+        const setup = `import {register} from "node:module";register("data:text/javascript,${encodeURIComponent(loader)}");`;
+        const child = (worker = fork(
+          path.resolve("dist/lib/dev/dev-entry.js"),
+          [],
+          {
+            cwd: root,
+            silent: true,
+            execArgv: [
+              "--import",
+              "data:text/javascript," + encodeURIComponent(setup),
+            ],
+            env: {
+              ...process.env,
+              VEXT_ROOT: root,
+              VEXT_DEV_MODE: "1",
+              VEXT_DEV_OWNER_REQUIRED: "0",
+              NODE_ENV: "development",
+            },
+          },
+        ));
+        const messages: string[] = [];
+        child.on("message", (m: { type: string }) => messages.push(m.type));
+        let output = "";
+        let sent = false;
+        child.stdout!.on("data", (chunk) => {
+          output += chunk;
+          if (!sent && output.includes("enter-ready")) {
+            sent = true;
+            if (mode === "IPC") child.send({ type: "shutdown" });
+            else child.kill("SIGTERM");
+          }
+        });
+        child.stderr!.on("data", (chunk) => {
+          output += chunk;
+        });
+        const exit = await once(child, "close", {
+          signal: AbortSignal.timeout(15000),
+        });
+        expect(exit, output).toEqual([0, null]);
+        expect(output).toMatch(/enter-ready.*leave-ready.*closed-once/su);
+        expect(output.match(/closed-once/gu)).toHaveLength(1);
+        expect(messages).not.toContain("ready");
+        expect(existsSync(path.join(root, ".vext/client/manifest.json"))).toBe(
+          false,
+        );
+        await assertPortReleased(port);
+        const next = await acquireProjectOwner(root, "dev");
+        await next.release();
+      } finally {
+        if (worker) await stopWorker(worker);
+        await rm(root, { recursive: true, force: true });
+      }
+    },
+    25000,
+  );
+
+  it.each(["shutdown", "disconnect", "invalid grant", "missing grant"])(
+    "handles %s during the owner handshake without starting work",
+    async (action) => {
+      const root = await mkdtemp(path.join(tmpdir(), "vext-dev-grant-"));
+      const child = fork(path.resolve("dist/lib/dev/dev-entry.js"), [], {
+        cwd: root,
+        execArgv: [],
+        env: { ...process.env, VEXT_ROOT: root, VEXT_DEV_OWNER_REQUIRED: "1" },
+        silent: true,
+      });
+      const messages: unknown[] = [];
+      let output = "";
+      child.stdout?.on("data", (data) => (output += data));
+      child.stderr?.on("data", (data) => (output += data));
+      child.on("message", (message) => {
+        messages.push(message);
+        if (messages.length !== 1) return;
+        if (action === "disconnect") child.disconnect();
+        else if (action === "shutdown") child.send({ type: "shutdown" });
+        else if (action === "missing grant")
+          child.send({ type: "owner-grant" });
+        else child.send({ type: "owner-grant", grant: {} });
+      });
+      try {
+        // Parent-initiated IPC disconnect and process exit are separate events.
+        const timeout = { signal: AbortSignal.timeout(15_000) };
+        const [[code, signal]] = await Promise.all([
+          once(child, "exit", timeout),
+          once(child.stdout!, "end", timeout),
+          once(child.stderr!, "end", timeout),
+        ]);
+        expect(messages).toEqual([{ type: "owner-request" }]);
+        expect(signal).toBeNull();
+        expect(code, output).toBe(action === "shutdown" ? 0 : 1);
+        expect(output).toContain(
+          action === "shutdown"
+            ? "startup canceled by shutdown"
+            : action === "disconnect"
+              ? "parent disconnected before owner grant"
+              : "Invalid parent writer grant",
+        );
+        expect(existsSync(path.join(root, ".vext"))).toBe(false);
+      } finally {
+        await stopWorker(child);
+        await rm(root, { recursive: true, force: true });
+      }
+    },
+  );
+
   it("evaluates providers once, excludes browser sources and rebuilds configured static files over HTTP", async () => {
     const repository = process.cwd();
     const entry = path.join(repository, "dist/lib/dev/dev-entry.js");

@@ -231,6 +231,12 @@ vext start --port-conflict next
 
 项目语言按实际后端运行源码识别。JavaScript 项目可保留用于 `allowJs`/`checkJs` 的 `tsconfig.json`，仍使用 JavaScript 启动流程；实际存在后端 TypeScript 源文件时，即使没有 tsconfig，也需先构建再生产启动。声明、测试、默认 `src/client/` 和单独处理的 preload 不触发后端 TypeScript 判定。配置入口使用 `default.ts`、`default.js`、`default.mjs` 或 `default.cjs`；`default.mts`/`default.cts` 会给出明确的未支持诊断。
 
+#### 2.2.3 开发诊断
+
+纯 API 项目仍会校验前端配置，但跳过前端编译器的加载。启用前端时，Worker 会在报告就绪前构建静态资源和服务端渲染代码。
+
+当 Oxc 提供语法错误的位置时，`vext dev` 和 `vext build` 会指向出错的源文件和位置。编译器将详情和关联说明写到标准错误流，CLI 汇总结果。采集构建日志时，请同时保留 stderr 和 stdout。修复后再次引入相同错误，仍会重新报告。
+
 #### 启动日志分层
 
 默认 `vext dev` 只打印监听地址与总启动耗时，随后在 cold restart / hot reload 时打印必要结果。`vext dev --startup-profile` 才会输出人类可读的启动摘要与详细事件；摘要按 `main/preflight`、`main/preload`、`pre-worker-bootstrap`、`compile`、`config`、`i18n`、`database`、`plugins`、`middleware`、`services`、`routes`、`openapi`、`listen`、`onReady` 等阶段归类；超过阈值的未命名空窗会以 `gap.*` 形式进入 profile JSON。
@@ -741,14 +747,16 @@ vext typegen --services --root ./examples/hello-world
 - `--check` 只比较实际文件，不写输出或归属记录，可在开发服务运行时执行。缺失或内容不符报告 stale；读取失败会保留具体错误。同内容生成不重写文件。手动修改生成文件后，应先核对并处理冲突，再重新生成。
 - `typegen` 整体仍属于 **tooling-only** 能力，不会进入 `vext start` 的 runtime 主路径；
 - `vext dev` 会在 preflight 中自动执行基础 `typegen`，`vext build` 也会在可选 typecheck 与编译前刷新 generated 声明和 manifest；
-- TypeScript 语义诊断默认在 ready / reload 后异步输出；如果希望像旧行为一样阻塞启动或重载，可使用 `--strict-preflight` 或 `VEXT_DEV_STRICT_PREFLIGHT=1`；
+- TypeScript 语义诊断默认在生成成功后异步运行，结果可能早于或晚于 ready / reload。如果希望像旧行为一样阻塞启动或重载，可使用 `--strict-preflight` 或 `VEXT_DEV_STRICT_PREFLIGHT=1`；
 - TS 项目优先输出高质量类型，JS 项目允许退化到 `import(...).default` / `unknown`，但命令本身仍可用；
 - `--write-manifest` 会把 service 索引、`app.extend()` / `defineAppExtensions<{ ... }>()` 聚合结果与服务依赖图摘要写入 `.vext/manifest/services.json`；
 - 更多 generated 声明示例可结合 [服务](./services) 与 [插件](./plugins) 文档查看。
 
 service manifest 同时记录 `sourceRevision`、`complete`、`incompleteFiles`，绑定当次封存源码；文件生成不代表静态推断完整。无法证明插件扩展或依赖时保留 incomplete，不把当前摘要补写到旧 manifest 来伪造新鲜度。
 
-插件直接导出包样式导入的工厂调用时，typegen 可识别这种导入形式。如果工厂返回值无法静态投影，`vext dev` 会显示一条汇总信息。用 `vext typegen` 或 `vext dev --verbose-lifecycle` 查看涉及的文件。同文件的其他警告仍会显示，`vext typegen --json` 也会保留投影不完整的警告。类型检查使用已安装包的声明和项目本地 `tsc --noEmit`。模块解析与运行时扩展各自需要对应的验证。
+插件直接导出包样式导入的工厂调用时，typegen 可识别这种导入形式。如果唯一的提示是工厂返回值无法静态投影，普通 `vext dev` 会省略这条说明。用 `vext typegen` 或 `vext dev --verbose-lifecycle` 查看涉及的文件。同文件的其他警告仍会显示，`vext typegen --json` 也会保留投影不完整的警告。
+
+2.2.3 中，普通 `vext dev` 使用项目本地的 `tsc --noEmit`。如果检查通过，但编译器仍对该工厂导入给出缺少类型声明的 7016 建议，CLI 会按包提示一次，不阻止启动。可安装相应类型或补充项目声明。启用 `noImplicitAny` 后，编译器报告的错误照常显示。额外警告依赖编译器支持，只覆盖项目实际检查的文件中的工厂导入，不能据此断定插件已经增强了 `VextApp`。如需在缺少声明时阻止启动，请将插件文件纳入 TypeScript 项目，启用 `noImplicitAny`，再运行 `vext dev --strict-preflight`。该参数只等待项目检查，不改变类型检查设置。
 
 ## `vext doctor routes` — 静态路由诊断（experimental）
 
@@ -865,7 +873,7 @@ monorepo 通过实际 workspace 成员、共享包声明、package exports/sourc
 ```bash
 # 查看版本
 vext --version
-# 当前包的示例输出: vextjs v2.2.2；以实际安装版本为准
+# 已发布的稳定版示例为 vextjs v2.2.2。用 2.2.3 源码构建时显示 vextjs v2.2.3。
 
 # 查看帮助
 vext --help

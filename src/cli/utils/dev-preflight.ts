@@ -1,12 +1,13 @@
 import { existsSync } from "node:fs";
 import { join, relative, win32 } from "node:path";
+import { stripVTControlCharacters } from "node:util";
 
 import {
   runTypegenForCli,
   type TypegenProjectionWarning,
   type TypegenResult,
 } from "../../tooling/typegen/index.js";
-import { runLocalTsc } from "./local-tsc.js";
+import { runLocalTsc, type LocalTscResult } from "./local-tsc.js";
 import { logTypegenWarnings } from "./typegen-warnings.js";
 
 export type TsDiagnosticsMode = "blocking" | "async" | "skip";
@@ -16,6 +17,7 @@ export interface DevPreflightOptions {
   language: "ts" | "js";
   reason: string;
   tsDiagnosticsMode?: TsDiagnosticsMode;
+  checks?: DevTypeChecks;
   logTypegenDetails?: boolean;
 }
 
@@ -31,6 +33,79 @@ interface TsDiagnosticsResult {
   ok: boolean;
   errorCount: number;
   formatted?: string;
+  failed?: boolean;
+  missingTypes?: LocalTscResult["missingTypes"];
+}
+
+/** One running project tsc and at most one prepared replacement per dev session. */
+export class DevTypeChecks {
+  private version = 0;
+  private prepared = 0;
+  private pending?: {
+    version: number;
+    rootDir: string;
+    reason: string;
+    factoryFiles: string[];
+  };
+  private readonly warned = new Set<string>();
+  private active?: Promise<TsDiagnosticsResult>;
+
+  constructor(private readonly signal?: AbortSignal) {}
+
+  // A save can wait behind a running reload before its typegen even starts.
+  invalidate(): number {
+    this.pending = undefined;
+    return ++this.version;
+  }
+
+  ready(
+    version: number,
+    rootDir: string,
+    reason: string,
+    factoryFiles: string[] = [],
+  ): Partial<DevPreflightResult> {
+    if (
+      this.signal?.aborted ||
+      version !== this.version ||
+      version === this.prepared
+    )
+      return {};
+    this.prepared = version;
+    this.pending = { version, rootDir, reason, factoryFiles };
+    return { tsDiagnosticsPending: true, tsDiagnosticsTask: this.start() };
+  }
+
+  private start(): Promise<TsDiagnosticsResult> | undefined {
+    if (this.active || !this.pending || this.signal?.aborted) return;
+    const { version, rootDir, reason, factoryFiles } = this.pending;
+    this.pending = undefined;
+    this.active = runTypeScriptDiagnostics(rootDir, factoryFiles)
+      .then((diagnostics) => {
+        // Process failures matter even if the project has since changed.
+        if (
+          diagnostics.failed ||
+          (!this.signal?.aborted && version === this.version)
+        )
+          logTypeScriptDiagnostics(reason, diagnostics, "async", this.warned);
+        return diagnostics;
+      })
+      .catch((error: unknown) => {
+        const message = error instanceof Error ? error.message : String(error);
+        console.error(
+          `[vext dev] TypeScript diagnostics failed after ${reason}: ${message}`,
+        );
+        return { ok: false, errorCount: 1, failed: true };
+      })
+      .finally(() => {
+        this.active = undefined;
+        this.start();
+      });
+    return this.active;
+  }
+
+  async drain(): Promise<void> {
+    while (this.active) await this.active;
+  }
 }
 
 export async function runDevPreflight(
@@ -44,6 +119,11 @@ export async function runDevPreflight(
     logTypegenDetails = true,
   } = options;
 
+  const checks =
+    language === "ts" && tsDiagnosticsMode === "async"
+      ? (options.checks ?? new DevTypeChecks())
+      : undefined;
+  const version = checks?.invalidate();
   const { result: typegenResult, projectionWarnings } = await runTypegenForCli({
     rootDir,
     generateServices: true,
@@ -64,7 +144,11 @@ export async function runDevPreflight(
     );
   }
 
-  if (language !== "ts" || tsDiagnosticsMode === "skip") {
+  if (
+    language !== "ts" ||
+    tsDiagnosticsMode === "skip" ||
+    (checks && !typegenResult.ok)
+  ) {
     return {
       ok: typegenResult.ok,
       typegenOk: typegenResult.ok,
@@ -72,30 +156,23 @@ export async function runDevPreflight(
     };
   }
 
-  if (tsDiagnosticsMode === "async") {
-    const tsDiagnosticsTask = runTypeScriptDiagnostics(rootDir)
-      .then((diagnostics) => {
-        logTypeScriptDiagnostics(reason, diagnostics, "async");
-        return diagnostics;
-      })
-      .catch((error: unknown) => {
-        const message = error instanceof Error ? error.message : String(error);
-        console.error(
-          `[vext dev] TypeScript diagnostics failed after ${reason}: ${message}`,
-        );
-        return { ok: false, errorCount: 1 } satisfies TsDiagnosticsResult;
-      });
-
+  const factoryFiles = logTypegenDetails
+    ? []
+    : projectionWarnings
+        .filter(
+          ({ reasons }) => reasons.size === 1 && reasons.has("package-factory"),
+        )
+        .map(({ filePath }) => toRelativePath(rootDir, filePath));
+  if (checks && version !== undefined) {
     return {
       ok: typegenResult.ok,
       typegenOk: typegenResult.ok,
       tsOk: true,
-      tsDiagnosticsPending: true,
-      tsDiagnosticsTask,
+      ...checks.ready(version, rootDir, reason, factoryFiles),
     };
   }
 
-  const tsDiagnostics = await runTypeScriptDiagnostics(rootDir);
+  const tsDiagnostics = await runTypeScriptDiagnostics(rootDir, factoryFiles);
   logTypeScriptDiagnostics(reason, tsDiagnostics, "blocking");
 
   return {
@@ -109,12 +186,28 @@ function logTypeScriptDiagnostics(
   reason: string,
   diagnostics: TsDiagnosticsResult,
   mode: TsDiagnosticsMode,
+  warned = new Set<string>(),
 ): void {
   if (diagnostics.ok) {
+    const missing = diagnostics.missingTypes ?? [];
+    for (const [pkg, file] of missing) {
+      if (!warned.has(pkg))
+        console.warn(
+          `[vext dev] warning: TypeScript found no declarations for "${pkg}" imported by ${file}. Install its types or add a project .d.ts declaration.`,
+        );
+    }
+    warned.clear();
+    for (const [pkg] of missing) warned.add(pkg);
     return;
   }
 
   const timing = mode === "async" ? `after ${reason}` : `during ${reason}`;
+  if (diagnostics.failed) {
+    console.error(
+      `[vext dev] TypeScript diagnostics failed ${timing}: ${diagnostics.formatted}`,
+    );
+    return;
+  }
   const suffix =
     mode === "async"
       ? " Use --strict-preflight or VEXT_DEV_STRICT_PREFLIGHT=1 to block on these checks."
@@ -168,21 +261,31 @@ function logTypegenResult(
 
 async function runTypeScriptDiagnostics(
   rootDir: string,
+  factoryFiles: string[],
 ): Promise<TsDiagnosticsResult> {
   const tsconfigPath = join(rootDir, "tsconfig.json");
   if (!existsSync(tsconfigPath)) {
     return { ok: true, errorCount: 0 };
   }
 
-  const result = await runLocalTsc(rootDir);
+  const result = await runLocalTsc(rootDir, { factoryFiles });
   if (result.exitCode === 0) {
-    return { ok: true, errorCount: 0 };
+    return { ok: true, errorCount: 0, missingTypes: result.missingTypes };
   }
 
   const formatted = normalizeTscOutput(result.output);
+  const errorCount = countTypeScriptErrors(stripVTControlCharacters(formatted));
+  if (result.exitCode === null || !errorCount) {
+    return {
+      ok: false,
+      failed: true,
+      errorCount: 0,
+      formatted: formatted || `tsc exited with code ${result.exitCode}`,
+    };
+  }
   return {
     ok: false,
-    errorCount: countTypeScriptErrors(formatted),
+    errorCount,
     formatted,
   };
 }
@@ -193,7 +296,7 @@ function normalizeTscOutput(output: string): string {
 
 function countTypeScriptErrors(output: string): number {
   const matches = output.match(/\berror TS\d+:/gu);
-  return Math.max(1, matches?.length ?? 0);
+  return matches?.length ?? 0;
 }
 
 function toRelativePath(rootDir: string, filePath: string): string {

@@ -5,6 +5,7 @@ import {
   mkdtemp,
   mkdir,
   readFile,
+  rename,
   rm,
   symlink,
   writeFile,
@@ -69,6 +70,461 @@ async function stop(child: ChildProcess, completed: Promise<unknown>) {
 }
 
 describe("built CLI project ownership", () => {
+  it("warns once for an untyped factory without treating every opaque import as untyped", async () => {
+    const root = await mkdtemp(path.join(tmpdir(), "vext-cli-factory-"));
+    let server: ReturnType<typeof run> | undefined;
+    try {
+      const write = async (name: string, text: string) => {
+        const file = path.join(root, name);
+        await mkdir(path.dirname(file), { recursive: true });
+        await writeFile(file, text);
+      };
+      await write("package.json", '{"name":"factory-test","type":"module"}');
+      await write(
+        "tsconfig.json",
+        JSON.stringify({
+          compilerOptions: {
+            module: "ESNext",
+            moduleResolution: "Bundler",
+            types: [],
+            noImplicitAny: false,
+            skipLibCheck: true,
+            paths: { mapped: ["./declared.d.ts"] },
+          },
+          include: ["src/plugins/*.ts", "*.d.ts"],
+        }),
+      );
+      await write(
+        "src/config/default.ts",
+        "export default {frontend:false,openapi:{enabled:false}};",
+      );
+      await mkdir(path.join(root, "node_modules"));
+      await symlink(
+        process.cwd(),
+        path.join(root, "node_modules/vextjs"),
+        "junction",
+      );
+      await symlink(
+        path.resolve("node_modules/typescript"),
+        path.join(root, "node_modules/typescript"),
+        "junction",
+      );
+      const declaration =
+        "export default function make(name: string): unknown;";
+      await write("declared.d.ts", declaration);
+      await write("node_modules/typed/index.d.ts", declaration);
+      await write("node_modules/@types/external/index.d.ts", declaration);
+      await write(
+        "ambient.d.ts",
+        `declare module 'ambient' { ${declaration} }`,
+      );
+      for (const [i, name] of [
+        "bare",
+        "bare",
+        "typed",
+        "external",
+        "ambient",
+        "mapped",
+      ].entries()) {
+        await write(
+          `node_modules/${name}/index.js`,
+          "module.exports = name => ({name,setup(){}});",
+        );
+        await write(
+          `src/plugins/p${i}.ts`,
+          `import make from "${name}"; export default make("plugin${i}");`,
+        );
+      }
+      server = run(path.resolve("dist/cli/index.js"), root, [
+        "dev",
+        "--host",
+        "127.0.0.1",
+        "--port",
+        String(await port()),
+        "--port-conflict",
+        "error",
+      ]);
+      const { output, child, completed } = server;
+      await waitFor(async () => {
+        expect(output()).toContain("ready on http://");
+        expect(output()).toContain('no declarations for "bare"');
+      }, "factory diagnostics");
+      expect(output().match(/\[vext dev\] warning:/g)).toHaveLength(1);
+      expect(output()).not.toMatch(/statically projected|error TS\d+/);
+      child.kill("SIGTERM");
+      await completed;
+    } finally {
+      if (server) await stop(server.child, server.completed);
+      await rm(root, { recursive: true, force: true });
+    }
+  }, 30000);
+
+  it.each(["ts", "js", "mixed", "syntax", "startup", "docs", "spec"])(
+    "keeps the latest %s response and diagnostics in sync across edits",
+    async (scenario) => {
+      const root = await mkdtemp(path.join(tmpdir(), "vext-cli-edits-"));
+      const cli = path.resolve("dist/cli/index.js");
+      const selected = await port();
+      const base = `http://127.0.0.1:${selected}`;
+      const ts = scenario === "ts";
+      const frontend =
+        scenario === "js" || scenario === "mixed" || scenario === "docs";
+      const target = ts ? "src/value.ts" : "src/value.js";
+      const page = "src/frontend/pages/index.tsx";
+      const file = (name: string) => path.join(root, name);
+      const write = async (name: string, content: string) => {
+        await mkdir(path.dirname(file(name)), { recursive: true });
+        await writeFile(file(name), content);
+      };
+      const save = async (value: string | number) => {
+        await write(
+          "save.tmp",
+          `export const value${ts ? ":number" : ""} = ${JSON.stringify(value)};`,
+        );
+        await rename(file("save.tmp"), file(target));
+      };
+      const health = async () => {
+        const result = await fetch(base + "/health", {
+          signal: AbortSignal.timeout(1500),
+        });
+        expect(result.status).toBe(200);
+        const body = (await result.json()) as {
+          data: { pid: number; value: string | number };
+        };
+        return body.data;
+      };
+      const html = async () => {
+        const res = await fetch(base + "/app/", {
+          signal: AbortSignal.timeout(2500),
+        });
+        expect(res.status).toBe(200);
+        return res.text();
+      };
+      let running: ReturnType<typeof run> | undefined;
+      const args = [
+        "dev",
+        "--port-conflict",
+        "error",
+        "--poll",
+        "--poll-interval",
+        "50",
+        "--debounce",
+        "80",
+      ];
+      const shutdown = async (server: ReturnType<typeof run>) => {
+        server.child.kill("SIGTERM");
+        const code = await server.completed;
+        if (process.platform !== "win32") expect(code, server.output()).toBe(0);
+      };
+      try {
+        await mkdir(file("node_modules"));
+        for (const name of [
+          "vextjs",
+          ...(ts ? ["typescript"] : []),
+          ...(frontend ? ["react", "react-dom", "react-refresh"] : []),
+        ])
+          await symlink(
+            name === "vextjs"
+              ? process.cwd()
+              : path.resolve("node_modules", name),
+            file("node_modules/" + name),
+            process.platform === "win32" ? "junction" : "dir",
+          );
+        await write(
+          "package.json",
+          '{"name":"dev-edits","type":"module","dependencies":{"vextjs":"2.2.2"}}',
+        );
+        const configure = (enabled: boolean, docs?: boolean) =>
+          write(
+            "src/config/default.js",
+            `export default {host:"127.0.0.1",port:${selected},adapter:"native",${docs === undefined ? "" : `openapi:{enabled:${docs}},`}frontend:${enabled ? "{enabled:true,apiClient:false,publicPath:'/app/',render:{layout:false}}" : "false"}};`,
+          );
+        if (scenario === "docs") await write("public/robots.txt", "active");
+        const pageRoute = frontend && scenario !== "docs";
+        await configure(
+          pageRoute,
+          scenario === "docs" || scenario === "spec" ? true : undefined,
+        );
+        await write(
+          "src/routes/index.js",
+          `import {defineRoutes} from 'vextjs';
+        import {value} from '../value.js';
+        export default defineRoutes(app=>{
+          app.get('/health',{},async(_req,res)=>res.json({pid:process.pid,value}));
+          ${pageRoute ? "app.get('/app/',{frontend:{page:'index'}},(_req,res)=>res.render('index'));" : ""}
+        });`,
+        );
+        await save(0);
+        if (ts)
+          await write(
+            "tsconfig.json",
+            '{"compilerOptions":{"noEmit":true,"skipLibCheck":true,"target":"ES2022"},"files":["src/value.ts"]}',
+          );
+        if (frontend) {
+          await write(
+            "src/frontend/pages/_document.html",
+            "<!doctype html><html><body>{vext.root}{vext.data}{vext.entry}</body></html>",
+          );
+          await write(
+            page,
+            "export default function Page(){return <main>first-view</main>}",
+          );
+        }
+        if (scenario === "startup") {
+          await write(target, "// 中文😀\r\nexport const value = ;");
+          running = run(cli, root, args);
+          await waitFor(async () => {
+            expect(running?.output()).toContain("initial start failed");
+          }, "startup syntax error");
+          const failure = running.output();
+          expect(failure.match(/Unexpected token/gu), failure).toHaveLength(1);
+          expect(failure).toMatch(/src[/\\]value\.js:2:/u);
+          expect(failure).toContain("worker startup failed");
+          await save(1);
+          await waitFor(async () => {
+            expect((await health()).value).toBe(1);
+          }, "startup repair");
+          await shutdown(running);
+          return;
+        }
+        const server = (running = run(cli, root, args));
+        if (scenario === "docs" || scenario === "spec") {
+          await waitFor(
+            async () => expect(server.output()).toContain("ready on"),
+            "initial ready",
+          );
+          const res = await fetch(
+            base + (scenario === "docs" ? "/docs" : "/openapi.json"),
+            { signal: AbortSignal.timeout(5000) },
+          );
+          expect(res.status).toBe(200);
+          if (scenario === "docs")
+            expect(await res.text()).toContain("openapi");
+          else
+            expect(await res.json()).toHaveProperty([
+              "paths",
+              "/health",
+              "get",
+            ]);
+          expect(existsSync(file(".vext/client/manifest.json"))).toBe(false);
+          if (scenario === "docs") {
+            const pids = new Set([(await health()).pid]);
+            for (const enabled of [true, false]) {
+              const before = server.output().length;
+              await configure(enabled, enabled);
+              await waitFor(
+                async () =>
+                  expect(server.output().slice(before)).toContain(
+                    "cold restart complete",
+                  ),
+                "frontend config restart",
+              );
+              if (enabled) {
+                expect(existsSync(file(".vext/client/manifest.json"))).toBe(
+                  true,
+                );
+                const asset = await fetch(base + "/app/robots.txt", {
+                  signal: AbortSignal.timeout(3000),
+                });
+                expect(asset.status).toBe(200);
+                expect(await asset.text()).toBe("active");
+                const head = await fetch(asset.url, {
+                  method: "HEAD",
+                  signal: AbortSignal.timeout(3000),
+                });
+                expect(head.status).toBe(200);
+                expect(await head.text()).toBe("");
+              } else {
+                for (const url of [
+                  "/docs",
+                  "/openapi.json",
+                  "/app/robots.txt",
+                ]) {
+                  const missing = await fetch(base + url, {
+                    signal: AbortSignal.timeout(3000),
+                  });
+                  expect(missing.status, url).toBe(404);
+                  await missing.body?.cancel();
+                }
+              }
+              pids.add((await health()).pid);
+            }
+            expect(pids.size).toBe(3);
+          }
+          await shutdown(server);
+          return;
+        }
+        await waitFor(
+          async () => expect((await health()).value).toBe(0),
+          "initial API",
+        );
+        const first = await health();
+        if (scenario === "syntax") {
+          for (const n of [1, 2]) {
+            const before = server.output().length;
+            await write(target, "// 中文😀\r\nexport const value = ;");
+            await waitFor(
+              async () =>
+                expect(server.output().slice(before)).toContain(
+                  "file change could not be applied",
+                ),
+              "backend failure",
+            );
+            const failure = server.output().slice(before);
+            expect(failure.match(/Unexpected token/gu), failure).toHaveLength(
+              1,
+            );
+            expect(failure).toMatch(/src[/\\]value\.js:2:/u);
+            expect(await health()).toEqual({ ...first, value: n - 1 });
+            await save(n);
+            await waitFor(
+              async () =>
+                expect(await health()).toEqual({ ...first, value: n }),
+              "backend repair",
+            );
+          }
+          await shutdown(server);
+          return;
+        }
+        if (scenario === "mixed") {
+          const updatePage = (text: string) =>
+            write(
+              page,
+              `export default function Page(){return <main>${text}</main>}`,
+            );
+          for (const text of ["second-view", "third-view"]) {
+            await updatePage(text);
+            await waitFor(
+              async () => expect(await html()).toContain(text),
+              text,
+            );
+            expect(await health()).toEqual(first);
+          }
+          // A failed frontend operation must not advance the backend half of a batch.
+          await Promise.all([save(4), write(page, "export default <invalid;")]);
+          await waitFor(
+            async () =>
+              expect(server.output()).toContain(
+                "file change could not be applied",
+              ),
+            "mixed failure",
+          );
+          expect(await health()).toEqual(first);
+          expect(await html()).toContain("third-view");
+          await updatePage("recovered-view");
+          await waitFor(async () => {
+            expect((await health()).value).toBe(4);
+            expect(await html()).toContain("recovered-view");
+          }, "mixed recovery");
+          expect((await health()).pid).not.toBe(first.pid);
+          await shutdown(server);
+          return;
+        }
+        await save(1);
+        await waitFor(
+          async () => expect(await health()).toEqual({ ...first, value: 1 }),
+          "first edit",
+        );
+        await save(2);
+        await save("latest");
+        await waitFor(
+          async () =>
+            expect(await health()).toEqual({ ...first, value: "latest" }),
+          "last edit",
+        );
+        if (ts) {
+          await waitFor(
+            async () => expect(server.output()).toContain("TS2322"),
+            "last project tsc",
+          );
+          expect(server.output()).toContain("latest");
+          expect(existsSync(file(".vext/client/manifest.json"))).toBe(false);
+          await shutdown(server);
+          const production = (running = run(cli, root, [
+            "build",
+            "--typecheck",
+          ]));
+          expect(await production.completed, production.output()).toBe(1);
+          expect(production.output()).toContain("TS2322");
+          expect(production.output()).not.toContain("build complete");
+          const strict = (running = run(cli, root, [
+            ...args,
+            "--strict-preflight",
+          ]));
+          await waitFor(
+            async () =>
+              expect(strict.output()).toContain("initial checks failed"),
+            "strict preflight",
+          );
+          expect(strict.output()).toContain("TS2322");
+          await expect(health()).rejects.toThrow();
+          await save(3);
+          await waitFor(
+            async () => expect((await health()).value).toBe(3),
+            "strict repair",
+          );
+          await shutdown(strict);
+        } else {
+          expect(await html()).toContain("first-view");
+          const manifest = () =>
+            readFile(file(".vext/client/manifest.json"), "utf8");
+          const previous = await manifest();
+          const events = await fetch(base + "/__vext/dev/events", {
+            signal: AbortSignal.timeout(30000),
+          });
+          expect(events.headers.get("content-type")).toContain(
+            "text/event-stream",
+          );
+          const reader = events
+            .body!.pipeThrough(new TextDecoderStream())
+            .getReader();
+          const event = async (type: string) => {
+            let data = "";
+            while (!data.includes(`"type":"${type}"`)) {
+              const { value, done } = await reader.read();
+              if (done) throw new Error("Unexpected end of dev events");
+              data += value;
+            }
+          };
+          try {
+            await write(page, "export default <invalid;");
+            await event("frontend:error");
+            expect(await manifest()).toBe(previous);
+            expect(await html()).toContain("first-view");
+            await write(
+              page,
+              "export default function Page(){return <main>fixed-view</main>}",
+            );
+            await event("frontend:built");
+            await waitFor(
+              async () => expect(await html()).toContain("fixed-view"),
+              "SSR repair",
+            );
+            expect(await manifest()).not.toBe(previous);
+            expect(await health()).toEqual({ ...first, value: "latest" });
+          } finally {
+            await reader.cancel();
+          }
+          expect(server.output()).not.toContain(
+            "TypeScript diagnostics failed",
+          );
+          await shutdown(server);
+        }
+      } catch (error) {
+        throw new Error(`${String(error)}\n${running?.output() ?? ""}`, {
+          cause: error,
+        });
+      } finally {
+        if (running) await stop(running.child, running.completed);
+        await waitFor(
+          () => rm(root, { recursive: true, force: true }),
+          "edits fixture cleanup",
+        );
+      }
+    },
+    90000,
+  );
+
   it("preserves the running worker and whole preload cache after a compile failure, then restarts with the repaired generation", async () => {
     const repository = process.cwd();
     const cli = path.join(repository, "dist/cli/index.js");
@@ -129,7 +585,10 @@ describe("built CLI project ownership", () => {
           signal: AbortSignal.timeout(1500),
         });
         expect(result.status).toBe(200);
-        return (await result.json()).data as { value: string; pid: number };
+        const body = (await result.json()) as {
+          data: { value: string; pid: number };
+        };
+        return body.data;
       };
       let originalPid = 0;
       await waitFor(async () => {

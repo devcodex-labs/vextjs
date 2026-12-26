@@ -247,6 +247,10 @@ vext dev --startup-profile --startup-profile-json .vext/inspect/startup-profile.
 
 原生 fs.watch 与 polling 均使用快照发现增删；静态资源不局限于 JavaScript/CSS，例如 robots.txt 和 PDF 也可触发 client rebuild。语言包和 Model 自定义读取目录由后端布局单独登记。
 
+2.2.3 中，如果扫描已发现文件变化，扫描期间收到的同一次变更通知不会单独再触发一次构建。监听器仍会复查后续写入。构建失败后可以再次保存来重试。
+
+启动或前端重建期间停止 Dev 时，Worker 会在开始后续工作前检查取消状态。已进入提交阶段的产物会整体完成提交。请等待关闭完成，再在同一项目启动其他写入进程。
+
 ### 忽略规则
 
 一般生成区和依赖区（`node_modules/`、`dist/`、`build/`、`.vext/`、`.git/`）、`src/types/generated/`、框架临时模块及未识别的文件类型不会进入正常重载流程。根目录 `.env*` 有明确 cold 规则，不能笼统说所有点开头文件均忽略；前端静态目录也会覆盖普通文本资源。
@@ -286,6 +290,8 @@ soft reload 在编译与缓存失效前失败时，保留旧 handler 继续服�
 ## TypeScript 支持
 
 开发后端由 esbuild 转译，TypeScript 类型诊断使用项目本地编译器的 `tsc --noEmit`。默认先刷新基础 typegen，类型诊断异步运行；这意味着服务 ready 时，类型检查可能仍未结束或已经报告错误。
+
+普通模式下，每个 dev 进程一次只运行一个项目类型检查。监听器收到新的有效变更时，旧版本的类型诊断失效。连续保存停止后，最后一次变更在 typegen 成功且上次检查结束后补查，无需再保存。补查不会再次生成文件或触发重载。项目编译器会按 tsconfig 读取声明，但单独修改未监听的声明文件不会触发检查。
 
 - 基础 typegen 有阻断项：本轮启动/重载停止。
 - 普通类型错误：默认输出诊断，但不阻塞 ready 或 reload。

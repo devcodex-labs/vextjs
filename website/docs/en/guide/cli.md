@@ -235,6 +235,12 @@ In a monorepo, run commands from the specific service directory, or pass `--root
 
 Project language follows executable backend sources. A JavaScript project may retain a `tsconfig.json` for `allowJs`/`checkJs` and still use the JavaScript startup path. Backend TypeScript requires a production build even without a tsconfig. Declarations, tests, the default `src/client/` directory, and independently handled preloads do not trigger backend TypeScript detection. Config entry points are `default.ts`, `default.js`, `default.mjs`, or `default.cjs`; `default.mts`/`default.cts` produce an explicit unsupported-entry diagnostic.
 
+#### Development diagnostics in 2.2.3
+
+API-only projects still validate frontend settings but skip loading the frontend compiler. With the frontend enabled, the worker builds the assets and server rendering code before announcing readiness.
+
+When Oxc reports a syntax error with a source position, `vext dev` and `vext build` show the offending file and location. The compiler prints details and notes to stderr. The CLI summarizes the result. If you collect build logs, capture stderr as well as stdout. Fixing the error and introducing it again produces a fresh diagnostic.
+
 #### Start log tiering
 
 By default, `vext dev` prints the listening address and total startup time, then the necessary results of cold restarts or hot reloads. `vext dev --startup-profile` prints a human-readable summary and detailed events grouped by `main/preflight`, `main/preload`, `pre-worker-bootstrap`, `compile`, `config`, `i18n`, `database`, `plugins`, `middleware`, `services`, `routes`, `openapi`, `listen`, and `onReady`. Unnamed gaps above the threshold appear as `gap.*` in profile JSON.
@@ -748,14 +754,16 @@ vext typegen --services --root ./examples/hello-world
 - `--check` compares actual files without writing outputs or ownership records and can run alongside a development service. Missing or different content is stale; read failures retain their diagnostic. Identical output is not rewritten. Review and resolve manual edits to generated files before regenerating.
 - `typegen` as a whole still belongs to the **tooling-only** capability and will not enter the main runtime path of `vext start`;
 - `vext dev` will automatically execute basic `typegen` in preflight, `vext build` will also refresh generated declarations and manifests before optional typecheck and compilation;
-- TypeScript semantic diagnostics are output asynchronously after ready / reload by default; if you want to block startup or reload like the old behavior, you can use `--strict-preflight` or `VEXT_DEV_STRICT_PREFLIGHT=1`;
+- By default, TypeScript diagnostics run asynchronously after successful generation and may arrive before or after ready or reload. To block startup or reload use `--strict-preflight` or `VEXT_DEV_STRICT_PREFLIGHT=1`;
 - TS projects give priority to output high-quality types, JS projects allow regression to `import(...).default` / `unknown`, but the command itself is still available;
 - `--write-manifest` will write the service index, `app.extend()` / `defineAppExtensions<{ ... }>()` aggregation results and service dependency graph summary into `.vext/manifest/services.json`;
 - More examples of generated declarations can be viewed in conjunction with the [Services](./services) and [Plugins](./plugins) documentation.
 
 The service manifest records `sourceRevision`, `complete`, and `incompleteFiles` from the sealed source view. Generated files do not prove complete inference. Unknown plugin extensions or dependencies remain incomplete; current hashes are never attached to old manifests to fabricate freshness.
 
-When a plugin directly exports a call to a factory imported from a package-style specifier, typegen can identify the import form. If the factory's return value cannot be statically projected, `vext dev` shows one informational summary. Run `vext typegen` or `vext dev --verbose-lifecycle` for the affected files. Other warnings in those files still appear, and `vext typegen --json` retains its incomplete projection warnings. Use the installed package's declarations and the project's `tsc --noEmit` to check types. Module resolution and runtime extensions require their own evidence.
+When a plugin directly exports a call to a factory imported from a package-style specifier, typegen can identify the import form. Ordinary `vext dev` output omits the explanation when the only issue is that the factory result cannot be projected statically. Run `vext typegen` or `vext dev --verbose-lifecycle` for the affected files. Other warnings in those files still appear, and `vext typegen --json` retains its incomplete projection warnings.
+
+In 2.2.3, ordinary `vext dev` uses the project's local `tsc --noEmit`. If the check succeeds but TypeScript returns suggestion 7016 for the factory import, the CLI warns once per package without blocking startup. Install the corresponding types or add a project declaration. With `noImplicitAny` enabled, compiler errors still appear as usual. The extra warning depends on compiler support and only covers factory imports in files that the project checks. It does not verify that a plugin extends `VextApp`. To stop startup on missing declarations, include the plugin file in your TypeScript project, enable `noImplicitAny` and run `vext dev --strict-preflight`. This flag waits for the project check without changing its settings.
 
 ## `vext doctor routes` — Static routing diagnosis (experimental)
 
@@ -872,7 +880,7 @@ These options belong at the CLI entry point: `vext --help` and `vext --version`.
 ```bash
 # View version
 vext --version
-# Sample output from the current package: vextjs v2.2.2; check your installed version
+# Published stable example (vextjs v2.2.2). The 2.2.3 source build prints vextjs v2.2.3.
 
 # View help
 vext --help

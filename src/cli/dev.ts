@@ -6,8 +6,7 @@ import {
 import { createInterface } from "node:readline/promises";
 import { detectProject } from "./utils/detect-project.js";
 import { resolveFrameworkEntry } from "../lib/consumer-resolver.js";
-import { runDevPreflight } from "./utils/dev-preflight.js";
-import type { TsDiagnosticsMode } from "./utils/dev-preflight.js";
+import { DevTypeChecks, runDevPreflight } from "./utils/dev-preflight.js";
 import { resolvePreloads } from "./utils/preload.js";
 import { ColdRestarter } from "../lib/dev/cold-restarter.js";
 import { DevOperationQueue } from "../lib/dev/operation-queue.js";
@@ -270,8 +269,12 @@ async function runDevCommand(
     ? "verbose"
     : "concise";
   let promptActive = false;
-  let pendingTsDiagnostics: Promise<unknown> | null = null;
   const operations = new DevOperationQueue();
+  const checks =
+    project.language === "ts" && !options.strictPreflight
+      ? new DevTypeChecks(operations.signal)
+      : undefined;
+  let pendingFileEvent: FileChangeEvent | undefined;
   const cleanupListeners: (() => void)[] = [];
   const startupProfiler = createStartupProfiler({
     enabled:
@@ -375,10 +378,11 @@ async function runDevCommand(
   resources.stop = () => {
     stopTask ??= (async () => {
       watcher?.stop();
+      checks?.invalidate();
       for (const cleanup of cleanupListeners.splice(0)) cleanup();
       const drained = operations.close();
       const results = await Promise.allSettled([restarter.kill(), drained]);
-      await pendingTsDiagnostics;
+      await checks?.drain();
       const failures = results
         .filter((result) => result.status === "rejected")
         .map((result) => result.reason);
@@ -403,38 +407,22 @@ async function runDevCommand(
 
   const runPreflight = async (reason: string): Promise<boolean> => {
     operations.signal.throwIfAborted();
-    const tsDiagnosticsMode: TsDiagnosticsMode = options.strictPreflight
-      ? "blocking"
-      : pendingTsDiagnostics
-        ? "skip"
-        : "async";
     const result = await owner.run(() =>
       runDevPreflight({
         rootDir: project.rootDir,
         language: project.language,
         reason,
-        tsDiagnosticsMode,
+        tsDiagnosticsMode: options.strictPreflight
+          ? "blocking"
+          : pendingFileEvent
+            ? "skip"
+            : "async",
+        checks,
         logTypegenDetails: Boolean(
           options.startupProfile || options.verboseLifecycle,
         ),
       }),
     );
-
-    if (result.tsDiagnosticsTask) {
-      const task = result.tsDiagnosticsTask
-        .catch((error: unknown) => {
-          console.error(
-            "[vext dev] asynchronous TypeScript diagnostics failed:",
-            error,
-          );
-        })
-        .finally(() => {
-          if (pendingTsDiagnostics === task) {
-            pendingTsDiagnostics = null;
-          }
-        });
-      pendingTsDiagnostics = task;
-    }
 
     operations.signal.throwIfAborted();
 
@@ -759,7 +747,6 @@ async function runDevCommand(
     }
   };
 
-  let pendingFileEvent: FileChangeEvent | undefined;
   let fileTask: Promise<void> | undefined;
   const enqueueFileChanges = (incoming: FileChangeEvent): Promise<void> => {
     if (operations.signal.aborted) return Promise.resolve();
@@ -839,7 +826,10 @@ async function runDevCommand(
     fileTask = task;
     return task;
   };
-  watcher.on("change", enqueueFileChanges);
+  watcher.on("change", (event: FileChangeEvent) => {
+    checks?.invalidate();
+    return enqueueFileChanges(event);
+  });
 
   if (usePolling) {
     console.log(

@@ -3,9 +3,12 @@ import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { BuildCompiler } from "../../src/lib/build/build-compiler.js";
 import { DevCompiler } from "../../src/lib/dev/compiler.js";
+import * as syntax from "../../src/lib/source-syntax.js";
+import { createBackendModulePlugin } from "../../src/lib/build/backend-module-plugin.js";
+import { build } from "esbuild";
 
 const roots: string[] = [];
 async function fixture() {
@@ -34,6 +37,109 @@ afterEach(async () => {
 });
 
 describe("backend module output references", () => {
+  it("does not invent a location for parser errors without labels", async () => {
+    const f = await fixture();
+    const file = await f.write("src/entry.ts", "const x = 1;");
+    const original = new syntax.SourceSyntaxError(file, {
+      message: "no span",
+      labels: [],
+      helpMessage: "check input",
+    });
+    const parse = vi
+      .spyOn(syntax, "parseSourceSyntax")
+      .mockImplementationOnce(() => {
+        throw original;
+      });
+    try {
+      const result = await new BuildCompiler(f).build();
+      expect(result.errors).toMatchObject([
+        {
+          location: null,
+          text: `${file}: no span`,
+          detail: original,
+          notes: [{ text: "check input" }],
+        },
+      ]);
+    } finally {
+      parse.mockRestore();
+    }
+  });
+  it.each(["ts", "js"])(
+    "maps %s parser labels to UTF-8 bytes and preserves the SyntaxError",
+    async (extension) => {
+      const f = await fixture();
+      const line = "\tlet text = '😀'; let 名=1; let 名=2;";
+      const source = "// 中文\r\n" + line;
+      const file = await f.write("src/entry." + extension, source);
+      const result = await new BuildCompiler(f).build();
+      expect(result.success).toBe(false);
+      expect(result.errors).toHaveLength(1);
+      const error = result.errors[0]!;
+      expect(error.pluginName).toBe("vext-backend-modules");
+      expect(error.detail).toBeInstanceOf(SyntaxError);
+      expect(error.detail.message).toBe(
+        `[vextjs] ${file}:${source.indexOf("名")}: ${error.text}`,
+      );
+      expect(error.location).toMatchObject({
+        file: expect.stringContaining("entry." + extension),
+        line: 2,
+        lineText: line,
+        column: Buffer.byteLength(line.slice(0, line.indexOf("名"))),
+        length: 3,
+      });
+      expect(error.notes).toContainEqual(
+        expect.objectContaining({
+          location: expect.objectContaining({
+            line: 2,
+            column: Buffer.byteLength(line.slice(0, line.lastIndexOf("名"))),
+            length: 3,
+          }),
+        }),
+      );
+    },
+  );
+
+  it("retains assertion notes and accepts the parenthesized expression", async () => {
+    const f = await fixture();
+    const file = await f.write("src/entry.ts", "const x = a as T < y;");
+    const result = await new BuildCompiler(f).build();
+    expect(result.errors[0]?.notes).toContainEqual(
+      expect.objectContaining({
+        text: "Opened here",
+        location: expect.objectContaining({ column: 17 }),
+      }),
+    );
+    expect(() =>
+      syntax.parseSourceSyntax("C:\\目录\\file.ts", "const x = a as T < y;"),
+    ).toThrow(/file\.ts:20:/u);
+    await writeFile(file, "const x = (a as T) < y;");
+    expect((await new BuildCompiler(f).build()).success).toBe(true);
+  });
+
+  it("does not reinterpret untrusted plugin exceptions as parser positions", async () => {
+    const f = await fixture();
+    const file = await f.write("src/entry.ts", "export const ok = 1;");
+    const original = new SyntaxError("C:\\somepath\\example.ts:3: problem");
+    const plugin = createBackendModulePlugin(
+      f.srcDir,
+      ["entry.ts"],
+      undefined,
+      () => {
+        throw original;
+      },
+    );
+    await expect(
+      build({
+        entryPoints: [file],
+        write: false,
+        logLevel: "silent",
+        plugins: [plugin],
+      }),
+    ).rejects.toMatchObject({
+      errors: [{ text: original.message, detail: original }],
+    });
+  });
+
   for (const mode of ["build", "dev"] as const) {
     it(`${mode} preserves root JSON, optional require, and dynamic NodeNext paths`, async () => {
       const f = await fixture();

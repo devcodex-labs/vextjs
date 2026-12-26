@@ -84,6 +84,8 @@ import {
  * BuildCompiler 构造选项
  */
 export interface BuildCompilerOptions {
+  /** The CLI lets esbuild render all details, including preload diagnostics. */
+  reportDiagnostics?: boolean;
   /** Resolved by the CLI's existing single config evaluation. */
   jobs?: VextJobsConfig;
   jobSources?: JobSourceSnapshot;
@@ -175,6 +177,7 @@ export class BuildCompiler {
 
   constructor(options: BuildCompilerOptions) {
     this.options = {
+      reportDiagnostics: false,
       sourcemap: true,
       minify: false,
       ...options,
@@ -288,6 +291,7 @@ export class BuildCompiler {
     try {
       result = await esbuild.build({
         ...baseConfig,
+        ...(this.options.reportDiagnostics ? { logLimit: 0 } : {}),
 
         // 入口文件（绝对路径列表）
         entryPoints: entryPoints.map((f) => path.join(srcDir, f)),
@@ -361,9 +365,9 @@ export class BuildCompiler {
       const preloadBuild = await this.buildProjectPreloads(
         hasTsconfig ? tsconfigPath : undefined,
         sourcemap,
+        warnings,
       );
       preloadBuildCount = preloadBuild.fileCount;
-      warnings.push(...preloadBuild.warnings);
       outputs.push(...preloadBuild.outputs);
     } catch (err) {
       if (isBuildFailure(err)) {
@@ -374,7 +378,7 @@ export class BuildCompiler {
           totalFiles: entryPoints.length,
           elapsed,
           outDir,
-          warnings,
+          warnings: [...warnings, ...(err.warnings ?? [])],
           errors: err.errors ?? [],
           metafile: result.metafile,
         };
@@ -420,9 +424,9 @@ export class BuildCompiler {
   private async buildProjectPreloads(
     tsconfigPath: string | undefined,
     sourcemap: boolean,
+    warnings: esbuild.Message[],
   ): Promise<{
     fileCount: number;
-    warnings: esbuild.Message[];
     outputs: ArtifactCandidate[];
   }> {
     const sourceDirectory = resolveProjectPreloadDirectory(
@@ -434,7 +438,7 @@ export class BuildCompiler {
     );
 
     if (!sourceDirectory) {
-      return { fileCount: 0, warnings: [], outputs: [] };
+      return { fileCount: 0, outputs: [] };
     }
     if (sourceDirectory.kind === "legacy" && sourceDirectory.hasSourceFiles) {
       console.warn(formatLegacyProjectPreloadWarning());
@@ -448,7 +452,6 @@ export class BuildCompiler {
     const sortedEntries = [...entries].sort((a, b) =>
       a.name.localeCompare(b.name),
     );
-    const warnings: esbuild.Message[] = [];
     let fileCount = 0;
     const outputs: ArtifactCandidate[] = [];
 
@@ -483,7 +486,8 @@ export class BuildCompiler {
         write: false,
         outfile,
         sourcemap: sourcemap ? "external" : false,
-        logLevel: "silent",
+        logLevel: this.options.reportDiagnostics ? "warning" : "silent",
+        logLimit: 0,
         ...(tsconfigPath ? { tsconfig: tsconfigPath } : {}),
       });
 
@@ -504,7 +508,7 @@ export class BuildCompiler {
       fileCount += 1;
     }
 
-    return { fileCount, warnings, outputs };
+    return { fileCount, outputs };
   }
 
   /**

@@ -394,6 +394,10 @@ export class VextFileWatcher extends EventEmitter {
         const changes: FileChangeInfo[] = [];
         for (const [file, stamp] of next) {
           const previous = baseline.snapshot.get(file);
+          // A hint arriving during this scan can describe the very change
+          // already observed. Keep the requested rescan for later writes
+          // (the stamp includes content), and keep standalone retry hints.
+          if (stamp !== previous) this.dirtyPaths.delete(file);
           if (previous === undefined) changes.push({ path: file, type: "add" });
           else if (stamp !== previous || hints.has(file))
             changes.push({ path: file, type: "modify" });

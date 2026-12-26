@@ -7,12 +7,16 @@ import {
   readdir,
   readFile,
   rm,
+  symlink,
   writeFile,
 } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { tmpdir } from "node:os";
 import { typegenCommand } from "../../../src/cli/typegen.js";
-import { runDevPreflight } from "../../../src/cli/utils/dev-preflight.js";
+import {
+  DevTypeChecks,
+  runDevPreflight,
+} from "../../../src/cli/utils/dev-preflight.js";
 import { buildProjectIndex } from "../../../src/tooling/project-index/index.js";
 
 const consoleLog = vi.spyOn(console, "log").mockImplementation(() => {});
@@ -91,6 +95,65 @@ describe("typegenCommand", () => {
     }
   });
 
+  it("checks the last save with project tsc, including declarations outside reload events", async () => {
+    projectRoot = await mkdtemp(join(tmpdir(), "vext-typegen-last-save-"));
+    const write = async (file: string, source: string) => {
+      const target = join(projectRoot, file);
+      await mkdir(dirname(target), { recursive: true });
+      await writeFile(target, source);
+    };
+    await write("package.json", '{"name":"last-save","type":"module"}');
+    await write(
+      "tsconfig.json",
+      JSON.stringify({
+        compilerOptions: { skipLibCheck: true, types: [] },
+        include: ["shared.d.ts", "src/**/*.ts"],
+      }),
+    );
+    await mkdir(join(projectRoot, "node_modules"));
+    await symlink(
+      join(process.cwd(), "node_modules/typescript"),
+      join(projectRoot, "node_modules/typescript"),
+      "junction",
+    );
+    await write("shared.d.ts", "declare type Shared = boolean;");
+    await write(
+      "src/types/generated/fixture.d.ts",
+      "declare type Generated = boolean;",
+    );
+    const checks = new DevTypeChecks();
+    const save = async (value: string, reason: string) => {
+      checks.invalidate();
+      await write(
+        "src/config/default.ts",
+        `const shared: Shared = ${value}; const generated: Generated = ${value}; export default {port:3000};`,
+      );
+      const result = await runDevPreflight({
+        rootDir: projectRoot,
+        language: "ts",
+        tsDiagnosticsMode: "async",
+        checks,
+        reason,
+      });
+      expect(result.typegenOk).toBe(true);
+    };
+    try {
+      await save("true", "initial");
+      await save('"wrong"', "last");
+      await checks.drain();
+      expect(consoleError.mock.calls[0]?.[0]).toContain(
+        "2 blocking error(s) after last",
+      );
+      expect(consoleError.mock.calls[1]?.[0]).toContain("TS2322");
+      consoleError.mockClear();
+      await save("false", "fixed");
+      await checks.drain();
+      expect(consoleError).not.toHaveBeenCalled();
+    } finally {
+      await checks.drain();
+    }
+  });
+
   it("keeps warnings for dynamic definePlugin arguments in dev and typegen", async () => {
     projectRoot = await mkdtemp(join(tmpdir(), "vext-typegen-wrapper-"));
     const sources = {
@@ -147,9 +210,7 @@ describe("typegenCommand", () => {
           `[vext dev] typegen warning: ${warning(file)}`,
         ]),
       );
-    expect
-      .soft(consoleLog.mock.calls)
-      .toEqual([[expect.stringContaining("(2 plugin file(s))")]]);
+    expect.soft(consoleLog).not.toHaveBeenCalled();
 
     consoleLog.mockClear();
     consoleWarn.mockClear();

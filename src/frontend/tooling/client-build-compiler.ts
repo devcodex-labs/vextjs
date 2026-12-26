@@ -1,4 +1,5 @@
 import * as esbuild from "esbuild";
+import { setImmediate as nextEventLoopTurn } from "node:timers/promises";
 import { SharedFrontendImports } from "./shared-imports.js";
 import { withProjectOwner } from "../../lib/project/owner.js";
 import { createHash } from "node:crypto";
@@ -93,11 +94,23 @@ export async function buildFrontendClient(
     return { skipped: true, config, warnings: [] };
   }
 
+  return buildResolvedFrontendClient(options, config);
+}
+
+/** Internal entry for Dev after resolving config before loading this module. */
+export function buildResolvedFrontendClient(
+  options: BuildFrontendClientOptions,
+  config: ResolvedVextFrontendConfig,
+  assertBeforeTransaction?: () => void,
+): Promise<BuildFrontendClientResult> {
   return withProjectOwner(
     options.rootDir,
     options.mode === "development" ? "dev" : "build",
     [config.outDir, ".vext"],
-    () => buildFrontendClientOwned(options, config),
+    () => {
+      assertBeforeTransaction?.();
+      return buildFrontendClientOwned(options, config);
+    },
   );
 }
 
@@ -280,6 +293,7 @@ async function createFrontendClientArtifacts(
     );
   }
 
+  options.signal?.throwIfAborted();
   const serverBuildResult = await esbuild.build({
     write: false,
     entryPoints: [registry.serverEntryPath],
@@ -316,6 +330,12 @@ async function createFrontendClientArtifacts(
     (file) => draft.read(file),
   );
   const manifestPath = path.join(config.outDir, "manifest.json");
+  if (options.signal) {
+    // Asset compression is synchronous. Allow pending shutdown IO to reach
+    // the dev operation queue before starting the next compression batch.
+    await nextEventLoopTurn();
+    options.signal.throwIfAborted();
+  }
   const routeAssets = await buildFrontendRouteAssets(
     {
       rootDir: options.rootDir,
@@ -484,6 +504,10 @@ async function createFrontendClientArtifacts(
       read: (file) => draft.read(file),
     },
   );
+  if (options.signal) {
+    await nextEventLoopTurn();
+    options.signal.throwIfAborted();
+  }
   const sizeReport = await buildFrontendSizeReport(
     {
       config,

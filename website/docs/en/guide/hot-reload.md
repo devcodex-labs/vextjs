@@ -244,6 +244,10 @@ By default the watcher covers supported sources and resources under `src`, publi
 
 Both native `fs.watch` and polling use snapshots to find additions and deletions. Static assets are not limited to JavaScript or CSS: `robots.txt` and PDFs can also trigger client rebuild. Backend layout registers custom locale and Model read directories separately.
 
+In 2.2.3, when a scan already detects a changed file, an overlapping notification for that change no longer triggers another rebuild by itself. The watcher still rescans for later writes. A separate save can retry a failed build.
+
+If you stop Dev during startup or a frontend rebuild, the worker checks for cancellation before starting more work. A commit already in progress finishes as a unit. Wait for shutdown to complete before starting another writer in the same project.
+
 ### Ignore rules
 
 Generated and dependency areas (`node_modules/`, `dist/`, `build/`, `.vext/`, `.git/`), `src/types/generated/`, framework temporary modules, and unrecognized file types normally do not enter reload. Root `.env*` has an explicit cold rule, so not every dot-prefixed file is ignored. Frontend public directories can also include ordinary text assets.
@@ -283,6 +287,8 @@ A failed frontend build retains the last valid output. A batch with both backend
 ## TypeScript support
 
 The development backend is transpiled by esbuild. TypeScript semantic diagnostics use the project's local `tsc --noEmit`. Basic typegen runs first, then type diagnostics run asynchronously by default. The service can be ready before type checking finishes, or while errors are being reported.
+
+Each dev session runs one project type check at a time by default. When the watcher accepts a new change, results for older inputs are discarded. After a burst of saves, the latest change is checked once typegen succeeds and the previous check finishes. No extra save, generation or reload is needed. The compiler reads declarations according to tsconfig, but editing an unwatched declaration alone does not trigger a check.
 
 - A blocking basic typegen issue stops the current startup or reload.
 - Ordinary type errors produce diagnostics but do not block ready or reload by default.

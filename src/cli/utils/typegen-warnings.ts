@@ -17,13 +17,11 @@ export function logTypegenWarnings(
   for (const [index, warning] of warnings.entries()) {
     if (!infoOnly.has(index)) console.warn(`${prefix} warning: ${warning}`);
   }
-  if (packageFactories.length === 0) return;
+  if (!details || packageFactories.length === 0) return;
   console.log(
     `${prefix} info: Package-style import factory results could not be statically projected (${packageFactories.length} plugin file(s)). Typegen has not verified module resolution, installation, types, or runtime extensions.`,
   );
-  if (details) {
-    for (const { filePath } of packageFactories) {
-      console.log(`${prefix} info: ${filePath} (package-style import factory)`);
-    }
+  for (const { filePath } of packageFactories) {
+    console.log(`${prefix} info: ${filePath} (package-style import factory)`);
   }
 }

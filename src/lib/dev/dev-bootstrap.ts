@@ -100,7 +100,7 @@ import {
 import { quietStartupLogger } from "../startup-logger.js";
 import { createStartupProfilerFromEnv } from "../startup-profiler.js";
 import { writeDevRouteManifest } from "./route-manifest.js";
-import { buildFrontendClient } from "../../frontend/tooling/client-build-compiler.js";
+import { buildDevFrontendClient } from "./frontend-client-build.js";
 import type { BuildFrontendClientResult } from "../../frontend/tooling/client-build-compiler.js";
 import { createFrontendNotFoundHandler } from "../../frontend/runtime/static-mount.js";
 import { createFrontendRenderMiddleware } from "../../frontend/runtime/renderer.js";
@@ -322,6 +322,9 @@ export interface DevBootstrapOptions {
    * 当 true 时不调用 process.send()，避免在非 fork 场景下报错。
    */
   skipIpc?: boolean;
+
+  /** Internal worker shutdown intent captured before grant. */
+  shutdownSignal?: AbortSignal;
 }
 
 // ── 主函数 ──────────────────────────────────────────────────
@@ -373,6 +376,7 @@ export async function devBootstrap(
     currentProjectOwner(options.projectRoot) ??
     (await acquireProjectOwner(options.projectRoot, "dev"));
   try {
+    options.shutdownSignal?.throwIfAborted();
     await owner.reserveOutputs([
       ".vext",
       "src/config",
@@ -390,7 +394,13 @@ async function devBootstrapOwned(
   options: DevBootstrapOptions,
   owner: ProjectOwner,
 ): Promise<DevBootstrapResult> {
-  const { projectRoot, skipIpc = false } = options;
+  const { projectRoot, skipIpc = false, shutdownSignal } = options;
+  const assertStartupActive = () => {
+    shutdownSignal?.throwIfAborted();
+    if (!skipIpc && process.connected === false) {
+      throw new Error("[vext dev] parent disconnected during startup");
+    }
+  };
   const srcDir = path.join(projectRoot, "src");
   const outDir = options.outDir ?? path.join(projectRoot, ".vext", "dev");
   const tsconfig = options.tsconfig ?? path.join(projectRoot, "tsconfig.json");
@@ -407,6 +417,7 @@ async function devBootstrapOwned(
   let closeFrontendEvents: (() => void) | undefined;
 
   try {
+    assertStartupActive();
     // ════════════════════════════════════════════════════════
     // 不可重载阶段
     // ════════════════════════════════════════════════════════
@@ -463,6 +474,7 @@ async function devBootstrapOwned(
         }),
       });
     }
+    assertStartupActive();
     compiler = new DevCompiler({ srcDir, outDir, tsconfig, frontend });
     const compileStats = await startupProfiler.time("worker.compile", () =>
       compiler!.start(),
@@ -614,6 +626,7 @@ async function devBootstrapOwned(
       }
     }
 
+    assertStartupActive();
     // ════════════════════════════════════════════════════════
     // 可重载阶段（首次执行）
     // ════════════════════════════════════════════════════════
@@ -681,16 +694,21 @@ async function devBootstrapOwned(
     // 生成 OpenAPI 3.0 spec 并注册 /docs + /openapi.json 端点。
     //
     const collectedRoutes = collector.getRoutes();
+    assertStartupActive();
     await startupProfiler.time("worker.routeManifest", () =>
       writeDevRouteManifest(projectRoot, collectedRoutes, { srcDir, outDir }),
     );
+    assertStartupActive();
     const frontendBuild = await startupProfiler.time("worker.frontend", () =>
-      buildFrontendClient({
-        rootDir: projectRoot,
-        config: config.frontend,
-        mode: "development",
-      }),
+      buildDevFrontendClient(
+        projectRoot,
+        config.frontend,
+        assertStartupActive,
+        assertStartupActive,
+        shutdownSignal,
+      ),
     );
+    assertStartupActive();
     let frontendRuntimeConfig = frontendBuild.config;
     const frontendDevEvents = createFrontendDevEventBus();
     closeFrontendEvents = () => frontendDevEvents.close();
@@ -1008,6 +1026,7 @@ async function devBootstrapOwned(
       app,
     });
 
+    assertStartupActive();
     const serverHandle = await startupProfiler.time(
       "worker.listen",
       () =>
@@ -1230,6 +1249,7 @@ async function devBootstrapOwned(
       process.off("message", onMessage);
       process.off("SIGTERM", onSignal);
       process.off("SIGINT", onSignal);
+      shutdownSignal?.removeEventListener("abort", exitAfterShutdown);
       if (failures.length) throw new DevCleanupError(failures);
       await owner.release();
     };
@@ -1281,21 +1301,25 @@ async function devBootstrapOwned(
         return { success: true };
       }
       try {
-        const result = await buildFrontendClient({
-          rootDir: projectRoot,
-          config: config.frontend,
-          mode: "development",
-        });
+        // Owner reservation can yield after the compiler import has resolved.
+        const assertActive = () => signal.throwIfAborted();
+        const result = await buildDevFrontendClient(
+          projectRoot,
+          config.frontend,
+          assertActive,
+          assertActive,
+          signal,
+        );
         signal.throwIfAborted();
         frontendRuntimeConfig = result.config;
         if (!result.skipped) {
+          const event = await createFrontendBuiltEvent(result, operation.files);
+          signal.throwIfAborted();
           app.logger.info(
             "[vext dev] frontend rebuilt: " +
               path.relative(projectRoot, result.config.outDir),
           );
-          frontendDevEvents.publish(
-            await createFrontendBuiltEvent(result, operation.files),
-          );
+          frontendDevEvents.publish(event);
         }
         return { success: true };
       } catch (error) {
@@ -1323,7 +1347,7 @@ async function devBootstrapOwned(
         if (shutdownTask || typeof msg !== "object" || msg === null) return;
         const value = msg as Record<string, unknown>;
         if (value.type === "shutdown") {
-          exitAfterShutdown();
+          if (!shutdownSignal) exitAfterShutdown();
           return;
         }
         const request = readWorkerOperationRequest(value);
@@ -1342,7 +1366,20 @@ async function devBootstrapOwned(
           operations
             .run((signal) => executeOperation(selected, signal))
             .then(
-              (result) => sendOperationResult(request?.requestId, result),
+              (result) => {
+                if (
+                  selected.operation === "frontend-rebuild" &&
+                  result.success &&
+                  operations.signal.aborted
+                ) {
+                  return sendOperationResult(request?.requestId, {
+                    success: false,
+                    error: operations.signal.reason.message,
+                    requestedColdRestart: true,
+                  });
+                }
+                return sendOperationResult(request?.requestId, result);
+              },
               (error: unknown) => {
                 const message =
                   (error instanceof Error ? error.message : String(error)) ||
@@ -1360,25 +1397,21 @@ async function devBootstrapOwned(
             ),
         );
       });
+    assertStartupActive();
+    shutdownSignal?.addEventListener("abort", exitAfterShutdown, {
+      once: true,
+    });
     process.on("message", onMessage);
 
     // ── 步骤 14: 信号处理 ────────────────────────────────
     //
-    // Dev 子进程的信号处理：
-    //   - SIGTERM：由 ColdRestarter.safeKill 发送 → 触发优雅关闭
-    //   - SIGINT：一般不会直接收到（主进程拦截了），但作为保险注册
-    //   - IPC { type: 'shutdown' }：Windows 上由 ColdRestarter 发送（BUG-014 修复）
-    //     已在步骤 12c 的 process.on('message') 中处理
-    //
-    // 不使用 setupShutdown（因为 dev 子进程的退出由 ColdRestarter 控制，
-    // 不需要 process.exit），直接注册信号处理。
-    //
-    // handleShutdown 已在步骤 12c-pre 中定义（供 IPC + 信号共用）。
-    //
-
+    // dev-entry 已把原生信号和 IPC 汇入 shutdownSignal。
+    // 直接调用 devBootstrap 时仍由这里负责信号处理。
     const onSignal = exitAfterShutdown;
-    process.once("SIGTERM", onSignal);
-    process.once("SIGINT", onSignal);
+    if (!shutdownSignal) {
+      process.once("SIGTERM", onSignal);
+      process.once("SIGINT", onSignal);
+    }
     startupCleanup = handleShutdown;
 
     // ── 步骤 15: 执行 onReady 钩子 ──────────────────────
@@ -1390,6 +1423,8 @@ async function devBootstrapOwned(
       await shutdownTask;
       throw new Error("[vext dev] startup canceled by shutdown");
     }
+
+    assertStartupActive();
 
     // ── 步骤 16: IPC 就绪通知 ────────────────────────────
     //

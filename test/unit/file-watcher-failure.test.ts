@@ -242,6 +242,61 @@ describe("watcher coherent state and recovery", () => {
     expect(events).toEqual([]);
   });
 
+  it("consumes only overlapping hints already covered by a changed stamp", async () => {
+    await start(true, 0);
+    await nextScans();
+    const file = "src/services/a.ts";
+    const other = "src/services/z.ts";
+    // Inject native hints at a fixed point in a real scan, without OS timing.
+    let scan = 0;
+    faults.hold = async (target, entries) => {
+      if (target !== path.join(root, "src/services")) return entries;
+      if (++scan === 1) {
+        watcher["requestScan"](file);
+        watcher["requestScan"](other);
+      } else if (scan === 2) {
+        await waitUntil(() => events.length === 1);
+      }
+      return entries;
+    };
+    fs.writeFileSync(path.join(root, file), "export const value = 3;");
+    await waitUntil(() => events.length >= 2);
+    expect(events.map((event) => event.files.map((f) => f.path))).toEqual([
+      [file],
+      [other],
+    ]);
+
+    // A later, independent hint must still permit a retry of identical input.
+    watcher["requestScan"](file);
+    await waitUntil(() => events.length >= 3);
+    expect(events[2]?.files).toEqual([{ path: file, type: "modify" }]);
+  });
+
+  it("rescans a same-size edit made after the file was sampled", async () => {
+    const file = "src/services/a.ts";
+    const later = path.join(root, "src/utils");
+    fs.mkdirSync(later);
+    await start(true, 0);
+    await nextScans();
+    let edited = false;
+    faults.hold = async (target, entries) => {
+      if (target === later && !edited) {
+        edited = true;
+        fs.writeFileSync(path.join(root, file), "export const value = 4;");
+        watcher["requestScan"](file);
+      } else if (target === path.join(root, "src/services") && edited) {
+        await waitUntil(() => events.length >= 1);
+      }
+      return entries;
+    };
+    fs.writeFileSync(path.join(root, file), "export const value = 3;");
+    await waitUntil(() => events.length >= 2);
+    expect(events.map((event) => event.files)).toEqual([
+      [{ path: file, type: "modify" }],
+      [{ path: file, type: "modify" }],
+    ]);
+  });
+
   it("delete then recreate is a modification of the existing path", async () => {
     await start();
     const file = path.join(root, "src/services/a.ts");

@@ -164,6 +164,81 @@ async function verifyProduction(
 }
 
 describe("real build state and portable compiled deployment", () => {
+  it("prints backend source diagnostics once per build and keeps warnings on failure", async () => {
+    const entry = path.resolve("dist/cli/index.js");
+    const root = await mkdtemp(path.join(tmpdir(), "vext-build-diagnostics-"));
+    const source = path.join(root, "src/example.ts");
+    const build = () => cli(entry, root, ["build"]);
+    try {
+      await mkdir(path.join(root, "node_modules"));
+      await symlink(
+        process.cwd(),
+        path.join(root, "node_modules/vextjs"),
+        process.platform === "win32" ? "junction" : "dir",
+      );
+      await writeFile(
+        path.join(root, "package.json"),
+        '{"name":"build-diagnostics","type":"module"}',
+      );
+      await mkdir(path.join(root, "src/config"), { recursive: true });
+      await writeFile(
+        path.join(root, "src/config/default.ts"),
+        "export default {frontend:false};",
+      );
+      await writeFile(
+        path.join(root, "src/warning.js"),
+        "export const o = { repeated: 1, repeated: 2 };",
+      );
+      const invalid = "// 中文😀\r\n\texport const 错误 = ;";
+      await writeFile(source, invalid);
+      const failed = await build();
+      await writeFile(source, "export const fixed = true;");
+      const repaired = await build();
+      await writeFile(source, invalid);
+      const again = await build();
+      await writeFile(source, "export const fixed = true;");
+      await mkdir(path.join(root, "src/preload"));
+      await writeFile(
+        path.join(root, "src/preload/01.ts"),
+        "export const o = { early:1, early:2 };",
+      );
+      await writeFile(
+        path.join(root, "src/preload/02.ts"),
+        "export const invalid = ;",
+      );
+      const preload = await build();
+      expect(preload.code, preload.output).toBe(1);
+      expect(
+        preload.output.match(/Duplicate key "early"/gu),
+        preload.output,
+      ).toHaveLength(1);
+      expect(preload.output).toMatch(/preload[/\\]02\.ts:1:/u);
+      for (const result of [failed, repaired, again]) {
+        expect(
+          result.output.match(/Duplicate key "repeated"/gu),
+          result.output,
+        ).toHaveLength(1);
+        expect(result.output).toContain("original key");
+      }
+      for (const result of [failed, again]) {
+        expect(result.code, result.output).toBe(1);
+        expect(
+          result.output.match(/Unexpected token/gu),
+          result.output,
+        ).toHaveLength(1);
+        expect(result.output).toMatch(/src[/\\]example\.ts:2:/u);
+        expect(result.output).not.toContain("esbuild/lib/main.js");
+        expect(
+          result.output.match(/backend compilation failed/gu),
+        ).toHaveLength(1);
+      }
+      expect(repaired.code, repaired.output).toBe(0);
+      expect(repaired.output).not.toContain("Unexpected token");
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  }, 60_000);
+
   it("blocks failed builds, recovers after repair and serves without source or local freshness state", async () => {
     const repository = process.cwd();
     const entry = path.join(repository, "dist/cli/index.js");

@@ -38,6 +38,31 @@ import {
   isTestSourceFileName,
 } from "../project/source-roles.js";
 
+// esbuild 在 warning 级别已经向 stderr 写出源码、位置和 notes。
+// 只标记本次调用抛出的原对象，不按文本去重，也不改写异常或栈。
+const reportedErrors = Symbol("reportedBackendErrors");
+
+function rethrowReportedBuild(error: unknown): never {
+  if (
+    error instanceof Error &&
+    "errors" in error &&
+    Array.isArray(error.errors) &&
+    error.errors.length > 0 &&
+    Object.isExtensible(error)
+  ) {
+    Object.defineProperty(error, reportedErrors, {
+      value: error.errors.length,
+    });
+  }
+  throw error;
+}
+
+export function reportedBuildSummary(error: unknown): string | undefined {
+  if (!(error instanceof Error) || !(reportedErrors in error)) return;
+  const count = error[reportedErrors];
+  return `Backend compilation failed with ${count} error${count === 1 ? "" : "s"}.`;
+}
+
 /**
  * DevCompiler — esbuild 预编译器（Phase 2A 核心组件）
  *
@@ -197,18 +222,21 @@ export class DevCompiler {
       const result =
         codeFiles.length === 0
           ? { outputFiles: [] }
-          : await esbuild.build({
-              ...createBackendEsbuildConfig(
-                this.srcDir,
-                entries,
-                this.validatedTsconfig,
-              ),
-              entryPoints: codeFiles,
-              outbase: this.srcDir,
-              outdir: this.outDir,
-              sourcemap: "external",
-              write: false,
-            });
+          : await esbuild
+              .build({
+                ...createBackendEsbuildConfig(
+                  this.srcDir,
+                  entries,
+                  this.validatedTsconfig,
+                ),
+                entryPoints: codeFiles,
+                outbase: this.srcDir,
+                outdir: this.outDir,
+                sourcemap: "external",
+                logLimit: 0,
+                write: false,
+              })
+              .catch(rethrowReportedBuild);
       this.assertUnchanged(
         before.digest,
         this.fingerprint(await this.scanEntryPoints()).digest,
@@ -452,12 +480,13 @@ export class DevCompiler {
           outdir: this.outDir,
           outbase: this.srcDir,
           sourcemap: true,
+          logLimit: 0,
           write: false,
         })
       : this.ctx!;
     try {
       if (!cacheHit) {
-        const result = await candidate.rebuild();
+        const result = await candidate.rebuild().catch(rethrowReportedBuild);
         const artifacts = backendArtifactCandidates(
           this.srcDir,
           this.outDir,

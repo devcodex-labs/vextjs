@@ -69,7 +69,10 @@ vi.mock("../../../src/lib/consumer-resolver.js", () => ({
   }),
 }));
 
-import { runDevPreflight } from "../../../src/cli/utils/dev-preflight.js";
+import {
+  DevTypeChecks,
+  runDevPreflight,
+} from "../../../src/cli/utils/dev-preflight.js";
 
 describe("runDevPreflight", () => {
   let consoleLogSpy: ReturnType<typeof vi.spyOn>;
@@ -185,7 +188,7 @@ describe("runDevPreflight", () => {
     expect(mocks.spawn).not.toHaveBeenCalled();
   });
 
-  it("aggregates factory information without dropping overlapping warnings in concise mode", async () => {
+  it("omits factory information without dropping overlapping warnings in concise mode", async () => {
     const ordinary = "src/plugins/factory.ts";
     const mixed = "src/plugins/mixed.ts";
     const serviceWarning = "Static projection is incomplete: src/services/a.ts";
@@ -224,10 +227,7 @@ describe("runDevPreflight", () => {
       [`[vext dev] typegen warning: ${serviceWarning}`],
       [`[vext dev] typegen warning: ${mixedWarning}`],
     ]);
-    expect(consoleLogSpy).toHaveBeenCalledTimes(1);
-    expect(consoleLogSpy).toHaveBeenCalledWith(
-      expect.stringContaining("2 plugin file(s)"),
-    );
+    expect(consoleLogSpy).not.toHaveBeenCalled();
   });
 
   it("can suppress successful typegen details while keeping warnings and errors visible", async () => {
@@ -333,6 +333,34 @@ describe("runDevPreflight", () => {
     );
   });
 
+  it("ignores unrelated compiler IPC without changing the check result", async () => {
+    mocks.projectionWarnings.mockReturnValueOnce([
+      {
+        filePath: "/app/src/plugins/sample.ts",
+        warningIndex: 0,
+        reasons: new Set(["package-factory"]),
+      },
+    ]);
+    mocks.spawn.mockImplementationOnce(() => {
+      const child = Object.assign(mocks.createEmitter(), { send: vi.fn() });
+      queueMicrotask(() => {
+        child.emit("spawn");
+        child.emit("message", { status: "ready" });
+        child.emit("close", 0);
+      });
+      return child;
+    });
+    const result = await runDevPreflight({
+      rootDir: "/app",
+      language: "ts",
+      reason: "initial start",
+      logTypegenDetails: false,
+    });
+    expect(result.ok).toBe(true);
+    expect(consoleWarnSpy).not.toHaveBeenCalled();
+    expect(consoleErrorSpy).not.toHaveBeenCalled();
+  });
+
   it("runs TypeScript diagnostics asynchronously without blocking the preflight result", async () => {
     mocks.state.tscExitCode = 2;
     mocks.state.tscOutput = "src/index.ts(1,1): error TS2322: async TS error";
@@ -376,6 +404,121 @@ describe("runDevPreflight", () => {
       tsOk: true,
     });
     expect(mocks.spawn).not.toHaveBeenCalled();
+  });
+
+  describe("async diagnostics across saves", () => {
+    const options = {
+      rootDir: "/app",
+      language: "ts",
+      tsDiagnosticsMode: "async",
+    } as const;
+    function session() {
+      const controller = new AbortController();
+      const checks = new DevTypeChecks(controller.signal);
+      const check = (reason: string) =>
+        runDevPreflight({ ...options, reason, checks });
+      const children: Array<(code: number | null, output: string) => void> = [];
+      mocks.spawn.mockImplementation(() => {
+        const child = Object.assign(mocks.createEmitter(), {
+          stdout: mocks.createEmitter(),
+          stderr: mocks.createEmitter(),
+        });
+        children.push((code, output) => {
+          child.stdout.emit("data", Buffer.from(output));
+          child.emit("close", code);
+        });
+        return child;
+      });
+      return { controller, checks, check, children };
+    }
+
+    it("coalesces ready inputs, discards stale results and never repeats typegen", async () => {
+      const { checks, check, children } = session();
+      const first = await check("first");
+      for (let i = 1; i <= 50; i++) await check("save " + i);
+      expect(children).toHaveLength(1);
+      children[0]!(2, "error TS2322: stale");
+      await first.tsDiagnosticsTask;
+      expect(consoleErrorSpy).not.toHaveBeenCalled();
+      expect(children).toHaveLength(2);
+      children[1]!(2, "error TS2322: latest");
+      await checks.drain();
+      expect(consoleErrorSpy).toHaveBeenCalledWith("error TS2322: latest");
+      expect(consoleErrorSpy).toHaveBeenCalledWith(
+        expect.stringContaining("after save 50"),
+      );
+      expect(mocks.runTypegen).toHaveBeenCalledTimes(51);
+      expect(children).toHaveLength(2);
+    });
+
+    it("invalidates on enqueue and waits for the newest typegen even when tsc ends first", async () => {
+      const { checks, check, children } = session();
+      const first = await check("first");
+      await check("superseded");
+      checks.invalidate();
+      children[0]!(2, "error TS2345: stale");
+      await first.tsDiagnosticsTask;
+      expect(children).toHaveLength(1);
+      expect(consoleErrorSpy).not.toHaveBeenCalled();
+      let release!: () => void;
+      mocks.runTypegen.mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            release = () =>
+              resolve({ ok: true, files: [], diagnostics: [], warnings: [] });
+          }),
+      );
+      const old = check("delayed");
+      expect(children).toHaveLength(1);
+      await check("latest");
+      release();
+      await old;
+      children[1]!(0, "");
+      await checks.drain();
+      expect(children).toHaveLength(2);
+    });
+
+    it("reports a crashed compiler even after a newer request, and stops on close", async () => {
+      const { controller, checks, check, children } = session();
+      const first = await check("first");
+      await check("second");
+      children[0]!(null, "compiler terminated");
+      await first.tsDiagnosticsTask;
+      expect(consoleErrorSpy).toHaveBeenCalledWith(
+        expect.stringContaining("compiler terminated"),
+      );
+      expect(children).toHaveLength(2);
+      await check("pending");
+      controller.abort();
+      children[1]!(2, "error TS2322: stale");
+      await checks.drain();
+      expect(children).toHaveLength(2);
+      expect(consoleErrorSpy).not.toHaveBeenCalledWith(
+        expect.stringContaining("stale"),
+      );
+    });
+
+    it("does not schedule a blocked generation or publish stale success", async () => {
+      const { checks, check, children } = session();
+      await check("first");
+      await check("superseded");
+      mocks.runTypegen.mockResolvedValueOnce({
+        ok: false,
+        files: [],
+        warnings: [],
+        diagnostics: [],
+      });
+      expect((await check("broken")).ok).toBe(false);
+      children[0]!(0, "");
+      await checks.drain();
+      expect(children).toHaveLength(1);
+      expect(consoleErrorSpy).toHaveBeenCalledWith(
+        expect.stringContaining("blocking issues during broken"),
+      );
+      await check("repaired");
+      children[1]!(0, "");
+      await checks.drain();
+    });
   });
 
   it("keeps both failure channels visible when typegen and TypeScript diagnostics fail together", async () => {

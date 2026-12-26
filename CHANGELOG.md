@@ -12,6 +12,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### 2.2.3 candidate
+
+- Load the frontend compiler only for enabled projects and handle shutdown
+  during startup and hot reload.
+- Check the latest saved TypeScript inputs, distinguish missing plugin types
+  from static projection limits, and point backend errors at the source.
+- See the [2.2.3 change notes](./changelogs/v2.2.3.md).
+
 ## [2.2.2] - 2026-12-23
 
 - Fixes redundant Dev Worker restarts when the watch layout first includes
@@ -119,7 +127,7 @@ change list, migration checklist, reliability fixes, and release qualification.
 - [Contributing Guide](./CONTRIBUTING.md)
 - [Detailed Changelogs](./changelogs/)
 
-[Unreleased]: https://github.com/devcodex-labs/vextjs/compare/v2.2.0...HEAD
+[Unreleased]: https://github.com/devcodex-labs/vextjs/compare/v2.2.2...HEAD
 [2.2.0]: https://github.com/devcodex-labs/vextjs/compare/v2.1.0...v2.2.0
 [2.0.0]: https://github.com/devcodex-labs/vextjs/compare/v1.0.2...v2.0.0
 [1.0.2]: https://github.com/devcodex-labs/vextjs/compare/v1.0.1...v1.0.2

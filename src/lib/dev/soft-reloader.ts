@@ -1,7 +1,7 @@
 import path from "node:path";
 import { sendMessageToParent } from "../ipc-message.js";
 
-import type { DevCompiler } from "./compiler.js";
+import { reportedBuildSummary, type DevCompiler } from "./compiler.js";
 import type { HotSwappableHandler } from "./hot-swappable-handler.js";
 import { invalidateAndEvict } from "./cache-invalidator.js";
 import { reloadServices } from "./service-reloader.js";
@@ -758,11 +758,12 @@ export class SoftReloader {
       const elapsed = performance.now() - startTime;
 
       const error = err instanceof Error ? err : new Error(String(err));
+      const summary = reportedBuildSummary(error);
 
       this.logger.error(
-        `[hot-reload] [FAIL] failed after ${elapsed.toFixed(0)}ms: ${error.message}`,
+        `[hot-reload] [FAIL] failed after ${elapsed.toFixed(0)}ms: ${summary ?? error.message}`,
       );
-      if (error.stack) {
+      if (!summary && error.stack) {
         this.logger.error(error.stack);
       }
 
@@ -793,7 +794,7 @@ export class SoftReloader {
         swapTime: 0,
         tier,
         evictedModules: 0,
-        error: error.message,
+        error: summary ?? error.message,
       };
     }
   }

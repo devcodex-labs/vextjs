@@ -1,9 +1,22 @@
 import { createRequire } from "node:module";
-import type { Node, Program, ParserOptions } from "oxc-parser";
+import type { Node, OxcError, Program, ParserOptions } from "oxc-parser";
 
 export type { Node as SyntaxNode } from "oxc-parser";
 
 let parser: typeof import("oxc-parser") | undefined;
+
+/** Only diagnostics from the parser carry offsets into the supplied source. */
+export class SourceSyntaxError extends SyntaxError {
+  readonly diagnostic: Pick<OxcError, "message" | "labels" | "helpMessage">;
+
+  constructor(
+    filename: string,
+    { message, labels, helpMessage }: SourceSyntaxError["diagnostic"],
+  ) {
+    super(`[vextjs] ${filename}:${labels[0]?.start ?? 0}: ${message}`);
+    this.diagnostic = { message, labels, helpMessage };
+  }
+}
 
 /** 共享语法入口只解析文本，不加载用户模块或项目 parser 配置。 */
 export function parseSourceSyntax(
@@ -23,10 +36,7 @@ export function parseSourceSyntax(
     ...options,
   });
   if (result.errors.length) {
-    const error = result.errors[0]!;
-    throw new SyntaxError(
-      `[vextjs] ${filename}:${error.labels[0]?.start ?? 0}: ${error.message}`,
-    );
+    throw new SourceSyntaxError(filename, result.errors[0]!);
   }
   return result.program;
 }

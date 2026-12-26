@@ -1,7 +1,11 @@
 import fs from "node:fs";
 import path from "node:path";
 import { tmpdir } from "node:os";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import * as deploy from "../../src/frontend/deploy/manifest.js";
+import * as sizes from "../../src/frontend/tooling/size-report.js";
+import { buildDevFrontendClient } from "../../src/lib/dev/frontend-client-build.js";
+import { DevOperationQueue } from "../../src/lib/dev/operation-queue.js";
 import { buildFrontendClient } from "../../src/frontend/tooling/client-build-compiler.js";
 import { createJscssArtifacts } from "../../src/frontend/tooling/jscss-extractor.js";
 import { resolveFrontendConfig } from "../../src/frontend/tooling/config-resolver.js";
@@ -71,6 +75,54 @@ function snapshot(): Record<string, string> {
 }
 
 describe("complete frontend artifact transactions", () => {
+  it.each(["startup", "rebuild"])(
+    "settles an in-flight %s transaction when shutdown arrives before size reporting",
+    async (phase) => {
+      const queue = new DevOperationQueue();
+      const prepare = deploy.buildFrontendDeployManifestFromCandidates;
+      const report = vi.spyOn(sizes, "buildFrontendSizeReport");
+      const manifest = vi
+        .spyOn(deploy, "buildFrontendDeployManifestFromCandidates")
+        .mockImplementationOnce(async (...args) => {
+          const result = await prepare(...args);
+          // close aborts immediately and drains only after this operation ends.
+          void queue.close();
+          return result;
+        });
+      try {
+        const task = queue.run((signal) => {
+          const check = () => signal.throwIfAborted();
+          return buildDevFrontendClient(
+            root,
+            true,
+            check,
+            check,
+            phase === "rebuild" ? signal : undefined,
+          );
+        });
+        const output = path.join(root, ".vext/client/manifest.json");
+        if (phase === "startup") {
+          await expect(task).resolves.toMatchObject({ skipped: false });
+          expect(report).toHaveBeenCalledOnce();
+          expect(fs.existsSync(output)).toBe(true);
+        } else {
+          await expect(task).rejects.toThrow("operation canceled by shutdown");
+          expect(report).not.toHaveBeenCalled();
+          expect(fs.existsSync(output)).toBe(false);
+        }
+        await queue.waitForPending();
+        expect(manifest).toHaveBeenCalledOnce();
+        expect(queue.signal.aborted).toBe(true);
+        expect(
+          fs.existsSync(path.join(root, ".vext/freshness/v1/transaction.json")),
+        ).toBe(false);
+      } finally {
+        manifest.mockRestore();
+        report.mockRestore();
+      }
+    },
+  );
+
   it("preserves both output roles and ownership after browser, SSR, media, static, SEO and budget failures", async () => {
     const initial = await build();
     const htmlPath = path.join(initial.config.outDir, "index.html");

@@ -1,4 +1,6 @@
+import { stop as stopEsbuild } from "esbuild";
 import { devBootstrap, DevCleanupError } from "./dev-bootstrap.js";
+import { reportedBuildSummary } from "./compiler.js";
 import {
   acquireProjectOwner,
   adoptProjectOwner,
@@ -49,7 +51,11 @@ if (!projectRoot) {
 
 // ── 执行 devBootstrap ──────────────────────────────────────
 
-async function startOwnedWorker(rootDir: string): Promise<void> {
+async function startOwnedWorker(
+  rootDir: string,
+  shutdownSignal: AbortSignal,
+): Promise<void> {
+  shutdownSignal.throwIfAborted();
   const grant =
     process.env.VEXT_DEV_OWNER_REQUIRED === "1"
       ? await new Promise<ProjectOwnerGrant>((resolve, reject) => {
@@ -57,6 +63,7 @@ async function startOwnedWorker(rootDir: string): Promise<void> {
             clearTimeout(timer);
             process.off("message", onMessage);
             process.off("disconnect", onGrantDisconnect);
+            shutdownSignal.removeEventListener("abort", onGrantAbort);
           };
           const timer = setTimeout(() => {
             cleanup();
@@ -69,7 +76,11 @@ async function startOwnedWorker(rootDir: string): Promise<void> {
               (value as Record<string, unknown>).type === "owner-grant"
             ) {
               cleanup();
-              resolve((value as { grant: ProjectOwnerGrant }).grant);
+              const grant = (value as { grant?: ProjectOwnerGrant }).grant;
+              // A missing parent grant must not select standalone ownership.
+              if (!grant)
+                reject(new Error("[vext dev] Invalid parent writer grant."));
+              else resolve(grant);
             }
           };
           const onGrantDisconnect = () => {
@@ -78,6 +89,13 @@ async function startOwnedWorker(rootDir: string): Promise<void> {
               new Error("[vext dev] parent disconnected before owner grant"),
             );
           };
+          const onGrantAbort = () => {
+            cleanup();
+            reject(shutdownSignal.reason);
+          };
+          shutdownSignal.addEventListener("abort", onGrantAbort, {
+            once: true,
+          });
           process.on("message", onMessage);
           process.once("disconnect", onGrantDisconnect);
           if (!process.connected || !process.send) {
@@ -92,6 +110,7 @@ async function startOwnedWorker(rootDir: string): Promise<void> {
             });
         })
       : undefined;
+  shutdownSignal.throwIfAborted();
   const owner = grant
     ? await adoptProjectOwner(rootDir, grant)
     : await acquireProjectOwner(rootDir, "dev");
@@ -117,7 +136,7 @@ async function startOwnedWorker(rootDir: string): Promise<void> {
   process.once("disconnect", onDisconnect);
   try {
     const result = await owner.run(() =>
-      devBootstrap({ projectRoot: rootDir }),
+      devBootstrap({ projectRoot: rootDir, shutdownSignal }),
     );
     close = result.close;
     if (disconnected) {
@@ -132,7 +151,33 @@ async function startOwnedWorker(rootDir: string): Promise<void> {
   }
 }
 
-startOwnedWorker(projectRoot).catch((err: unknown) => {
+// A native signal during startup must follow the same path as IPC shutdown.
+// Otherwise Node exits before the worker can dispose its compiler and owner.
+// Bootstrap attaches the existing shutdown routine once its resources are ready.
+const shutdown = new AbortController();
+const canceled = new Error("[vext dev] worker startup canceled by shutdown");
+const requestShutdown = () => shutdown.abort(canceled);
+const onShutdownMessage = (message: unknown) => {
+  if (
+    message &&
+    typeof message === "object" &&
+    (message as Record<string, unknown>).type === "shutdown"
+  ) {
+    requestShutdown();
+  }
+};
+process.on("SIGTERM", requestShutdown);
+process.on("SIGINT", requestShutdown);
+process.on("message", onShutdownMessage);
+startOwnedWorker(projectRoot, shutdown.signal).catch(async (err: unknown) => {
+  process.off("message", onShutdownMessage);
+  if (err === canceled) {
+    // Context disposal leaves the unref'ed esbuild service alive. Only the
+    // exiting worker owns this service, never an in-process bootstrap caller.
+    await stopEsbuild();
+    console.info(canceled.message);
+    process.exit(0);
+  }
   // devBootstrap 内部已做资源清理（server/compiler/internals），
   // 这里只需要输出错误信息并退出。
   //
@@ -141,7 +186,10 @@ startOwnedWorker(projectRoot).catch((err: unknown) => {
 
   console.error("[vext dev] worker startup failed:");
 
-  if (err instanceof Error) {
+  const summary = reportedBuildSummary(err);
+  if (summary) {
+    console.error(summary);
+  } else if (err instanceof Error) {
     console.error(err.message);
 
     // 输出完整 stack trace 帮助用户定位问题
