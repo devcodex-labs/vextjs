@@ -21,6 +21,10 @@ import {
 } from "./job-declaration.js";
 import { resolveJobsDirectory, scanJobFiles } from "./job-discovery.js";
 import { VextJobDefinitionError } from "./job-errors.js";
+import {
+  diagnosticFile,
+  type DiagnosticSource,
+} from "../dev/startup-diagnostics.js";
 import type { VextJobsConfig } from "./types.js";
 
 export interface JobSourceSnapshot {
@@ -38,6 +42,7 @@ export async function collectJobSourceSnapshot(
   rootDir: string,
   sourceBase: string,
   config: VextJobsConfig = {},
+  resolveSource?: DiagnosticSource,
 ): Promise<JobSourceSnapshot> {
   if (config.enabled === false)
     return {
@@ -63,6 +68,10 @@ export async function collectJobSourceSnapshot(
   const files = await scanJobFiles(directory, selection);
   const relative = (file: string) =>
     path.relative(sourceBase, file).split(path.sep).join("/");
+  const declarationFile = (file: string) =>
+    resolveSource
+      ? diagnosticFile(path.join(sourceBase, file), resolveSource)
+      : file;
   const declarations = new Map<string, JobDeclaration>();
   const dependencies = new Map<string, string>();
   const refs: SourceFileRef[] = files.map((file) => ({
@@ -91,7 +100,7 @@ export async function collectJobSourceSnapshot(
     );
     if (!target)
       throw new VextJobDefinitionError(
-        `[vextjs] Job declaration ${importer}: default dependency ${specifier} is unavailable or outside the source root.`,
+        `[vextjs] Job declaration ${declarationFile(importer)}: default dependency ${specifier} is unavailable or outside the source root.`,
       );
     return target;
   };
@@ -151,12 +160,12 @@ export async function collectJobSourceSnapshot(
   const inspect = (file: string, visiting: Set<string>): string[][] => {
     if (visiting.has(file) || visiting.size > 64)
       throw new VextJobDefinitionError(
-        `[vextjs] Job declaration ${file}: circular or over-budget default reexport.`,
+        `[vextjs] Job declaration ${declarationFile(file)}: circular or over-budget default reexport.`,
       );
     const fact = declarations.get(file);
     if (!fact || fact.state !== "known")
       throw new VextJobDefinitionError(
-        `[vextjs] Job declaration ${file}: ${fact?.reason ?? "source evidence unavailable"}.`,
+        `[vextjs] Job declaration ${declarationFile(file)}: ${fact?.reason ?? "source evidence unavailable"}.`,
       );
     const target = dependencies.get(file);
     const dependencyProjection = target
@@ -173,7 +182,7 @@ export async function collectJobSourceSnapshot(
     );
     if (named.state !== "known")
       throw new VextJobDefinitionError(
-        `[vextjs] Job declaration ${file}: ${named.reason}.`,
+        `[vextjs] Job declaration ${declarationFile(file)}: ${named.reason}.`,
       );
     const tables =
       fact.format === "cjs-projection"

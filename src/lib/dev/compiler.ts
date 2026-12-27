@@ -7,6 +7,7 @@ import {
   type ArtifactTransaction,
 } from "../project/artifact-transaction.js";
 import { createCompileFingerprint } from "../build/compile-fingerprint.js";
+import { backendOutputPath } from "../build/backend-module-plugin.js";
 import {
   BACKEND_JSON_IGNORE,
   backendArtifactCandidates,
@@ -317,6 +318,26 @@ export class DevCompiler {
   resolveSource(compiledFile: string): string {
     const relative = path.relative(this.outDir, compiledFile);
     return path.join(this.srcDir, relative);
+  }
+
+  /** Resolve diagnostics from the last successful build, including cache hits. */
+  resolveDiagnosticSource(compiledFile: string): string | undefined {
+    const entries = this.entryPoints.filter(
+      (entry) =>
+        path.relative(
+          path.join(this.outDir, backendOutputPath(entry)),
+          compiledFile,
+        ) === "",
+    );
+    if (entries.length !== 1) return;
+
+    const source = path.join(this.srcDir, entries[0]!);
+    try {
+      assertRealPathInside(this.srcDir, source, "backend source");
+      if (fs.statSync(source).isFile()) return source;
+    } catch {
+      // The source may have disappeared or moved since compilation.
+    }
   }
 
   // ── Getter ────────────────────────────────────────────────

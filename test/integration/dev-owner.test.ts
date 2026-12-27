@@ -5,6 +5,7 @@ import {
   mkdtemp,
   mkdir,
   readFile,
+  realpath,
   rename,
   rm,
   symlink,
@@ -15,9 +16,9 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 
-async function port(): Promise<number> {
+async function port(requested = 0): Promise<number> {
   const server = createServer();
-  server.listen(0, "127.0.0.1");
+  server.listen(requested, "127.0.0.1");
   await once(server, "listening");
   const address = server.address();
   if (!address || typeof address === "string")
@@ -70,6 +71,459 @@ async function stop(child: ChildProcess, completed: Promise<unknown>) {
 }
 
 describe("built CLI project ownership", () => {
+  it("flushes a startup diagnostic to a delayed stderr reader", async () => {
+    const root = await mkdtemp(path.join(tmpdir(), "vext-cli-startup-error-"));
+    let child: ChildProcess | undefined;
+    let completed: Promise<unknown> | undefined;
+    try {
+      await mkdir(path.join(root, "src/config"), { recursive: true });
+      await writeFile(
+        path.join(root, "src/config/default.cjs"),
+        `const value = ${"a".repeat(1024 * 1024)} + );\n`,
+      );
+      const worker = spawn(
+        process.execPath,
+        ["--enable-source-maps", path.resolve("dist/lib/dev/dev-entry.js")],
+        {
+          cwd: root,
+          env: {
+            ...process.env,
+            VEXT_ROOT: root,
+            VEXT_DEV_MODE: "1",
+            VEXT_DEV_OWNER_REQUIRED: "0",
+          },
+          stdio: ["ignore", "ignore", "pipe"],
+          windowsHide: true,
+        },
+      );
+      child = worker;
+      const closed = once(worker, "close");
+      completed = closed;
+      const output: Buffer[] = [];
+      worker.stderr.on("data", (chunk: Buffer) => output.push(chunk));
+      worker.stderr.pause();
+      // Let startup reach stderr before reading, then give a forced exit time
+      // to discard queued output beyond the pipe buffer.
+      await Promise.race([once(worker.stderr, "readable"), closed]);
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      worker.stderr.resume();
+      const [code] = await closed;
+      const diagnostic = Buffer.concat(output).toString();
+      expect(code).toBe(1);
+      expect(diagnostic).toContain("default.cjs:1");
+      expect(
+        diagnostic.split("SyntaxError: Unexpected token ')'"),
+      ).toHaveLength(2);
+    } finally {
+      try {
+        if (child && completed) {
+          child.stderr?.resume();
+          await stop(child, completed);
+        }
+      } finally {
+        await rm(root, { recursive: true, force: true });
+      }
+    }
+  });
+
+  it.each([
+    {
+      scenario: "Plugin with a frames-only stack",
+      file: "plugins/check.ts",
+      source: `export default { name: "check", setup() {
+        const error = new Error("synthetic startup failure");
+        error.stack = "    at synthetic (custom-entry.ts:7:11)";
+        throw error;
+      } };`,
+      summary: 'Plugin "check" setup() failed',
+      frame: "at synthetic (custom-entry.ts:7:11)",
+    },
+    {
+      scenario: "Plugin with an object rejection",
+      file: "plugins/check.ts",
+      source: `export default { name: "check", async setup() {
+        throw { message: "synthetic startup failure", details: "must-not-display" };
+      } };`,
+      summary: 'Plugin "check" setup() failed',
+      frame: false,
+    },
+    {
+      scenario: "Plugin custom stack formatter",
+      file: "plugins/check.ts",
+      source: `export default { name: "check", async setup() {
+        Error.prepareStackTrace = (_error, frames) => frames.map((frame) => "    at " + frame).join("\\n");
+        throw { message: "synthetic startup failure", details: "must-not-display" };
+      } };`,
+      summary: 'Plugin "check" setup() failed',
+      frame: "at wrapPluginStartupError",
+    },
+    {
+      scenario: "Plugin with a multiline error heading",
+      file: "plugins/check.ts",
+      source: `export default { name: "check", setup() {
+        throw new Error("synthetic startup failure\\n    at continuation of the message");
+      } };`,
+      summary: 'Plugin "check" setup() failed',
+      frame: false,
+      message: "synthetic startup failure\n    at continuation of the message",
+    },
+    {
+      scenario: "Service constructor",
+      file: "services/check.ts",
+      source: `import { fail } from "../utils/fail.js";
+        export default class Check { constructor() { fail(); } }`,
+      summary: 'Failed to instantiate service "check"',
+    },
+    {
+      scenario: "Service import",
+      file: "services/check.ts",
+      source: `import { fail } from "../utils/fail.js";
+        fail();
+        export default class Check {}`,
+      summary: "Failed to load service file",
+    },
+    {
+      scenario: "Service import with a syntax error location",
+      file: "services/check.ts",
+      source: `import { Script } from "node:vm";
+        new Script("const = 1", { filename: "broken-user.js" });
+        export default class Check {}`,
+      summary: "Failed to load service file",
+      frame: "broken-user.js:1",
+      message: "Unexpected token '='",
+    },
+    {
+      scenario: "Route factory",
+      file: "routes/check.ts",
+      source: `import { defineRoutes } from "vextjs";
+        import { fail } from "../utils/fail.js";
+        export default defineRoutes(app => {
+          fail();
+          app.get("/", () => {});
+        });`,
+      summary: "Failed to load route file",
+    },
+    {
+      scenario: "Route import",
+      file: "routes/check.ts",
+      source: `import { defineRoutes } from "vextjs";
+        import { fail } from "../utils/fail.js";
+        fail();
+        export default defineRoutes(app => { app.get("/", () => {}); });`,
+      summary: "Failed to load route file",
+    },
+    {
+      scenario: "Middleware import",
+      file: "middlewares/check.js",
+      source: `import { fail } from "../utils/fail.js";
+        fail();
+        export default function middleware() {}`,
+      summary: 'Failed to import middleware "check"',
+    },
+    {
+      scenario: "Middleware export",
+      file: "middlewares/check.ts",
+      source: "export default 42;",
+      summary: "default export is not a function",
+      validation: true,
+    },
+    {
+      scenario: "Job import",
+      file: "jobs/check.ts",
+      source: `import { defineJob } from "vextjs";
+        import { fail } from "../utils/fail.js";
+        fail();
+        export default defineJob({ cron: "* * * * * *", handler() {} });`,
+      summary: "Failed to load job file",
+    },
+    {
+      scenario: "Job declaration",
+      file: "jobs/check.ts",
+      source: "export default {};",
+      summary: "Job declaration",
+      validation: true,
+    },
+  ])("locates a failed dev startup for $scenario", async (fixture) => {
+    const selectedPort = await port();
+    const root = await mkdtemp(path.join(tmpdir(), "vext-cli-loader-error-"));
+    let running: ReturnType<typeof run> | undefined;
+    try {
+      const physicalRoot = await realpath(root);
+      const file = (name: string) => path.join(physicalRoot, name);
+      for (const directory of [
+        "src/config",
+        "src/utils",
+        path.dirname(`src/${fixture.file}`),
+        "node_modules",
+      ]) {
+        await mkdir(file(directory), { recursive: true });
+      }
+      await symlink(process.cwd(), file("node_modules/vextjs"), "junction");
+      await writeFile(
+        file("package.json"),
+        '{"name":"dev-loader-error","type":"module","private":true}',
+      );
+      await writeFile(
+        file("src/config/default.js"),
+        `export default {frontend:false, openapi:{enabled:false}${fixture.file.startsWith("middlewares/") ? ', middlewares:["check"]' : ""}};`,
+      );
+      await writeFile(
+        file("src/utils/fail.ts"),
+        'export function fail(): never {\n  throw new Error("synthetic startup failure");\n}\n',
+      );
+      await writeFile(file(`src/${fixture.file}`), fixture.source);
+      running = run(path.resolve("dist/cli/index.js"), physicalRoot, [
+        "dev",
+        "--host",
+        "127.0.0.1",
+        "--port",
+        String(selectedPort),
+        "--port-conflict",
+        "error",
+      ]);
+      await waitFor(async () => {
+        expect(running!.output()).toContain("worker exited with code 1");
+      }, "loader startup failure");
+      const output = running.output().replaceAll("\\", "/");
+      const diagnostic = output.slice(
+        output.indexOf("[vext dev] worker startup failed:"),
+      );
+      // Earlier typegen warnings may mention sources independently of the Worker.
+      expect(diagnostic, output).toContain("[vext dev] worker startup failed:");
+      expect(diagnostic, output).toContain(fixture.summary);
+      const heading = diagnostic.split(/\n[ \t]+at /u, 1)[0];
+      expect(heading, output).toContain(
+        file(`src/${fixture.file}`).replaceAll("\\", "/"),
+      );
+      expect(diagnostic, output).not.toContain("must-not-display");
+      if (!fixture.validation) {
+        if (fixture.frame !== false) {
+          expect(diagnostic, output).toContain(
+            fixture.frame ??
+              file("src/utils/fail.ts:2:9").replaceAll("\\", "/"),
+          );
+        }
+        const message = fixture.message ?? "synthetic startup failure";
+        expect(diagnostic.split(message), output).toHaveLength(2);
+        if (message.includes("\n")) {
+          expect(
+            diagnostic.split("at continuation of the message"),
+            output,
+          ).toHaveLength(2);
+        }
+      }
+    } finally {
+      try {
+        if (running) await stop(running.child, running.completed);
+      } finally {
+        await rm(root, { recursive: true, force: true });
+      }
+    }
+  });
+
+  it.each(["standard", "frames only", "throwing getter"] as const)(
+    "reports a startup error once with a %s stack",
+    async (stack) => {
+      const selectedPort = await port();
+      const root = await mkdtemp(
+        path.join(tmpdir(), "vext-cli-startup-error-"),
+      );
+      let running: ReturnType<typeof run> | undefined;
+      try {
+        await mkdir(path.join(root, "src/config"), { recursive: true });
+        await mkdir(path.join(root, "node_modules"));
+        await symlink(
+          process.cwd(),
+          path.join(root, "node_modules/vextjs"),
+          "junction",
+        );
+        await writeFile(
+          path.join(root, "package.json"),
+          '{"name":"dev-startup-error","type":"module","private":true}',
+        );
+        await writeFile(
+          path.join(root, "src/config/default.js"),
+          `const error = new Error("Missing required profile");
+${stack === "frames only" ? 'error.stack = "    at start (src/main.ts:12:3)";' : ""}
+${stack === "throwing getter" ? 'Object.defineProperty(error, "stack", { get() { throw new Error("formatter failed"); } });' : ""}
+throw error;
+export default {};`,
+        );
+        running = run(path.resolve("dist/cli/index.js"), root, [
+          "dev",
+          "--config",
+          "development",
+          "--host",
+          "127.0.0.1",
+          "--port",
+          String(selectedPort),
+          "--port-conflict",
+          "error",
+        ]);
+        await waitFor(async () => {
+          expect(running!.output()).toContain("worker exited with code 1");
+        }, "configuration startup failure");
+        const output = running.output().replaceAll("\\", "/");
+        expect(output, output).toContain("[vext dev] worker startup failed:");
+        if (stack === "frames only") {
+          expect(output, output).toContain("at start (src/main.ts:12:3)");
+        } else if (stack === "standard") {
+          expect(output, output).toContain("src/config/default.js:1:");
+        } else {
+          expect(output, output).not.toContain("formatter failed");
+        }
+        expect(
+          output.match(/Missing required profile/g) ?? [],
+          output,
+        ).toHaveLength(1);
+      } finally {
+        try {
+          if (running) await stop(running.child, running.completed);
+        } finally {
+          await rm(root, { recursive: true, force: true });
+        }
+      }
+    },
+  );
+
+  it.each([
+    "async TypeScript setup",
+    "JavaScript module evaluation",
+    "TypeScript setup without source maps",
+  ] as const)(
+    "reports the plugin entry and actual throw site for %s",
+    async (phase) => {
+      const selectedPort = await port();
+      const root = await mkdtemp(path.join(tmpdir(), "vext-cli-plugin-error-"));
+      const isSetup = phase !== "JavaScript module evaluation";
+      const noSourceMaps = phase === "TypeScript setup without source maps";
+      let running: ReturnType<typeof run> | undefined;
+      try {
+        const physicalRoot = await realpath(root);
+        const file = (name: string) => path.join(physicalRoot, name);
+        const plugin = file(
+          isSetup ? "src/plugins/check.ts" : "src/plugins/check.js",
+        );
+        const helper = file("src/utils/check.ts");
+        for (const dir of [
+          "node_modules",
+          "src/config",
+          "src/plugins",
+          "src/routes",
+          "src/utils",
+        ])
+          await mkdir(file(dir), { recursive: true });
+        await symlink(process.cwd(), file("node_modules/vextjs"), "junction");
+        await writeFile(
+          file("package.json"),
+          '{"name":"dev-plugin-error","type":"module","private":true}',
+        );
+        await writeFile(
+          file("src/config/default.js"),
+          "export default {frontend:false,openapi:{enabled:false}};",
+        );
+        await writeFile(
+          file("src/routes/index.js"),
+          `import { defineRoutes } from "vextjs";
+          export default defineRoutes(app => {
+            app.get("/health", {}, (_req, res) => res.rawJson({ healthy: true }));
+          });`,
+        );
+        if (isSetup) {
+          await writeFile(
+            helper,
+            `export function check(): never {
+  throw Object.assign(new Error("${noSourceMaps ? "[vextjs] " : ""}synthetic plugin failure"), { details: "must-not-display" });
+}
+`,
+          );
+        }
+        await writeFile(
+          plugin,
+          isSetup
+            ? `import { check } from "../utils/check.js";
+export default { name: "check", async setup() {
+  await Promise.resolve();
+${noSourceMaps ? "  process.setSourceMapsEnabled(false);\n" : ""}  check();
+} };
+`
+            : 'export default { name: "check", setup() {} };\nthrow new Error("synthetic plugin failure");\n',
+        );
+        const server = (running = run(path.resolve("dist/cli/index.js"), root, [
+          "dev",
+          "--config",
+          "development",
+          "--host",
+          "127.0.0.1",
+          "--port",
+          String(selectedPort),
+          "--port-conflict",
+          "error",
+          "--poll",
+          "--poll-interval",
+          "50",
+        ]));
+        await waitFor(async () => {
+          expect(server.output()).toContain("worker exited with code 1");
+        }, "plugin startup failure");
+        const output = server.output().replaceAll("\\", "/");
+        const entry = plugin.replaceAll("\\", "/");
+        const summary = isSetup
+          ? '[vextjs] Plugin "check" setup() failed.'
+          : "[vextjs] Failed to load plugin file:";
+        expect(output.split(summary)).toHaveLength(2);
+        expect(output).toContain(
+          isSetup ? `File: ${entry}` : `${summary} ${entry}`,
+        );
+        expect(output.match(/synthetic plugin failure/g)).toHaveLength(1);
+        expect(output).not.toContain("must-not-display");
+        if (noSourceMaps) {
+          expect(output).toMatch(
+            /at check \(.*\/\.vext\/dev\/utils\/check\.js:\d+:\d+\)/,
+          );
+          expect(output).not.toContain(`${helper.replaceAll("\\", "/")}:`);
+        } else if (isSetup) {
+          expect(output).toContain(`${helper.replaceAll("\\", "/")}:2:23`);
+          expect(output).toContain(`${entry}:4:3`);
+        } else {
+          expect(output).toContain(`${entry}:2:7`);
+        }
+
+        await writeFile(
+          file("plugin-next"),
+          'export default { name: "check", setup() {} };',
+        );
+        await rename(file("plugin-next"), plugin);
+        await waitFor(async () => {
+          const response = await fetch(
+            `http://127.0.0.1:${selectedPort}/health`,
+            {
+              signal: AbortSignal.timeout(1000),
+            },
+          );
+          expect(response.status).toBe(200);
+          expect(await response.json()).toEqual({ healthy: true });
+        }, "worker recovers after saving the plugin");
+      } catch (error) {
+        throw new Error(`${String(error)}\n${running?.output() ?? ""}`, {
+          cause: error,
+        });
+      } finally {
+        try {
+          if (running) {
+            await stop(running.child, running.completed);
+            await waitFor(async () => {
+              await port(selectedPort);
+            }, "plugin fixture port released");
+          }
+        } finally {
+          await rm(root, { recursive: true, force: true });
+        }
+      }
+    },
+    45_000,
+  );
+
   it.each(["native", "hono", "fastify", "express", "koa"])(
     "finishes dev SSE on cold restart and shutdown with %s",
     async (adapter) => {

@@ -5,6 +5,11 @@ import type { VextInternalHooks } from "../types/hooks.js";
 import { resolveModuleDefault } from "./interop.js";
 import { importUserModule } from "./user-module-loader.js";
 import {
+  DevStartupError,
+  diagnosticFile,
+  type DiagnosticSource,
+} from "./dev/startup-diagnostics.js";
+import {
   SUPPORTED_SERVICE_EXTENSIONS,
   shouldExcludeServiceFileName,
   filePathToServiceKeys,
@@ -66,6 +71,8 @@ export interface LoadServicesOptions {
    * @default true
    */
   checkCircularDeps?: boolean;
+  /** Resolve source paths for startup diagnostics. */
+  resolveDiagnosticSource?: DiagnosticSource;
 }
 
 // ── 主函数 ────────────────────────────────────────────────────
@@ -90,7 +97,7 @@ export async function loadServices(
   servicesDir: string,
   options: LoadServicesOptions = {},
 ): Promise<void> {
-  const { checkCircularDeps = true } = options;
+  const { checkCircularDeps = true, resolveDiagnosticSource } = options;
   const lifecycleLevel = app.config.logger?.lifecycleLevel ?? "concise";
   const hooks = app.hooks as VextInternalHooks;
 
@@ -133,6 +140,7 @@ export async function loadServices(
       filePath,
       flatKey,
       options.rootDir ?? servicesDir,
+      resolveDiagnosticSource,
     );
 
     // 4.3 实例化 service（new ServiceClass(app)）
@@ -140,11 +148,13 @@ export async function loadServices(
     try {
       instance = new (ServiceClass as new (app: VextApp) => unknown)(app);
     } catch (err) {
-      throw new Error(
+      const ErrorType = resolveDiagnosticSource ? DevStartupError : Error;
+      throw new ErrorType(
         `[vextjs] Failed to instantiate service "${flatKey}".\n` +
-          `         File: ${filePath}\n` +
+          `         File: ${diagnosticFile(filePath, resolveDiagnosticSource)}\n` +
           `         ${(err as Error).message}\n` +
           `         Service classes must accept (app: VextApp) as the constructor argument.`,
+        resolveDiagnosticSource ? { cause: err } : undefined,
       );
     }
 
@@ -310,17 +320,20 @@ async function loadServiceFile(
   filePath: string,
   flatKey: string,
   rootDir: string,
+  resolveSource?: DiagnosticSource,
 ): Promise<Function> {
+  let checkingExports = false;
   try {
     const mod = await importUserModule(filePath, rootDir, { cache: false });
 
+    checkingExports = true;
     const ServiceClass = resolveModuleDefault<Function>(mod);
 
     // Fail Fast：无 default export
     if (!ServiceClass) {
       throw new Error(
         `[vextjs] Service file has no default export.\n` +
-          `         File: ${filePath}\n` +
+          `         File: ${diagnosticFile(filePath, resolveSource)}\n` +
           `         Service key: ${flatKey}\n` +
           `         Must export default a class:\n` +
           `           export default class ${toPascalCase(flatKey)}Service {\n` +
@@ -332,7 +345,7 @@ async function loadServiceFile(
     // Fail Fast：default export 不是函数/class
     if (typeof ServiceClass !== "function") {
       throw new Error(
-        `[vextjs] ${filePath} must export default a class.\n` +
+        `[vextjs] ${diagnosticFile(filePath, resolveSource)} must export default a class.\n` +
           `         Service key: ${flatKey}\n` +
           `         Got: ${typeof ServiceClass}\n` +
           `         Example: export default class ${toPascalCase(flatKey)}Service { constructor(app: VextApp) {} }`,
@@ -342,13 +355,18 @@ async function loadServiceFile(
     return ServiceClass;
   } catch (err) {
     // 如果是我们自己抛出的 vextjs 错误，直接抛出
-    if (err instanceof Error && err.message.startsWith("[vextjs]")) {
+    if (
+      (checkingExports || !resolveSource) &&
+      err instanceof Error &&
+      err.message.startsWith("[vextjs]")
+    ) {
       throw err;
     }
 
     // 其他错误（语法错误、模块找不到等），包装后抛出
-    throw new Error(
-      `[vextjs] Failed to load service file: ${filePath}\n` +
+    const ErrorType = resolveSource ? DevStartupError : Error;
+    throw new ErrorType(
+      `[vextjs] Failed to load service file: ${diagnosticFile(filePath, resolveSource)}\n` +
         `         Service key: ${flatKey}\n` +
         `         ${(err as Error).message}`,
       { cause: err },

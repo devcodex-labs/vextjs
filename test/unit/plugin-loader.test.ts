@@ -361,42 +361,59 @@ describe("plugin-loader", () => {
     );
   });
 
-  it("rolls back and revokes framework mutations when setup times out", async () => {
-    const projectRoot = fs.mkdtempSync(
-      path.join(os.tmpdir(), "vext-plugin-loader-"),
-    );
-    tempDirs.push(projectRoot);
-    const pluginsDir = path.join(projectRoot, "src", "plugins");
-    fs.mkdirSync(pluginsDir, { recursive: true });
-    fs.writeFileSync(
-      path.join(pluginsDir, "late.js"),
-      [
-        "export default {",
-        '  name: "late-plugin",',
-        "  async setup(app, { signal }) {",
-        '    app.extend("partialExtension", { signal });',
-        "    app.use(async (_req, _res, next) => next());",
-        "    await new Promise((resolve) => setTimeout(resolve, 40));",
-        '    app.extend("lateExtension", true);',
-        "  },",
-        "};",
-        "",
-      ].join("\n"),
-    );
-    const { app, internals } = createApp(DEFAULT_CONFIG);
+  it.each([
+    { diagnostic: "default", resolveDiagnosticSource: undefined },
+    {
+      diagnostic: "unavailable",
+      resolveDiagnosticSource() {
+        throw new Error("diagnostic lookup failed");
+      },
+    },
+  ])(
+    "rolls back when setup times out ($diagnostic diagnostics)",
+    async ({ resolveDiagnosticSource }) => {
+      const projectRoot = fs.mkdtempSync(
+        path.join(os.tmpdir(), "vext-plugin-loader-"),
+      );
+      tempDirs.push(projectRoot);
+      const pluginsDir = path.join(projectRoot, "src", "plugins");
+      fs.mkdirSync(pluginsDir, { recursive: true });
+      const pluginFile = path.join(pluginsDir, "late.js");
+      fs.writeFileSync(
+        pluginFile,
+        [
+          "export default {",
+          '  name: "late-plugin",',
+          "  async setup(app, { signal }) {",
+          '    app.extend("partialExtension", { signal });',
+          "    app.use(async (_req, _res, next) => next());",
+          "    await new Promise((resolve) => setTimeout(resolve, 40));",
+          '    app.extend("lateExtension", true);',
+          "  },",
+          "};",
+          "",
+        ].join("\n"),
+      );
+      const { app, internals } = createApp(DEFAULT_CONFIG);
 
-    internals.enterPluginSetup();
-    try {
-      await expect(
-        loadPlugins(app, pluginsDir, { setupTimeout: 10 }),
-      ).rejects.toThrow("setup() timed out");
-    } finally {
-      internals.exitPluginSetup();
-    }
+      internals.enterPluginSetup();
+      try {
+        await expect(
+          loadPlugins(app, pluginsDir, {
+            setupTimeout: 10,
+            resolveDiagnosticSource,
+          }),
+        ).rejects.toThrow(
+          `setup() timed out after 10ms.\n         File: ${pluginFile}`,
+        );
+      } finally {
+        internals.exitPluginSetup();
+      }
 
-    expect(Object.hasOwn(app, "partialExtension")).toBe(false);
-    expect(internals.getGlobalMiddlewares()).toEqual([]);
-    await new Promise((resolve) => setTimeout(resolve, 60));
-    expect(Object.hasOwn(app, "lateExtension")).toBe(false);
-  });
+      expect(Object.hasOwn(app, "partialExtension")).toBe(false);
+      expect(internals.getGlobalMiddlewares()).toEqual([]);
+      await new Promise((resolve) => setTimeout(resolve, 60));
+      expect(Object.hasOwn(app, "lateExtension")).toBe(false);
+    },
+  );
 });

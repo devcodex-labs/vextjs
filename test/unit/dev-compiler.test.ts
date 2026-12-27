@@ -842,6 +842,22 @@ describe("DevCompiler", () => {
     });
   });
 
+  it("resolves diagnostic sources only when a compiled entry still has a source file", async () => {
+    compiler = new DevCompiler({ srcDir, outDir });
+    const source = path.join(srcDir, "routes", "user.ts");
+    const compiled = path.join(outDir, "routes", "user.js");
+    expect(compiler.resolveDiagnosticSource(compiled)).toBeUndefined();
+
+    await compiler.start();
+    expect(compiler.resolveDiagnosticSource(compiled)).toBe(source);
+    expect(
+      compiler.resolveDiagnosticSource(path.join(srcDir, "routes", "user.js")),
+    ).toBeUndefined();
+
+    fs.rmSync(source);
+    expect(compiler.resolveDiagnosticSource(compiled)).toBeUndefined();
+  });
+
   // ── getter 方法 ───────────────────────────────────────
 
   describe("getter 方法", () => {

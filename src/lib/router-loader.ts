@@ -4,6 +4,11 @@ import type { VextApp, RouteOptions, VextCorsConfig } from "../types/app.js";
 import type { VextHandler, VextMiddleware } from "../types/middleware.js";
 import type { RouteDefinition } from "../types/route.js";
 import { executeRouteFactory } from "./define-routes.js";
+import {
+  DevStartupError,
+  diagnosticFile,
+  type DiagnosticSource,
+} from "./dev/startup-diagnostics.js";
 import { buildValidateMiddleware } from "./validate-middleware.js";
 import type { MiddlewareRegistry } from "./middleware-loader.js";
 import { resolveModuleDefault } from "./interop.js";
@@ -113,6 +118,9 @@ export interface LoadRoutesOptions {
 
   /** Runtime mode used to locate the generated frontend build identity. */
   frontendMode?: "development" | "production";
+
+  /** Resolve source paths for startup diagnostics. */
+  resolveDiagnosticSource?: DiagnosticSource;
 }
 
 function resolveRouteTimeout(
@@ -261,6 +269,7 @@ export async function loadRoutes(
       entry.filePath,
       app,
       options.freshImports === true,
+      options.resolveDiagnosticSource,
     );
 
     if (!routeDefinition) {
@@ -742,7 +751,9 @@ async function loadRouteFile(
   filePath: string,
   app: VextApp,
   freshImport = false,
+  resolveSource?: DiagnosticSource,
 ): Promise<RouteDefinition | null> {
+  let checkingExports = false;
   try {
     // 将 Windows 路径转换为 file:// URL（dynamic import 兼容性）
     // 普通启动与测试使用稳定 URL，避免重复加载大量临时路由时堆积 ESM module cache；
@@ -752,11 +763,12 @@ async function loadRouteFile(
       : pathToFileUrl(filePath);
     const mod = await import(fileUrl);
 
+    checkingExports = true;
     const routeDefinition = resolveModuleDefault<RouteDefinition>(mod);
 
     if (!routeDefinition) {
       throw new Error(
-        `[vextjs] Route file "${filePath}" has no default export.\n` +
+        `[vextjs] Route file "${diagnosticFile(filePath, resolveSource)}" has no default export.\n` +
           `         Route files must use: export default defineRoutes((app) => { ... })`,
       );
     }
@@ -767,25 +779,32 @@ async function loadRouteFile(
       typeof routeDefinition.register !== "function"
     ) {
       throw new Error(
-        `[vextjs] Route file "${filePath}" default export is not a valid RouteDefinition.\n` +
+        `[vextjs] Route file "${diagnosticFile(filePath, resolveSource)}" default export is not a valid RouteDefinition.\n` +
           `         Make sure to use defineRoutes() to create the route definition.`,
       );
     }
 
     // 执行 factory 回调（传入真正的 app 引用，收集路由）
+    checkingExports = false;
     executeRouteFactory(routeDefinition, app);
 
     return routeDefinition;
   } catch (err) {
     // 如果是我们自己抛出的 vextjs 错误，直接抛出（Fail Fast）
-    if (err instanceof Error && err.message.startsWith("[vextjs]")) {
+    if (
+      (checkingExports || !resolveSource) &&
+      err instanceof Error &&
+      err.message.startsWith("[vextjs]")
+    ) {
       throw err;
     }
 
     // 其他错误（如语法错误、模块找不到），包装后抛出
-    throw new Error(
-      `[vextjs] Failed to load route file: ${filePath}\n` +
+    const ErrorType = resolveSource ? DevStartupError : Error;
+    throw new ErrorType(
+      `[vextjs] Failed to load route file: ${diagnosticFile(filePath, resolveSource)}\n` +
         `         ${(err as Error).message}`,
+      resolveSource ? { cause: err } : undefined,
     );
   }
 }

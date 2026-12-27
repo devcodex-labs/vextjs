@@ -3,6 +3,11 @@ import { join, basename } from "node:path";
 import { isMiddleware, isMiddlewareFactory } from "./define-middleware.js";
 import { resolveModuleDefault } from "./interop.js";
 import { importUserModule } from "./user-module-loader.js";
+import {
+  DevStartupError,
+  diagnosticFile,
+  type DiagnosticSource,
+} from "./dev/startup-diagnostics.js";
 import type { VextMiddleware } from "../types/middleware.js";
 import type { VextLogger } from "../types/app.js";
 
@@ -108,6 +113,7 @@ export async function loadMiddlewares(
   logger: VextLogger,
   lifecycleLevel: "concise" | "verbose" = "concise",
   rootDir: string = middlewaresDir,
+  resolveSource?: DiagnosticSource,
 ): Promise<MiddlewareRegistry> {
   const registry = Object.create(null) as MiddlewareRegistry;
   const declaredNames = new Set<string>();
@@ -158,13 +164,18 @@ export async function loadMiddlewares(
     }
 
     // ── 2. 动态 import ────────────────────────────────────
-    const mod = await importMiddlewareFile(fullPath, name, rootDir);
+    const mod = await importMiddlewareFile(
+      fullPath,
+      name,
+      rootDir,
+      resolveSource,
+    );
 
     const handler = resolveModuleDefault(mod);
 
     if (!handler) {
       throw new Error(
-        `[vextjs] src/middlewares/${basename(fullPath)} has no default export.\n` +
+        `[vextjs] ${middlewareDiagnosticFile(fullPath, resolveSource)} has no default export.\n` +
           `         Must export default defineMiddleware(fn) or defineMiddlewareFactory(fn).`,
       );
     }
@@ -187,7 +198,7 @@ export async function loadMiddlewares(
       );
     } else {
       throw new Error(
-        `[vextjs] src/middlewares/${basename(fullPath)} default export is not a function.\n` +
+        `[vextjs] ${middlewareDiagnosticFile(fullPath, resolveSource)} default export is not a function.\n` +
           `         Expected defineMiddleware(fn) or defineMiddlewareFactory(fn).\n` +
           `         Got: ${typeof handler}`,
       );
@@ -201,7 +212,7 @@ export async function loadMiddlewares(
     if (kind === "middleware" && defaultOptions !== undefined) {
       throw new Error(
         `[vextjs] Middleware "${name}" is declared with options in config,\n` +
-          `         but src/middlewares/${basename(fullPath)} exports defineMiddleware() (not a factory).\n` +
+          `         but ${middlewareDiagnosticFile(fullPath, resolveSource)} exports defineMiddleware() (not a factory).\n` +
           `         Use defineMiddlewareFactory() if this middleware accepts options.`,
       );
     }
@@ -384,6 +395,15 @@ function resolveFile(middlewaresDir: string, name: string): string | null {
   return null;
 }
 
+function middlewareDiagnosticFile(
+  fullPath: string,
+  resolveSource?: DiagnosticSource,
+) {
+  return resolveSource
+    ? diagnosticFile(fullPath, resolveSource)
+    : `src/middlewares/${basename(fullPath)}`;
+}
+
 /**
  * importMiddlewareFile — 动态 import 中间件文件
  *
@@ -398,13 +418,15 @@ async function importMiddlewareFile(
   fullPath: string,
   name: string,
   rootDir: string,
+  resolveSource?: DiagnosticSource,
 ): Promise<Record<string, unknown>> {
   try {
     return await importUserModule(fullPath, rootDir);
   } catch (err) {
-    throw new Error(
+    const ErrorType = resolveSource ? DevStartupError : Error;
+    throw new ErrorType(
       `[vextjs] Failed to import middleware "${name}".\n` +
-        `         File: ${fullPath}\n` +
+        `         File: ${diagnosticFile(fullPath, resolveSource)}\n` +
         `         ${(err as Error).message}`,
       { cause: err },
     );

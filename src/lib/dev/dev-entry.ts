@@ -2,6 +2,12 @@ import { stop as stopEsbuild } from "esbuild";
 import { devBootstrap, DevCleanupError } from "./dev-bootstrap.js";
 import { reportedBuildSummary } from "./compiler.js";
 import {
+  DevStartupError,
+  formatErrorWithStack,
+  formatStartupError,
+} from "./startup-diagnostics.js";
+import { VextJobDefinitionError } from "../jobs/job-errors.js";
+import {
   acquireProjectOwner,
   adoptProjectOwner,
   type ProjectOwnerGrant,
@@ -189,17 +195,20 @@ startOwnedWorker(projectRoot, shutdown.signal).catch(async (err: unknown) => {
   const summary = reportedBuildSummary(err);
   if (summary) {
     console.error(summary);
+  } else if (
+    err instanceof DevStartupError ||
+    (err instanceof VextJobDefinitionError && err.cause instanceof Error)
+  ) {
+    console.error(formatStartupError(err));
   } else if (err instanceof Error) {
-    console.error(err.message);
-
-    // 输出完整 stack trace 帮助用户定位问题
-    // （如配置文件语法错误、插件 setup() 异常等）
-    if (err.stack) {
-      console.error(err.stack);
-    }
+    console.error(formatErrorWithStack(err));
   } else {
     console.error(err);
   }
 
+  // A forced exit can discard diagnostics queued on a piped stderr.
+  await new Promise<void>((resolve) =>
+    process.stderr.write("", () => resolve()),
+  );
   process.exit(1);
 });

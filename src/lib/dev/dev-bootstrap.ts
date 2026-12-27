@@ -479,6 +479,8 @@ async function devBootstrapOwned(
     const compileStats = await startupProfiler.time("worker.compile", () =>
       compiler!.start(),
     );
+    const resolveDiagnosticSource = (file: string) =>
+      compiler!.resolveDiagnosticSource(file);
     const lifecycleLevel = getLifecycleLevel(rawConfig);
     if (!skipIpc) sendLifecycleLevelToParent(lifecycleLevel);
 
@@ -620,6 +622,7 @@ async function devBootstrapOwned(
         await loadPlugins(app, pluginsDir, {
           startupProfiler,
           setupTimeout: config.plugin?.setupTimeout,
+          resolveDiagnosticSource,
         });
       } finally {
         internals.exitPluginSetup();
@@ -641,6 +644,7 @@ async function devBootstrapOwned(
           app.logger,
           config.logger?.lifecycleLevel ?? "concise",
           projectRoot,
+          resolveDiagnosticSource,
         ),
     );
 
@@ -648,17 +652,24 @@ async function devBootstrapOwned(
     await startupProfiler.time("worker.services", () =>
       loadServices(app, path.join(outDir, "services"), {
         rootDir: projectRoot,
+        resolveDiagnosticSource,
       }),
     );
 
     internals!.setScheduledJobs(
-      await prepareScheduledJobs(app, projectRoot, outDir, (error) => {
-        app.logger.error(
-          { error: error.message },
-          "[vext dev] Jobs coordination lost; shutting down",
-        );
-        exitAfterShutdown();
-      }),
+      await prepareScheduledJobs(
+        app,
+        projectRoot,
+        outDir,
+        (error) => {
+          app.logger.error(
+            { error: error.message },
+            "[vext dev] Jobs coordination lost; shutting down",
+          );
+          exitAfterShutdown();
+        },
+        resolveDiagnosticSource,
+      ),
     );
 
     // ── 步骤 7: 加载路由 ─────────────────────────────────
@@ -682,6 +693,7 @@ async function devBootstrapOwned(
           corsMiddleware,
           rootDir: projectRoot,
           frontendMode: "development",
+          resolveDiagnosticSource,
         },
         collector,
       ),

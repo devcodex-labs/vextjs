@@ -2,6 +2,10 @@ import { inferJobName } from "./job-name.js";
 import path from "node:path";
 import { resolveJobsDirectory } from "./job-discovery.js";
 import { importUserModule } from "../user-module-loader.js";
+import {
+  diagnosticFile,
+  type DiagnosticSource,
+} from "../dev/startup-diagnostics.js";
 import { defineJob } from "./define-job.js";
 import { collectJobSourceSnapshot } from "./job-source.js";
 import { readCjsJobProjection } from "./job-cjs-projection.js";
@@ -16,6 +20,8 @@ export interface LoadJobsOptions {
   rootDir: string;
   srcDir: string;
   config?: VextJobsConfig;
+  /** Resolve source paths for startup diagnostics. */
+  resolveDiagnosticSource?: DiagnosticSource;
 }
 
 export { resolveJobsDirectory } from "./job-discovery.js";
@@ -33,6 +39,7 @@ export async function loadJobs(
     options.rootDir,
     options.srcDir,
     options.config,
+    options.resolveDiagnosticSource,
   );
   const files = snapshot.files;
   const jobs: VextLoadedJob[] = [];
@@ -60,6 +67,7 @@ export async function loadJobs(
             ...projection.exports.keys(),
           ]);
       },
+      options.resolveDiagnosticSource,
     );
     const exports = collectJobExports(
       module,
@@ -70,7 +78,7 @@ export async function loadJobs(
     if (exports.length === 0) {
       throw new VextJobDefinitionError(
         `[vextjs] Job file has no defineJob() export.\n` +
-          `         File: ${file}\n` +
+          `         File: ${diagnosticFile(file, options.resolveDiagnosticSource)}\n` +
           `         Export default defineJob({ cron, handler }); one Job per selected file.`,
       );
     }
@@ -95,13 +103,14 @@ async function importJobModule(
   file: string,
   rootDir: string,
   onCompiled: (file: string, source: string) => void,
+  resolveSource?: DiagnosticSource,
 ): Promise<Record<string, unknown>> {
   try {
     return await importUserModule(file, rootDir, { cache: false, onCompiled });
   } catch (error) {
     throw new VextJobDefinitionError(
       `[vextjs] Failed to load job file.\n` +
-        `         File: ${file}\n` +
+        `         File: ${diagnosticFile(file, resolveSource)}\n` +
         `         ${error instanceof Error ? error.message : String(error)}`,
       { cause: error },
     );

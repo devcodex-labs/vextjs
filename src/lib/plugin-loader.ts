@@ -9,6 +9,11 @@ import { resolveModuleDefault } from "./interop.js";
 import { pathToFileURL } from "node:url";
 import type { StartupProfiler } from "./startup-profiler.js";
 import { beginAppMutationTransaction } from "./app.js";
+import {
+  DevStartupError,
+  diagnosticFile,
+  type DiagnosticSource,
+} from "./dev/startup-diagnostics.js";
 
 // ── ESM-only 包兼容层 ─────────────────────────────────────────
 //
@@ -328,6 +333,40 @@ export interface LoadPluginsOptions {
    * startup timing events.
    */
   startupProfiler?: StartupProfiler;
+
+  /** Resolve a compiled file for diagnostics without changing its runtime identity. */
+  resolveDiagnosticSource?: DiagnosticSource;
+}
+
+function pluginStartupMessage(error: unknown): string {
+  if (
+    error === null ||
+    (typeof error !== "object" && typeof error !== "function")
+  )
+    return String(error);
+  try {
+    const { message } = error as { message?: unknown };
+    if (typeof message === "string") return message;
+  } catch {
+    // A thrown object's message getter should not replace the startup error.
+  }
+  return "Plugin threw a non-Error value.";
+}
+
+function wrapPluginStartupError(
+  context: string,
+  error: unknown,
+  resolveSource: DiagnosticSource | undefined,
+): Error {
+  if (!resolveSource)
+    return new Error(`${context}\n         ${(error as Error).message}`);
+
+  return new DevStartupError(
+    `${context}\n         ${pluginStartupMessage(error)}`,
+    {
+      cause: error,
+    },
+  );
 }
 
 /**
@@ -350,7 +389,11 @@ export async function loadPlugins(
   pluginsDir: string,
   options: LoadPluginsOptions = {},
 ): Promise<void> {
-  const { setupTimeout = 30_000, startupProfiler } = options;
+  const {
+    setupTimeout = 30_000,
+    startupProfiler,
+    resolveDiagnosticSource,
+  } = options;
   if (
     !Number.isInteger(setupTimeout) ||
     setupTimeout <= 0 ||
@@ -394,17 +437,17 @@ export async function loadPlugins(
     const plugin =
       (await startupProfiler?.time(
         `worker.plugins.import.${toEventNamePart(relativeFile)}`,
-        () => loadPluginFile(filePath, pluginsDir),
+        () => loadPluginFile(filePath, resolveDiagnosticSource),
         { phase: "plugins", detail: { file: relativeFile } },
-      )) ?? (await loadPluginFile(filePath, pluginsDir));
+      )) ?? (await loadPluginFile(filePath, resolveDiagnosticSource));
 
     // Fail Fast：插件名称重复
     const existing = nameSet.get(plugin.name);
     if (existing) {
       throw new Error(
         `[vextjs] Plugin name "${plugin.name}" is already registered.\n` +
-          `         First:    ${existing}\n` +
-          `         Conflict: ${filePath}\n` +
+          `         First:    ${diagnosticFile(existing, resolveDiagnosticSource)}\n` +
+          `         Conflict: ${diagnosticFile(filePath, resolveDiagnosticSource)}\n` +
           `         Each plugin must have a unique name.`,
       );
     }
@@ -417,9 +460,9 @@ export async function loadPlugins(
   const sorted =
     (await startupProfiler?.time(
       "worker.plugins.toposort",
-      () => topoSort(plugins, nameSet),
+      () => topoSort(plugins, resolveDiagnosticSource),
       { phase: "plugins" },
-    )) ?? topoSort(plugins, nameSet);
+    )) ?? topoSort(plugins, resolveDiagnosticSource);
   const lifecycleLevel = app.config.logger?.lifecycleLevel ?? "concise";
 
   // ── 5. 依次执行 setup（含超时保护）────────────────────────
@@ -431,11 +474,24 @@ export async function loadPlugins(
     if (startupProfiler) {
       await startupProfiler.time(
         `worker.plugins.setup.${toEventNamePart(plugin.name)}`,
-        () => executeSetupWithTimeout(plugin, app, setupTimeout, sourceFile),
+        () =>
+          executeSetupWithTimeout(
+            plugin,
+            app,
+            setupTimeout,
+            sourceFile,
+            resolveDiagnosticSource,
+          ),
         { phase: "plugins", detail: { plugin: plugin.name, sourceFile } },
       );
     } else {
-      await executeSetupWithTimeout(plugin, app, setupTimeout, sourceFile);
+      await executeSetupWithTimeout(
+        plugin,
+        app,
+        setupTimeout,
+        sourceFile,
+        resolveDiagnosticSource,
+      );
     }
 
     if (lifecycleLevel === "verbose") {
@@ -508,15 +564,16 @@ async function scanPluginFiles(dir: string): Promise<string[]> {
  * default export 必须是包含 name + setup 的对象（即 definePlugin 返回值）。
  *
  * @param filePath   插件文件的绝对路径
- * @param pluginsDir plugins/ 目录的绝对路径（用于错误信息中的相对路径显示）
+ * @param resolveSource 仅用于诊断的源码查询
  * @returns VextPlugin 对象
  * @throws 文件无 default export 或格式不合法
  */
 async function loadPluginFile(
   filePath: string,
-  _pluginsDir: string,
+  resolveSource?: DiagnosticSource,
 ): Promise<VextPlugin> {
   let releaseModuleLoadPatch: (() => void) | undefined;
+  let checkingExports = false;
   try {
     // ESM-only 兼容：预加载此插件依赖的 ESM-only 包，注入 Module._load 缓存
     await _preloadEsmDeps(filePath);
@@ -525,13 +582,14 @@ async function loadPluginFile(
     const fileUrl = pathToFileUrl(filePath);
     const mod = await import(fileUrl);
 
+    checkingExports = true;
     const plugin = resolveModuleDefault<VextPlugin>(mod);
 
     // Fail Fast：无 default export
     if (!plugin) {
       throw new Error(
         `[vextjs] Plugin file has no default export.\n` +
-          `         File: ${filePath}\n` +
+          `         File: ${diagnosticFile(filePath, resolveSource)}\n` +
           `         Must export default definePlugin({ name, setup })`,
       );
     }
@@ -546,7 +604,7 @@ async function loadPluginFile(
     ) {
       throw new Error(
         `[vextjs] Plugin file default export is not a valid plugin.\n` +
-          `         File: ${filePath}\n` +
+          `         File: ${diagnosticFile(filePath, resolveSource)}\n` +
           `         Expected: definePlugin({ name: string, setup: (app) => void | Promise<void> })\n` +
           `         Got: ${describeValue(plugin)}`,
       );
@@ -560,7 +618,7 @@ async function loadPluginFile(
       ) {
         throw new Error(
           `[vextjs] Plugin "${plugin.name}" has invalid dependencies field.\n` +
-            `         File: ${filePath}\n` +
+            `         File: ${diagnosticFile(filePath, resolveSource)}\n` +
             `         Expected: string[] | undefined\n` +
             `         Got: ${describeValue(plugin.dependencies)}`,
         );
@@ -569,15 +627,20 @@ async function loadPluginFile(
 
     return plugin as VextPlugin;
   } catch (err) {
-    // 如果是我们自己抛出的 vextjs 错误，直接抛出
-    if (err instanceof Error && err.message.startsWith("[vextjs]")) {
+    // Export validation already includes its diagnostic path.
+    if (
+      (checkingExports || !resolveSource) &&
+      err instanceof Error &&
+      err.message.startsWith("[vextjs]")
+    ) {
       throw err;
     }
 
     // 其他错误（语法错误、模块找不到等），包装后抛出
-    throw new Error(
-      `[vextjs] Failed to load plugin file: ${filePath}\n` +
-        `         ${(err as Error).message}`,
+    throw wrapPluginStartupError(
+      `[vextjs] Failed to load plugin file: ${diagnosticFile(filePath, resolveSource)}`,
+      err,
+      resolveSource,
     );
   } finally {
     releaseModuleLoadPatch?.();
@@ -600,12 +663,12 @@ async function loadPluginFile(
  *   - 循环依赖 → 抛错（附带环路链描述）
  *
  * @param plugins 所有已加载的插件（含源文件信息）
- * @param nameMap 插件名 → 源文件路径映射
+ * @param resolveSource 仅用于诊断的源码查询
  * @returns 拓扑排序后的插件数组
  */
 function topoSort(
   plugins: Array<{ plugin: VextPlugin; sourceFile: string }>,
-  _nameMap: Map<string, string>,
+  resolveSource?: DiagnosticSource,
 ): Array<{ plugin: VextPlugin; sourceFile: string }> {
   // 按名称建索引
   const byName = new Map<string, { plugin: VextPlugin; sourceFile: string }>();
@@ -632,7 +695,7 @@ function topoSort(
       if (!byName.has(dep)) {
         throw new Error(
           `[vextjs] Plugin "${name}" depends on "${dep}" which is not found.\n` +
-            `         File: ${entry.sourceFile}\n` +
+            `         File: ${diagnosticFile(entry.sourceFile, resolveSource)}\n` +
             `         Available plugins: ${[...byName.keys()].join(", ") || "(none)"}\n` +
             `         Make sure the dependency plugin exists in src/plugins/.`,
         );
@@ -769,14 +832,17 @@ function findCycle(
  * @param app          VextApp 实例
  * @param timeoutMs    超时时间（毫秒）
  * @param sourceFile   源文件路径（用于错误信息）
+ * @param resolveSource 仅用于诊断的源码查询
  */
 async function executeSetupWithTimeout(
   plugin: VextPlugin,
   app: VextApp,
   timeoutMs: number,
   sourceFile: string,
+  resolveSource?: DiagnosticSource,
 ): Promise<void> {
   let timer: ReturnType<typeof setTimeout> | undefined;
+  let timeoutError: Error | undefined;
   const startedAt = performance.now();
   const hooks = app.hooks as VextInternalHooks;
   const controller = new AbortController();
@@ -797,14 +863,13 @@ async function executeSetupWithTimeout(
       new Promise<never>((_, reject) => {
         timer = setTimeout(() => {
           timer = undefined;
-          reject(
-            new Error(
-              `[vextjs] Plugin "${plugin.name}" setup() timed out after ${timeoutMs}ms.\n` +
-                `         File: ${sourceFile}\n` +
-                `         Check for unresolved async operations (e.g. database connection without timeout).\n` +
-                `         You can increase the timeout via config.plugin.setupTimeout.`,
-            ),
+          timeoutError = new Error(
+            `[vextjs] Plugin "${plugin.name}" setup() timed out after ${timeoutMs}ms.\n` +
+              `         File: ${diagnosticFile(sourceFile, resolveSource)}\n` +
+              `         Check for unresolved async operations (e.g. database connection without timeout).\n` +
+              `         You can increase the timeout via config.plugin.setupTimeout.`,
           );
+          reject(timeoutError);
         }, timeoutMs);
       }),
     ]);
@@ -844,16 +909,21 @@ async function executeSetupWithTimeout(
       error: err,
     });
 
-    // 如果是我们自己的超时错误或 vextjs 错误，直接抛出
-    if (err instanceof Error && err.message.startsWith("[vextjs]")) {
+    if (
+      (timeoutError === err && timeoutError !== undefined) ||
+      (!resolveSource &&
+        err instanceof Error &&
+        err.message.startsWith("[vextjs]"))
+    ) {
       throw err;
     }
 
     // 包装 setup 中抛出的其他错误
-    throw new Error(
+    throw wrapPluginStartupError(
       `[vextjs] Plugin "${plugin.name}" setup() failed.\n` +
-        `         File: ${sourceFile}\n` +
-        `         ${(err as Error).message}`,
+        `         File: ${diagnosticFile(sourceFile, resolveSource)}`,
+      err,
+      resolveSource,
     );
   }
 }

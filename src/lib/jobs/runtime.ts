@@ -1,5 +1,6 @@
 import { performance } from "node:perf_hooks";
 import type { VextApp } from "../../types/app.js";
+import type { DiagnosticSource } from "../dev/startup-diagnostics.js";
 import { assertUniqueJobNames } from "./job-registry.js";
 import { loadJobs } from "./job-loader.js";
 import { defineJob, validateJobTimezone } from "./define-job.js";
@@ -31,8 +32,14 @@ export async function prepareScheduledJobs(
   rootDir: string,
   srcDir: string,
   onFailure?: (error: Error) => void,
+  resolveDiagnosticSource?: DiagnosticSource,
 ): Promise<ScheduledJobs> {
-  const jobs = await loadJobs({ rootDir, srcDir, config: app.config.jobs });
+  const jobs = await loadJobs({
+    rootDir,
+    srcDir,
+    config: app.config.jobs,
+    resolveDiagnosticSource,
+  });
   return createScheduledJobs(app, jobs, {
     rootDir,
     timers: process.env.NODE_ENV !== "test",
