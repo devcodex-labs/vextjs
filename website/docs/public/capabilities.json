@@ -1,7 +1,7 @@
 {
   "schemaVersion": "vext.capabilities/v1",
   "framework": "VextJS",
-  "version": "2.2.4",
+  "version": "2.2.5",
   "capabilities": [
     {
       "id": "framework-seo",

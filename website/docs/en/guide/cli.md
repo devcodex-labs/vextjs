@@ -191,6 +191,11 @@ Visit `http://localhost:3000` and you should see a React server-rendered page wi
 
 Start the project in development mode, supporting file monitoring and smart hot reloading.
 
+Startup diagnostics for plugins, services, routes, middleware, and scheduled
+jobs show the entry file and include the original stack when available. When
+the source path or coordinates cannot be resolved, Vext shows the path or
+coordinates used by the worker.
+
 ### Usage
 
 ```bash
@@ -880,7 +885,7 @@ These options belong at the CLI entry point: `vext --help` and `vext --version`.
 ```bash
 # View version
 vext --version
-# Stable version output: vextjs v2.2.4
+# Stable version output: vextjs v2.2.5
 
 # View help
 vext --help

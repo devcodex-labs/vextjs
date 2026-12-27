@@ -187,6 +187,9 @@ npm run dev
 
 以开发模式启动项目，支持文件监听和智能热重载。
 
+插件、服务、路由、中间件和定时任务的启动诊断会显示入口文件，并在原始异常栈可用时一并显示。
+源码路径或行列无法解析时，显示 Worker 实际使用的路径或坐标。
+
 ### 用法
 
 ```bash
@@ -873,7 +876,7 @@ monorepo 通过实际 workspace 成员、共享包声明、package exports/sourc
 ```bash
 # 查看版本
 vext --version
-# 稳定版输出示例：vextjs v2.2.4
+# 稳定版输出示例：vextjs v2.2.5
 
 # 查看帮助
 vext --help

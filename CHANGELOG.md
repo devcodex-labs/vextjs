@@ -12,6 +12,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.2.5] - 2026-12-27
+
+- Point dev startup errors for plugins, services, routes, middleware, and
+  scheduled jobs at their source files and preserve the original throw site.
+- Keep startup messages readable when source maps or standard stack headings
+  are unavailable, and flush diagnostics before the worker exits.
+- See the [2.2.5 change notes](./changelogs/v2.2.5.md).
+
 ## [2.2.4] - 2026-12-27
 
 - Release replaced server-rendering modules during development reloads.
