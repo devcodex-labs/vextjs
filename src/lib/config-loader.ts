@@ -70,7 +70,6 @@ const PROTOTYPE_POLLUTION_KEYS = new Set([
  * 优先 .ts（TypeScript 项目推荐），其次 .js / .mjs / .cjs（兼容纯 JS 项目）。
  */
 const EXTENSIONS = [".ts", ".js", ".mjs", ".cjs"] as const;
-const resolvedConfigFiles = new Map<string, string | null>();
 
 // ── 中间件声明类型 ──────────────────────────────────────────
 
@@ -107,19 +106,10 @@ export interface LoadConfigOptions {
  * @returns 完整文件路径，或 null（不存在）
  */
 function resolveConfigFile(configDir: string, name: string): string | null {
-  const cacheKey = `${configDir}\0${name}`;
-  if (resolvedConfigFiles.has(cacheKey)) {
-    return resolvedConfigFiles.get(cacheKey) ?? null;
-  }
-
   for (const ext of EXTENSIONS) {
     const full = path.join(configDir, `${name}${ext}`);
-    if (existsSync(full)) {
-      resolvedConfigFiles.set(cacheKey, full);
-      return full;
-    }
+    if (existsSync(full)) return full;
   }
-  resolvedConfigFiles.set(cacheKey, null);
   return null;
 }
 

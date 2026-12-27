@@ -565,6 +565,43 @@ it.each(["mjs", "cjs"])(
   },
 );
 
+it("rediscovers profile files between programmatic starts in the same process", async () => {
+  const project = await fixture({ provider: "return {};" });
+  await project.record(
+    "consumer.mjs",
+    `
+    import assert from "node:assert/strict";
+    import { rm, writeFile } from "node:fs/promises";
+    import { bootstrap } from "vextjs";
+
+    const profile = "src/config/startup-probe.js";
+
+    async function check(expected) {
+      const { internals, serverHandle } = await bootstrap();
+      try {
+        const response = await fetch("http://127.0.0.1:" + serverHandle.port + "/probe", {
+          signal: AbortSignal.timeout(3000),
+        });
+        assert.equal(response.status, 200);
+        assert.equal((await response.json()).token, expected);
+      } finally {
+        await internals.shutdown(serverHandle, { skipExit: true });
+      }
+    }
+
+    await check(null);
+    await writeFile(profile, 'export default { token: "profile" };');
+    await check("profile");
+    await rm(profile);
+    await check(null);
+  `,
+  );
+  const proc = launch(project.root, ["consumer.mjs"], {
+    VEXT_CONFIG: "startup-probe",
+  });
+  expect(await proc.exit(), proc.output()).toEqual({ code: 0, signal: null });
+});
+
 it("returns a necessary readiness error and closes the programmatic listener", async () => {
   const project = await fixture();
   await mkdir(join(project.root, "src/jobs"));

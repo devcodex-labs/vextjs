@@ -12,6 +12,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.2.4] - 2026-12-27
+
+- Release replaced server-rendering modules during development reloads.
+- End development event streams promptly on shutdown while ordinary HTTP
+  requests and application streams finish.
+- Discover added or removed configuration profile files on each programmatic
+  startup.
+- See the [2.2.4 change notes](./changelogs/v2.2.4.md).
+
 ## [2.2.3] - 2026-12-27
 
 - Load the frontend compiler only for enabled projects and handle shutdown
@@ -127,7 +136,8 @@ change list, migration checklist, reliability fixes, and release qualification.
 - [Contributing Guide](./CONTRIBUTING.md)
 - [Detailed Changelogs](./changelogs/)
 
-[Unreleased]: https://github.com/devcodex-labs/vextjs/compare/v2.2.3...HEAD
+[Unreleased]: https://github.com/devcodex-labs/vextjs/compare/v2.2.4...HEAD
+[2.2.4]: https://github.com/devcodex-labs/vextjs/compare/v2.2.3...v2.2.4
 [2.2.3]: https://github.com/devcodex-labs/vextjs/compare/v2.2.2...v2.2.3
 [2.2.0]: https://github.com/devcodex-labs/vextjs/compare/v2.1.0...v2.2.0
 [2.0.0]: https://github.com/devcodex-labs/vextjs/compare/v1.0.2...v2.0.0
