@@ -1235,10 +1235,11 @@ async function devBootstrapOwned(
       await operations.close();
       await Promise.allSettled([...activeReloads]);
       const failures: unknown[] = [];
+      // 开发事件流没有自然终点，先结束 SSE 才能排空 HTTP 请求。
       for (const close of [
+        () => frontendDevEvents.close(),
         () => internals!.shutdown(serverHandle, { skipExit: true }),
         () => compiler!.dispose(),
-        () => frontendDevEvents.close(),
       ]) {
         try {
           await close();
@@ -1477,6 +1478,11 @@ async function devBootstrapOwned(
     //
 
     const cleanupFailures: unknown[] = [];
+    try {
+      closeFrontendEvents?.();
+    } catch (error) {
+      cleanupFailures.push(error);
+    }
     if (server?.listening) {
       try {
         await new Promise<void>((resolve, reject) =>
@@ -1503,11 +1509,6 @@ async function devBootstrapOwned(
       }
     }
 
-    try {
-      closeFrontendEvents?.();
-    } catch (error) {
-      cleanupFailures.push(error);
-    }
     if (cleanupFailures.length)
       throw new DevCleanupError([err, ...cleanupFailures]);
     // 资源已确认清理，才让外层释放 owner 并报告原始启动错误。

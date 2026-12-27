@@ -18,6 +18,7 @@ import type { VextRequest } from "../../types/request.js";
 import type { VextHeaders } from "../../types/headers.js";
 import type { VextMiddleware } from "../../types/middleware.js";
 import type { RouteOptions } from "../../types/app.js";
+import { evictModules } from "../../lib/dev/cache-invalidator.js";
 import { normalizeErrorForResponse } from "../../lib/error-response.js";
 import { prepareRedirect } from "../../lib/redirect.js";
 import {
@@ -1623,7 +1624,8 @@ function readServerRenderer(
   try {
     const resolved = require.resolve(rendererPath);
     if (mode === "development") {
-      delete require.cache[resolved];
+      // The loader keeps replaced modules reachable through its children.
+      evictModules(new Set([resolved]));
     }
     return require(resolved) as VextServerRendererModule;
   } catch (error) {

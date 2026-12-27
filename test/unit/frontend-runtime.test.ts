@@ -460,6 +460,34 @@ describe("frontend dev event bus", () => {
     bus.close();
   });
 
+  it("finishes requests that reach the dev SSE handler during shutdown", async () => {
+    const bus = createFrontendDevEventBus();
+    bus.close();
+    const headers: Record<string, string> = {};
+    let output: NodeJS.ReadableStream | undefined;
+    await bus.middleware(
+      { method: "GET", path: "/__vext/dev/events" } as any,
+      {
+        setHeader(name: string, value: string) {
+          headers[name] = value;
+          return this;
+        },
+        stream(readable: NodeJS.ReadableStream) {
+          output = readable;
+        },
+      } as any,
+      async () => {
+        throw new Error("next should not be called for dev SSE endpoint");
+      },
+    );
+
+    expect(headers.Connection).toBe("close");
+    expect(bus.getClientCount()).toBe(0);
+    const chunks: string[] = [];
+    for await (const chunk of output!) chunks.push(String(chunk));
+    expect(chunks.join("")).toBe("retry: 500\n\n");
+  });
+
   it("passes non-SSE requests to the next middleware", async () => {
     const bus = createFrontendDevEventBus();
     let nextCalled = false;

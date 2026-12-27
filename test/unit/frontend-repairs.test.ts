@@ -8,6 +8,7 @@ import {
   rm,
 } from "node:fs/promises";
 import path from "node:path";
+import { createRequire } from "node:module";
 import os from "node:os";
 import { buildFrontendClient } from "../../src/frontend/tooling/client-build-compiler.js";
 import {
@@ -122,6 +123,27 @@ afterAll(async () => {
 });
 
 describe("frontend consumer repairs", () => {
+  it("evicts replaced development SSR modules from the loader's children", () => {
+    const development = createFrontendRenderer({
+      rootDir,
+      mode: "development",
+      config: build.config,
+    });
+    const resolve = createRequire(import.meta.url);
+    const serverRenderer = resolve.resolve(build.serverRendererPath!);
+
+    for (let i = 0; i < 4; i++) {
+      expect(development.renderPage("index").html).toContain("<main");
+    }
+
+    const current = resolve.cache[serverRenderer]!;
+    const loaded = current.parent?.children.filter(
+      (child) => child.filename === serverRenderer,
+    );
+    expect(loaded).toHaveLength(1);
+    expect(loaded?.[0]).toBe(current);
+  });
+
   it("shares scoped mappings with composed classes and duplicate filenames", async () => {
     const rendered = renderer.renderPage("index");
     const classes = /<main class="([^"]+)"/.exec(rendered.html)![1]!.split(" ");

@@ -70,6 +70,142 @@ async function stop(child: ChildProcess, completed: Promise<unknown>) {
 }
 
 describe("built CLI project ownership", () => {
+  it.each(["native", "hono", "fastify", "express", "koa"])(
+    "finishes dev SSE on cold restart and shutdown with %s",
+    async (adapter) => {
+      const root = await mkdtemp(path.join(tmpdir(), "vext-cli-sse-close-"));
+      const selected = await port();
+      const base = `http://127.0.0.1:${selected}`;
+      const file = (name: string) => path.join(root, name);
+      const writeConfig = async (appName: string) => {
+        await writeFile(
+          file("pending-config"),
+          `export default ${JSON.stringify({
+            adapter,
+            appName,
+            openapi: { enabled: false },
+            frontend: {
+              enabled: true,
+              apiClient: false,
+              entry: "src/frontend/main.ts",
+            },
+          })};`,
+        );
+        await rename(file("pending-config"), file("src/config/default.js"));
+      };
+      let running: ReturnType<typeof run> | undefined;
+      try {
+        for (const dir of [
+          "node_modules",
+          "src/config",
+          "src/frontend/pages",
+          "src/routes",
+        ])
+          await mkdir(file(dir), { recursive: true });
+        await writeFile(
+          file("package.json"),
+          '{"name":"dev-sse-close","type":"module","private":true}',
+        );
+        for (const name of ["vextjs", "react", "react-dom", "react-refresh"]) {
+          await symlink(
+            name === "vextjs"
+              ? process.cwd()
+              : path.resolve("node_modules", name),
+            file("node_modules/" + name),
+            "junction",
+          );
+        }
+        await writeFile(file("src/frontend/main.ts"), "document.title='SSE';");
+        await writeFile(
+          file("src/frontend/pages/_document.html"),
+          "<html><body>{vext.root}{vext.data}{vext.entry}</body></html>",
+        );
+        await writeFile(
+          file("src/routes/index.js"),
+          `import { Readable } from "node:stream";
+          import { defineRoutes } from "vextjs";
+          export default defineRoutes(app => {
+            app.get("/health", {}, (_req, res) => res.rawJson({
+              pid: process.pid, name: app.config.appName
+            }));
+            app.get("/finite", {}, (_req, res) => {
+              res.stream(Readable.from(["data: ready\\n\\n"]), "text/event-stream");
+            });
+          });`,
+        );
+        await writeConfig("before");
+        const server = (running = run(path.resolve("dist/cli/index.js"), root, [
+          "dev",
+          "--host",
+          "127.0.0.1",
+          "--port",
+          String(selected),
+          "--port-conflict",
+          "error",
+        ]));
+        const health = async (): Promise<{ pid: number; name: string }> =>
+          (
+            await fetch(base + "/health", { signal: AbortSignal.timeout(2000) })
+          ).json();
+        await waitFor(async () => {
+          expect(server.output()).toContain("ready on http://");
+        }, "initial CLI Ready");
+        const first = await health();
+        expect(first.name).toBe("before");
+        const finite = await fetch(base + "/finite", {
+          signal: AbortSignal.timeout(2000),
+        });
+        expect(await finite.text()).toBe("data: ready\n\n");
+
+        const subscribe = async () => {
+          const response = await fetch(base + "/__vext/dev/events", {
+            signal: AbortSignal.timeout(20_000),
+          });
+          expect(response.status).toBe(200);
+          expect(response.headers.get("content-type")).toContain(
+            "text/event-stream",
+          );
+          return response;
+        };
+        const beforeRestart = await subscribe();
+        const restartResult = Promise.allSettled([beforeRestart.text()]);
+        await writeConfig("after");
+        await waitFor(async () => {
+          expect(server.output()).toContain("cold restart complete");
+        }, "replacement CLI Ready");
+        const after = await health();
+        expect(after).toMatchObject({ name: "after" });
+        expect(after.pid).not.toBe(first.pid);
+
+        const beforeShutdown = await subscribe();
+        const shutdownResult = Promise.allSettled([beforeShutdown.text()]);
+        server.child.kill("SIGTERM");
+        expect(await server.completed, server.output()).toBe(0);
+        expect(
+          [...(await restartResult), ...(await shutdownResult)],
+          server.output(),
+        ).toEqual([
+          { status: "fulfilled", value: "retry: 500\n\n" },
+          { status: "fulfilled", value: "retry: 500\n\n" },
+        ]);
+        await expect(
+          fetch(base + "/health", { signal: AbortSignal.timeout(2000) }),
+        ).rejects.toThrow();
+      } finally {
+        if (
+          running &&
+          running.child.exitCode === null &&
+          running.child.signalCode === null
+        ) {
+          running.child.kill("SIGTERM");
+          await running.completed;
+        }
+        await rm(root, { recursive: true, force: true });
+      }
+    },
+    60_000,
+  );
+
   it("warns once for an untyped factory without treating every opaque import as untyped", async () => {
     const root = await mkdtemp(path.join(tmpdir(), "vext-cli-factory-"));
     let server: ReturnType<typeof run> | undefined;

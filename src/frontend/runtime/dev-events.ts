@@ -31,6 +31,7 @@ function formatDevEventFrame(event: VextFrontendDevEvent): string {
 
 export function createFrontendDevEventBus(): VextFrontendDevEventBus {
   const clients = new Set<PassThrough>();
+  let closed = false;
   let replayableEvent: VextFrontendDevEvent | undefined;
   const replayDelaysMs = [25, 150, 500];
   const publishRetryDelaysMs = [50, 200];
@@ -42,32 +43,38 @@ export function createFrontendDevEventBus(): VextFrontendDevEventBus {
     }
 
     const stream = new PassThrough();
-    clients.add(stream);
-    const replayTimers = replayableEvent
-      ? replayDelaysMs.map((delayMs) =>
-          setTimeout(() => {
-            if (clients.has(stream) && replayableEvent) {
-              stream.write(formatDevEventFrame({ ...replayableEvent, replay: true }));
-            }
-          }, delayMs),
-        )
-      : [];
+    if (!closed) {
+      clients.add(stream);
+      const replayTimers = replayableEvent
+        ? replayDelaysMs.map((delayMs) =>
+            setTimeout(() => {
+              if (clients.has(stream) && replayableEvent) {
+                stream.write(
+                  formatDevEventFrame({ ...replayableEvent, replay: true }),
+                );
+              }
+            }, delayMs),
+          )
+        : [];
 
-    req.onClose(() => {
-      for (const replayTimer of replayTimers) {
-        clearTimeout(replayTimer);
-      }
-      clients.delete(stream);
-      stream.end();
-    });
+      req.onClose(() => {
+        for (const replayTimer of replayTimers) {
+          clearTimeout(replayTimer);
+        }
+        clients.delete(stream);
+        stream.end();
+      });
+    }
 
     res
       .setHeader("Cache-Control", "no-store")
-      .setHeader("Connection", "keep-alive")
+      .setHeader("Connection", closed ? "close" : "keep-alive")
       .setHeader("X-Accel-Buffering", "no")
       .stream(stream, "text/event-stream; charset=utf-8");
 
     stream.write("retry: 500\n\n");
+    // A request already in the HTTP pipeline can arrive during shutdown.
+    if (closed) stream.end();
   };
 
   const publishFrame = (event: VextFrontendDevEvent): void => {
@@ -91,12 +98,15 @@ export function createFrontendDevEventBus(): VextFrontendDevEventBus {
   return {
     middleware,
     publish(event) {
+      if (closed) return;
       if (shouldReplayEvent(event)) {
         replayableEvent = event;
       }
       publishFrame(event);
     },
     close() {
+      closed = true;
+      replayableEvent = undefined;
       for (const client of clients) {
         client.end();
       }

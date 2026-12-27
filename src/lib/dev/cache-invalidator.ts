@@ -15,9 +15,8 @@ const esmRequire = createRequire(import.meta.url);
  * 当源码变更时，不能清除所有 require.cache（那等于重启），
  * 必须只清除变更文件及其"上游依赖链"（依赖该文件的所有模块）。
  *
- * 所有 require.cache 操作的对象都是 `.vext/dev/` 下的编译产物（纯 CJS .js），
- * 不涉及 TS 文件或 ESM 模块。CJS 的 `require.cache` 和 `Module.children`
- * 完整可用，是精确清除的基础。
+ * 热重载依赖分析以 `.vext/dev/` 下的 CJS 编译产物为边界。evictModules
+ * 也可用于调用方已解析的单个 CJS 入口，例如前端 SSR 渲染产物。
  *
  * 核心流程：
  *
