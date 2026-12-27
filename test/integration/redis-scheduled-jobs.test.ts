@@ -289,25 +289,31 @@ describe("Redis scheduled jobs", () => {
   });
   it("renews a long running handler and skips it in another replica", async () => {
     await withRedis(async (client, config, _coordinator, keys) => {
-      const [, running] = keys("long");
+      const [last, running] = keys("long");
       let executions = 0;
+      let markStarted!: () => void;
+      const started = new Promise<void>((resolve) => {
+        markStarted = resolve;
+      });
       let finish!: () => void;
+      const held = new Promise<void>((resolve) => {
+        finish = resolve;
+      });
       const definition = defineJob({
         name: "long",
         cron: "* * * * * *",
         handler() {
           executions++;
-          return new Promise<void>((resolve) => {
-            finish = resolve;
-          });
+          if (executions === 1) {
+            markStarted();
+            return held;
+          }
         },
       });
-      const start = new Date();
-      const point = new Date((Math.floor(start.getTime() / 1000) + 1) * 1000);
       const options = {
         services: false,
         middlewares: false,
-        now: start,
+        now: new Date(0),
         config: {
           logger: { level: "silent" as const },
           jobs: { redis: config },
@@ -315,27 +321,52 @@ describe("Redis scheduled jobs", () => {
         jobs: [definition],
       };
       const a = await createTestJobScheduler(options);
-      const b = await createTestJobScheduler(options);
+      let b: Awaited<ReturnType<typeof createTestJobScheduler>> | undefined;
       let work: Promise<void> | undefined;
       try {
-        await delay(Math.max(0, point.getTime() - Date.now()));
+        b = await createTestJobScheduler(options);
+        const [seconds] = await client.time();
+        const point = new Date((Number(seconds) + 1) * 1000);
+        const nextPoint = new Date(point.getTime() + 1000);
+        // Seed each replica's next occurrence after setup using the Redis clock.
+        await a.tick(new Date(point.getTime() - 1));
+        await b.tick(point);
+        await vi.waitFor(
+          async () => {
+            const [current] = await client.time();
+            expect(Number(current) * 1000).toBe(point.getTime());
+          },
+          { timeout: 1500 },
+        );
         work = a.tick(point);
-        await delay(30);
+        await Promise.race([
+          started,
+          work.then(() => {
+            throw new Error("Job tick completed before the handler started");
+          }),
+        ]);
         expect(executions).toBe(1);
+        const owner = await client.get(running!);
+        expect(owner).not.toBeNull();
         await delay(1100);
         expect(await client.pttl(running!)).toBeGreaterThan(100);
-        // Replica b missed its first timer period; advance then test a shared next point.
-        await b.tick(new Date(point.getTime() + 1000));
-        await a.tick(new Date(point.getTime() + 1000));
+        expect(await client.get(last!)).toBe(String(point.getTime()));
+        await b.tick(nextPoint);
+        // B must consume the occurrence without replacing A's running lease.
+        expect(await client.get(last!)).toBe(String(nextPoint.getTime()));
+        expect(await client.get(running!)).toBe(owner);
+        await a.tick(nextPoint);
         expect(executions).toBe(1);
         finish();
         await work;
         expect(await client.exists(running!)).toBe(0);
       } finally {
-        finish?.();
-        await work;
-        await a.close();
-        await b.close();
+        finish();
+        try {
+          await work;
+        } finally {
+          await Promise.all([a.close(), b?.close()]);
+        }
       }
     });
   });
