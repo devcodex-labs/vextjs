@@ -12,6 +12,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.2.6] - 2026-12-28
+
+- Use a private short IPC path on macOS when the configured temporary directory
+  would exceed the socket path limit.
+- Recover verified macOS owner sockets after a process is killed and retain
+  live or unverified sockets.
+- Reduce repeated compiler work in documentation and generated-client tests.
+- See the [2.2.6 change notes](./changelogs/v2.2.6.md).
+
 ## [2.2.5] - 2026-12-27
 
 - Point dev startup errors for plugins, services, routes, middleware, and

@@ -1,6 +1,6 @@
 import { beforeAll, afterAll, describe, expect, it, vi } from "vitest";
 import { MongoClient } from "mongodb";
-import { checkMcpConsumerTypes } from "../helpers/mcp-consumer-types.js";
+import { checkMcpConsumerTypesInChild } from "../helpers/source-type-check.mjs";
 import { randomUUID } from "node:crypto";
 import { createServer } from "node:net";
 import { readFile, writeFile, mkdir } from "node:fs/promises";
@@ -580,7 +580,9 @@ describe.sequential("MCP blog native consumer", () => {
     await runtime!.app.cache.invalidate("blog-public");
   });
 
-  it("consumes the generated typed client without inventing a source import", async () => {
+  it("consumes the generated typed client without inventing a source import", async ({
+    signal,
+  }) => {
     const generatedPath = path.join(
       consumer!.root,
       "dist/client/api.generated.ts",
@@ -615,13 +617,15 @@ console.log(JSON.stringify({ status: "PASS" }));
       [generatedPath.replaceAll("\\", "/"), generated],
       [probePath.replaceAll("\\", "/"), source],
     ]);
-    const diagnostics = checkMcpConsumerTypes(files);
-    expect(
-      diagnostics.map((item) => ({
-        code: item.code,
-        message: item.messageText,
-      })),
-    ).toEqual([]);
+    const diagnostics = await checkMcpConsumerTypesInChild(
+      repository,
+      files,
+      signal,
+    );
+    expect(diagnostics.map(({ code, message }) => ({ code, message }))).toEqual(
+      [],
+    );
+    signal.throwIfAborted();
     await consumer!.put(
       ".vext/scripts/client-probe.ts",
       source,

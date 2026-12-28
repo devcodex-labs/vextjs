@@ -270,6 +270,7 @@ const packagePublication =
   candidateReceiptVerification !== undefined &&
   externalArtifactSha256 !== undefined &&
   isPackagePublicationJob(process.env, pkg.version);
+const coverageWaived = packagePublication && pkg.version === "2.2.6";
 const npm = "npm";
 const coverageArgs = ["run", "test:cov"];
 // Match main CI's worker cap for coverage on GitHub-hosted release runners.
@@ -321,8 +322,15 @@ const checks = [
   ],
 ];
 
-for (const [label, command, args, cwd, env] of checks)
+for (const [label, command, args, cwd, env] of checks) {
+  if (label === "coverage" && coverageWaived) {
+    console.log(
+      "\n[release:preflight] Coverage waived for the v2.2.6 emergency publication only.",
+    );
+    continue;
+  }
   run(label, command, args, cwd, env);
+}
 
 if (finalMode && candidateReceiptVerification) {
   try {

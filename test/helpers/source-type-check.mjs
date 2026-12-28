@@ -134,9 +134,11 @@ function documentationDiagnostics(ts, root, { files, resolveAdapters }) {
     skipLibCheck: true,
     baseUrl: root,
     paths: {
-      vextjs: ["src/index.ts"],
+      // Match the package's public type entries. The framework build checks
+      // the implementation once before these consumer examples run.
+      vextjs: ["dist/index.d.ts"],
       ...(resolveAdapters && {
-        "vextjs/adapters/*": ["src/adapters/*/index.ts"],
+        "vextjs/adapters/*": ["dist/adapters/*/index.d.ts"],
       }),
     },
   });

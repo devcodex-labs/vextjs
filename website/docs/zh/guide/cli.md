@@ -876,7 +876,7 @@ monorepo 通过实际 workspace 成员、共享包声明、package exports/sourc
 ```bash
 # 查看版本
 vext --version
-# 稳定版输出示例：vextjs v2.2.5
+# 稳定版输出示例：vextjs v2.2.6
 
 # 查看帮助
 vext --help

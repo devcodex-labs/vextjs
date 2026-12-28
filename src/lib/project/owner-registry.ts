@@ -14,8 +14,10 @@ import { readProjectFile } from "./read-project-file.js";
 import {
   listenOwnerEndpoint,
   ownerRegistryDirectory,
+  ownerRegistryMutexKeys,
   ProjectOwnerError,
   requestOwnerEndpoint,
+  type OwnerEndpoint,
 } from "./owner-endpoint.js";
 
 export interface OwnerIdentity {
@@ -237,25 +239,28 @@ export async function withOwnerRegistry<T>(
       "VEXT_OWNER_UNVERIFIED",
       "Owner registry directory is a symbolic link.",
     );
-  const mutexKey = `registry:${directory}`;
   const deadline = Date.now() + 10_000;
-  let mutex;
-  while (!mutex) {
-    try {
-      mutex = await listenOwnerEndpoint(mutexKey, () => ({
-        protocolVersion: 1,
-      }));
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== "EADDRINUSE") throw error;
-      if (Date.now() >= deadline)
-        throw new ProjectOwnerError(
-          "VEXT_OWNER_BUSY",
-          "Owner registration is busy; retry after the current operation finishes.",
-        );
-      await delay(15);
-    }
-  }
+  const mutexes: OwnerEndpoint[] = [];
   try {
+    for (const mutexKey of ownerRegistryMutexKeys(directory)) {
+      for (;;) {
+        try {
+          mutexes.push(
+            await listenOwnerEndpoint(mutexKey, () => ({ protocolVersion: 1 })),
+          );
+          break;
+        } catch (error) {
+          if ((error as NodeJS.ErrnoException).code !== "EADDRINUSE")
+            throw error;
+          if (Date.now() >= deadline)
+            throw new ProjectOwnerError(
+              "VEXT_OWNER_BUSY",
+              "Owner registration is busy; retry after the current operation finishes.",
+            );
+          await delay(15);
+        }
+      }
+    }
     const file = path.join(directory, "registry.json");
     assertRealPathInside(directory, file, "owner registry");
     let records: OwnerRecord[] = [];
@@ -356,6 +361,11 @@ export async function withOwnerRegistry<T>(
     }
     return result;
   } finally {
-    await mutex.close();
+    const settled = await Promise.allSettled(
+      mutexes.reverse().map((mutex) => mutex.close()),
+    );
+    for (const result of settled) {
+      if (result.status === "rejected") throw result.reason;
+    }
   }
 }

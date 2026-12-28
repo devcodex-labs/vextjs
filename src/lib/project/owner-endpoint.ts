@@ -1,45 +1,114 @@
 import { createHash, randomUUID } from "node:crypto";
-import { mkdirSync } from "node:fs";
+import { lstatSync, mkdirSync, realpathSync } from "node:fs";
 import { createConnection, createServer, type Socket } from "node:net";
 import { tmpdir, userInfo } from "node:os";
 import path from "node:path";
+import { listenDarwinOwnerSocket } from "./darwin-owner-socket.js";
+import { ProjectOwnerError } from "./owner-error.js";
+
+export { ProjectOwnerError } from "./owner-error.js";
 
 const WIRE_LIMIT = 16 * 1024;
 const REQUEST_TIMEOUT = 1500;
-
-export class ProjectOwnerError extends Error {
-  constructor(
-    public readonly code:
-      | "VEXT_OWNER_BUSY"
-      | "VEXT_OWNER_UNVERIFIED"
-      | "VEXT_OWNER_CLOSED",
-    message: string,
-  ) {
-    super(`[vextjs] ${code}: ${message}`);
-    this.name = "ProjectOwnerError";
-  }
-}
+const FILE_SOCKET_PATH_LIMIT = 100;
+const FILE_SOCKET_HASH_LENGTH = 24;
+const FILE_SOCKET_SUFFIX = ".sock";
+const SYSTEM_TEMP = "/tmp";
 
 export function ownerKey(value: string): string {
   return createHash("sha256").update(value).digest("hex");
 }
 
-/** 这里只保存跨进程发现索引；项目产物与 MCP 配置仍留在项目根。 */
-export function ownerRegistryDirectory(): string {
-  return path.join(
-    tmpdir(),
-    `vextjs-owners-v1-${ownerKey(userInfo().username).slice(0, 16)}`,
+function filesystemSocketBytes(directory: string): number {
+  return (
+    Buffer.byteLength(directory) +
+    1 +
+    FILE_SOCKET_HASH_LENGTH +
+    FILE_SOCKET_SUFFIX.length
   );
 }
 
+/** 这里只保存跨进程发现索引；项目产物与 MCP 配置仍留在项目根。 */
+export function ownerRegistryDirectory(): string {
+  const user = userInfo();
+  const name = `vextjs-owners-v1-${ownerKey(user.username).slice(0, 16)}`;
+  let directory = path.join(tmpdir(), name);
+  if (process.platform !== "darwin") return directory;
+
+  try {
+    // 所有文件系统端点的文件名等长；索引、互斥和各类端点必须使用同一目录。
+    if (filesystemSocketBytes(directory) > FILE_SOCKET_PATH_LIMIT) {
+      // macOS 的 /tmp 通常是 /private/tmp 的系统别名。
+      const parent = realpathSync(SYSTEM_TEMP);
+      if (parent !== SYSTEM_TEMP && parent !== "/private/tmp")
+        throw new Error("Unexpected system temporary directory.");
+      const stat = lstatSync(parent);
+      if (!stat.isDirectory() || stat.uid !== 0 || (stat.mode & 0o1000) === 0)
+        throw new Error(
+          "System temporary directory is not root-owned and sticky.",
+        );
+      directory = path.join(SYSTEM_TEMP, name);
+    }
+    if (!path.isAbsolute(directory))
+      throw new Error("Owner directory must use an absolute path.");
+    mkdirSync(directory, { recursive: true, mode: 0o700 });
+    const stat = lstatSync(directory);
+    if (
+      !stat.isDirectory() ||
+      stat.uid !== user.uid ||
+      (stat.mode & 0o777) !== 0o700
+    )
+      throw new Error(
+        "Owner directory must be private, user-owned and not a symbolic link.",
+      );
+    if (path.dirname(directory) !== SYSTEM_TEMP) {
+      // 短路径若也落在系统 /tmp 下，沿用同一拼写，避免同一索引有两把互斥锁。
+      const parent = path.dirname(realpathSync(directory));
+      if (
+        (parent === SYSTEM_TEMP || parent === "/private/tmp") &&
+        realpathSync(SYSTEM_TEMP) === parent
+      )
+        return path.join(SYSTEM_TEMP, name);
+    }
+    return directory;
+  } catch (error) {
+    throw new ProjectOwnerError(
+      "VEXT_OWNER_UNVERIFIED",
+      `Cannot use owner IPC directory: ${String(error)}`,
+    );
+  }
+}
+
+export function ownerRegistryMutexKeys(directory: string): string[] {
+  if (process.platform !== "darwin") return [`registry:${directory}`];
+
+  // Previous writers hash the spelling of their TMPDIR. Hold its key and
+  // both system spellings when they can name this same registry.
+  const actual = realpathSync(directory);
+  const directories = new Set([directory, actual]);
+  const configured = path.join(tmpdir(), path.basename(directory));
+  if (
+    path.isAbsolute(configured) &&
+    filesystemSocketBytes(configured) <= FILE_SOCKET_PATH_LIMIT &&
+    realpathSync(configured) === actual
+  )
+    directories.add(configured);
+  return [...directories].sort().map((candidate) => `registry:${candidate}`);
+}
+
 export function ownerEndpointPath(key: string): string {
-  const name = `vext-owner-v1-${ownerKey(key)}`;
+  const digest = ownerKey(key);
+  const name = `vext-owner-v1-${digest}`;
   if (process.platform === "win32") return `\\\\.\\pipe\\${name}`;
   if (process.platform === "linux") return `\0${name}`;
   const directory = ownerRegistryDirectory();
-  mkdirSync(directory, { recursive: true, mode: 0o700 });
-  const endpoint = path.join(directory, `${ownerKey(key).slice(0, 24)}.sock`);
-  if (Buffer.byteLength(endpoint) > 100) {
+  if (process.platform !== "darwin")
+    mkdirSync(directory, { recursive: true, mode: 0o700 });
+  const endpoint = path.join(
+    directory,
+    `${digest.slice(0, FILE_SOCKET_HASH_LENGTH)}${FILE_SOCKET_SUFFIX}`,
+  );
+  if (Buffer.byteLength(endpoint) > FILE_SOCKET_PATH_LIMIT) {
     throw new ProjectOwnerError(
       "VEXT_OWNER_UNVERIFIED",
       "IPC endpoint path exceeds the platform limit.",
@@ -128,49 +197,48 @@ export async function listenOwnerEndpoint(
     });
   });
   server.maxConnections = 16;
-  await new Promise<void>((resolve, reject) => {
-    const onError = (error: Error) => reject(error);
-    server.once("error", onError);
-    server.listen(
-      {
-        path: endpoint,
-        exclusive: true,
-        readableAll: false,
-        writableAll: false,
-      },
-      () => {
-        server.removeListener("error", onError);
+  const listen = (file: string) =>
+    new Promise<void>((resolve, reject) => {
+      const onError = (error: Error) => reject(error);
+      server.once("error", onError);
+      server.listen(
+        { path: file, exclusive: true, readableAll: false, writableAll: false },
+        () => {
+          server.removeListener("error", onError);
+          resolve();
+        },
+      );
+    });
+  const closeServer = () =>
+    new Promise<void>((resolve, reject) => {
+      if (!server.listening) {
         resolve();
-      },
-    );
-  });
+        return;
+      }
+      server.close((error) => (error ? reject(error) : resolve()));
+    });
+  let release = closeServer;
+  if (process.platform === "darwin")
+    release = await listenDarwinOwnerSocket(endpoint, listen, closeServer);
+  else await listen(endpoint);
   // 许可不单独阻止一次性 CLI 退出，长运行服务由原有生命周期管理。
   server.unref();
-  server.on("error", () => {
-    closing = true;
-    for (const socket of sockets) socket.destroy();
-    server.close();
-  });
   let closed: Promise<void> | undefined;
+  const close = () => {
+    if (!closed) {
+      closing = true;
+      for (const socket of sockets) socket.destroy();
+      closed = release();
+    }
+    return closed;
+  };
+  server.on("error", () => void close().catch(() => undefined));
   return {
     path: endpoint,
     get active() {
       return !closing && server.listening;
     },
-    close() {
-      if (!closed) {
-        closing = true;
-        for (const socket of sockets) socket.destroy();
-        closed = new Promise<void>((resolve, reject) => {
-          if (!server.listening) {
-            resolve();
-            return;
-          }
-          server.close((error) => (error ? reject(error) : resolve()));
-        });
-      }
-      return closed;
-    },
+    close,
   };
 }
 
