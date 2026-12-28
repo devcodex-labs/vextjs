@@ -277,11 +277,40 @@ requireTokens("website admission", jobBlock("website-admission"), [
   'test "$DOCS_RESULT" = success',
 ]);
 requireTokens("release package source", releaseJobBlock("ci"), [
+  "needs: source-evidence",
+  "if: needs.source-evidence.outputs.mode == 'fallback'",
+  "node-version: [20, 22]",
+  "npm run lint",
+  "npm run format:check",
+  "npm run typecheck",
+  "npm run test:types",
   "npm run verify:docs-contract -- --package-source",
+  "npm run verify:exports",
+  "npm run verify:public-surface",
+  "npm run verify:adapters",
+]);
+requireTokens(
+  "release evidence selection",
+  releaseJobBlock("source-evidence"),
+  [
+    "needs: version-check",
+    "timeout-minutes: 17",
+    "actions: read",
+    "contents: read",
+    "persist-credentials: false",
+    "node scripts/release-source-evidence.mjs",
+  ],
+);
+requireTokens("release source admission", releaseJobBlock("source-admission"), [
+  "needs: [source-evidence, ci]",
+  "if: ${{ !cancelled() }}",
+  'test "$EVIDENCE_RESULT" = success',
+  "reuse:skipped|fallback:success)",
 ]);
 
 requireTokens("release freeze-candidate", releaseJobBlock("freeze-candidate"), [
-  "needs: [ci, version-check]",
+  "needs: source-admission",
+  "!cancelled() && needs.source-admission.result == 'success'",
   "npm run freeze:release-candidate",
   "repository: devcodex-labs/vextjs-test",
   "consumer-commit: ${{ steps.consumer-checkout.outputs.commit }}",
@@ -306,29 +335,21 @@ requireTokens("release entry", releaseJobBlock("version-check"), [
   "if: github.event_name == 'workflow_dispatch'\n        run: bash scripts/check-version-sync.sh\n",
   "if: github.event_name == 'push'\n        run: bash scripts/check-version-sync.sh --release",
 ]);
-for (const job of ["ci", "docs-build"]) {
+for (const job of ["source-evidence", "docs-build"]) {
   requireTokens(`release ${job} entry gate`, releaseJobBlock(job), [
     "needs: version-check",
   ]);
 }
 requireTokens("release publication guard", releaseJobBlock("publish"), [
-  "if: github.event_name == 'push' && github.ref_type == 'tag'",
+  "github.event_name == 'push' && github.ref_type == 'tag' && !cancelled()",
+  "needs: [aggregate-evidence, external-consumer, source-evidence]",
+  "needs.aggregate-evidence.result == 'success'",
+  "needs.external-consumer.result == 'success'",
+  "needs.source-evidence.result == 'success'",
 ]);
 const releasePublish = releaseJobBlock("publish");
 requireTokens(
-  "release publish Redis service",
-  indentedBlock(indentedBlock(releasePublish, "services:", 4), "redis:", 6),
-  [
-    "image: redis:7-alpine",
-    "6379:6379",
-    '--health-cmd "redis-cli ping"',
-    "--health-interval 10s",
-    "--health-timeout 5s",
-    "--health-retries 5",
-  ],
-);
-requireTokens(
-  "release publish final preflight Redis target",
+  "release publish source proof",
   indentedBlock(
     indentedBlock(
       releasePublish,
@@ -338,7 +359,23 @@ requireTokens(
     "env:",
     8,
   ),
-  ["VEXT_TEST_REDIS_URL: redis://127.0.0.1:6379"],
+  [
+    "GITHUB_TOKEN: ${{ github.token }}",
+    "VEXT_RELEASE_SOURCE_CI: ${{ needs.source-evidence.outputs.ci }}",
+  ],
+);
+requireOrderedTokens(
+  "verified source before package-only checks",
+  sourcePreflight,
+  [
+    "delete process.env.GITHUB_TOKEN",
+    "await verifyReleaseSourceAdmission(",
+    "const checks = [",
+    '["ESM/CJS build"',
+    '["compiled response serializer"',
+    '["schema-dsl v3 boundary"',
+    '["CLI smoke"',
+  ],
 );
 const releaseCi = releaseJobBlock("ci");
 const releaseRedis = indentedBlock(

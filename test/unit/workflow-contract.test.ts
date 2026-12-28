@@ -212,11 +212,17 @@ describe("main CI and deployment workflow contract", () => {
 
   it("isolates release website failures without allowing package gate failures", () => {
     const graph = workflowGraph("release.yml");
-    expect(graph.get("freeze-candidate")).toEqual(["ci", "version-check"]);
+    expect(graph.get("source-evidence")).toEqual(["version-check"]);
+    expect(graph.get("docs-build")).toEqual(["version-check"]);
+    expect(graph.get("ci")).toEqual(["source-evidence"]);
+    expect(graph.get("source-admission")).toEqual(["source-evidence", "ci"]);
+    expect(graph.get("freeze-candidate")).toEqual(["source-admission"]);
     expect(blockedByFailure(graph, "docs-build").has("publish")).toBe(false);
     for (const gate of [
       "ci",
       "version-check",
+      "source-evidence",
+      "source-admission",
       "freeze-candidate",
       "external-consumer",
       "aggregate-evidence",

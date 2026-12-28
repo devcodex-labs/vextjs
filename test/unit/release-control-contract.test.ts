@@ -81,12 +81,12 @@ describe("release control contract", () => {
     expect(version).toContain(
       "if: github.event_name == 'push'\n        run: bash scripts/check-version-sync.sh --release",
     );
-    for (const job of ["ci", "docs-build"]) {
+    for (const job of ["source-evidence", "docs-build"]) {
       expect(jobBlock(release, job)).toContain("needs: version-check");
     }
     const publish = jobBlock(release, "publish");
     expect(publish).toContain(
-      "if: github.event_name == 'push' && github.ref_type == 'tag'",
+      "github.event_name == 'push' && github.ref_type == 'tag' && !cancelled()",
     );
     // Every remote publishing step remains inside the independently guarded job.
     expect(release.slice(0, release.indexOf("  publish:"))).not.toMatch(
@@ -200,7 +200,7 @@ describe("release control contract", () => {
     const aggregate = jobBlock(release, "aggregate-evidence");
     const publish = jobBlock(release, "publish");
 
-    expect(freeze).toContain("needs: [ci, version-check]");
+    expect(freeze).toContain("needs: source-admission");
     expect(freeze).toContain("repository: devcodex-labs/vextjs-test");
     expect(freeze).toContain(
       "consumer-commit: ${{ steps.consumer-checkout.outputs.commit }}",
@@ -251,7 +251,9 @@ describe("release control contract", () => {
       "vextjs-qualified-release-${{ github.run_id }}-${{ github.run_attempt }}",
     );
 
-    expect(publish).toContain("needs: aggregate-evidence");
+    expect(publish).toContain(
+      "needs: [aggregate-evidence, external-consumer, source-evidence]",
+    );
     expect(publish).toContain("actions/download-artifact@v8");
     expect(publish).toContain("VEXT_PREFLIGHT_VEXT_TARBALL=");
     expect(publish).toContain("VEXT_PREFLIGHT_CANDIDATE_RECEIPT=");

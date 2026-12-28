@@ -399,6 +399,17 @@ main. It reports test and threshold failures and uploads LCOV when available.
 Package admission, the CI summary, and release preflight run without waiting
 for Coverage.
 
+Release reuses the latest successful main push CI for the exact release commit
+when the required jobs and steps succeeded in the same attempt. It waits up
+to 15 minutes for matching CI in progress while the final documentation build
+runs in parallel. Missing or cancelled evidence runs the release source checks,
+and confirmed package gate failures block admission. A website-only failure is
+reported independently of package admission. The tagged publication job verifies
+source admission for its own attempt before checking the frozen build, package
+contents, installation, and publication safety.
+Standalone preflight still runs the source and package checks. Manual Release
+runs qualify a candidate without publishing it.
+
 ## Framework and MCP maintenance contract
 
 Every requirement, dependency upgrade, behavior change or bug fix must assess its public API, configuration, CLI, directory roles, documentation, examples and tests together. Run `npm run verify:public-surface`; adding/removing an unmapped public item fails. The documentation gate includes the same check. Update a mapping only after checking its behavior and limits, never merely to silence the gate.

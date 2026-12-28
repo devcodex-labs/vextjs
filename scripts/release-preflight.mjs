@@ -6,6 +6,10 @@ import path from "node:path";
 import { classifyReleaseVersion } from "./release-channel.mjs";
 import { isPackagePublicationJob } from "./release-entry.mjs";
 import {
+  actionsReader,
+  verifyReleaseSourceAdmission,
+} from "./release-source-evidence.mjs";
+import {
   assertPublishable,
   resolveDocsRollout,
   resolveDocsVerification,
@@ -18,6 +22,8 @@ import {
 import { verifyExternalEvidenceFile } from "./validation/verify-external-evidence.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const actionsToken = process.env.GITHUB_TOKEN;
+delete process.env.GITHUB_TOKEN;
 const finalMode = process.argv.includes("--final");
 const isGithubTag =
   process.env.GITHUB_ACTIONS === "true" &&
@@ -270,6 +276,23 @@ const packagePublication =
   candidateReceiptVerification !== undefined &&
   externalArtifactSha256 !== undefined &&
   isPackagePublicationJob(process.env, pkg.version);
+if (packagePublication) {
+  try {
+    const { id, attempt } = await verifyReleaseSourceAdmission({
+      read: actionsReader(actionsToken),
+      env: process.env,
+      version: pkg.version,
+      sha: candidateReceiptVerification.sourceCommit,
+      taskId: candidateReceiptVerification.receipt.taskId,
+    });
+    console.log(
+      `[release:preflight] Source admission verified in Release run ${id} attempt ${attempt}.`,
+    );
+  } catch (error) {
+    console.error(`[release:preflight] ${error.message}`);
+    process.exit(1);
+  }
+}
 const npm = "npm";
 const checks = [
   ...(finalMode
@@ -286,28 +309,32 @@ const checks = [
         ],
       ]
     : []),
-  ["changed-file formatting", npm, ["run", "format:check"]],
-  ["lint", npm, ["run", "lint"]],
-  ["typecheck", npm, ["run", "typecheck"]],
-  ["public type contract tests", npm, ["run", "test:types"]],
+  ...(!packagePublication
+    ? [
+        ["changed-file formatting", npm, ["run", "format:check"]],
+        ["lint", npm, ["run", "lint"]],
+        ["typecheck", npm, ["run", "typecheck"]],
+        ["public type contract tests", npm, ["run", "test:types"]],
+      ]
+    : []),
   ["ESM/CJS build", npm, ["run", "build"], root, frameworkBuildEnv],
   ["compiled response serializer", npm, ["run", "verify:response-serializer"]],
-  ["unit tests", npm, ["run", "test:unit"]],
-  ["integration tests", npm, ["run", "test:int"]],
-  ["E2E tests", npm, ["run", "test:e2e"]],
+  ...(!packagePublication
+    ? [
+        ["unit tests", npm, ["run", "test:unit"]],
+        ["integration tests", npm, ["run", "test:int"]],
+        ["E2E tests", npm, ["run", "test:e2e"]],
+      ]
+    : []),
   ["package composition", npm, ["run", "verify:package-composition"]],
   ["schema-dsl v3 boundary", npm, ["run", "verify:schema-v3"]],
-  ["exports and adapter startup", npm, ["run", "test:audit"]],
+  ...(!packagePublication
+    ? [["exports and adapter startup", npm, ["run", "test:audit"]]]
+    : []),
   ["CLI smoke", process.execPath, ["dist/cli/index.js", "--help"]],
-  [
-    "documentation source contract",
-    npm,
-    [
-      "run",
-      "verify:docs-contract",
-      ...(packagePublication ? ["--", "--package-source"] : []),
-    ],
-  ],
+  ...(!packagePublication
+    ? [["documentation source contract", npm, ["run", "verify:docs-contract"]]]
+    : []),
   [
     "production dependency audit",
     npm,
