@@ -11,9 +11,11 @@ import {
   symlink,
   writeFile,
 } from "node:fs/promises";
+import { get } from "node:http";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { json } from "node:stream/consumers";
 import { describe, expect, it } from "vitest";
 
 async function port(requested = 0): Promise<number> {
@@ -627,9 +629,24 @@ ${noSourceMaps ? "  process.setSourceMapsEnabled(false);\n" : ""}  check();
         await waitFor(async () => {
           expect(server.output()).toContain("cold restart complete");
         }, "replacement CLI Ready");
-        const after = await health();
-        expect(after).toMatchObject({ name: "after" });
-        expect(after.pid).not.toBe(first.pid);
+        // Probe the replacement worker without reusing a socket from before
+        // the restart whose close has not reached the fetch pool yet.
+        const after = await new Promise<unknown>((resolve, reject) => {
+          get(
+            base + "/health",
+            { agent: false, signal: AbortSignal.timeout(2000) },
+            (response) => {
+              void json(response)
+                .then((body) => {
+                  expect(response.statusCode).toBe(200);
+                  resolve(body);
+                })
+                .catch(reject);
+            },
+          ).once("error", reject);
+        });
+        expect(after).toMatchObject({ name: "after", pid: expect.any(Number) });
+        expect(after).not.toMatchObject({ pid: first.pid });
 
         const beforeShutdown = await subscribe();
         const shutdownResult = Promise.allSettled([beforeShutdown.text()]);
