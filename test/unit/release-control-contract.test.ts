@@ -262,21 +262,21 @@ describe("release control contract", () => {
     expect(publish).toContain('npm publish "${VEXT_PREFLIGHT_VEXT_TARBALL}"');
   });
 
-  it("runs one thresholded coverage script in CI and preflight", () => {
+  it("runs the thresholded coverage script independently of CI and release preflight", () => {
     const ci = read(".github/workflows/ci.yml");
-    const coverage = jobBlock(ci, "coverage");
+    const coverage = jobBlock(
+      read(".github/workflows/coverage.yml"),
+      "coverage",
+    );
     const preflight = read("scripts/release-preflight.mjs");
     const config = read("vitest.config.ts");
-    const workerLimit = "--maxWorkers=2";
 
-    expect(coverage).toContain(`npm run test:cov -- ${workerLimit}`);
-    expect(coverage).not.toContain("npx vitest run --coverage");
-    expect(preflight).toContain('const coverageArgs = ["run", "test:cov"];');
-    expect(preflight).toContain(
-      'if (finalMode && isGithubTag && process.env.GITHUB_EVENT_NAME === "push") {\n' +
-        `  coverageArgs.push("--", "${workerLimit}");`,
+    expect(coverage).toContain(
+      "npm run test:cov -- --maxWorkers=2 --coverage.reportOnFailure",
     );
-    expect(preflight).toContain('["coverage", npm, coverageArgs]');
+    expect(coverage).not.toContain("npx vitest run --coverage");
+    expect(ci).not.toMatch(/^  coverage:/mu);
+    expect(preflight).not.toMatch(/test:cov|coverageWaived/u);
     expect(config).toMatch(/lines:\s*79/u);
     expect(config).toMatch(/statements:\s*78/u);
     expect(config).toMatch(/functions:\s*81/u);
