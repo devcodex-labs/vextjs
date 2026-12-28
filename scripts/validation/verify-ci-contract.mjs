@@ -15,6 +15,10 @@ const releaseWorkflow = readFileSync(
   path.join(root, ".github", "workflows", "release.yml"),
   "utf8",
 );
+const coverageWorkflow = readFileSync(
+  path.join(root, ".github", "workflows", "coverage.yml"),
+  "utf8",
+);
 const schemaCompatWorkflow = readFileSync(
   path.join(root, ".github", "workflows", "schema-dsl-compat.yml"),
   "utf8",
@@ -194,11 +198,27 @@ requireTokens("redis-integration", jobBlock("redis-integration"), [
   "test/integration/redis-scheduled-jobs.test.ts",
 ]);
 
-requireTokens("coverage", jobBlock("coverage"), [
+requireTokens("coverage triggers", coverageWorkflow, [
+  "push:\n    branches: [main]",
+  "pull_request:\n    branches: [main]",
+]);
+requireTokens("coverage", extractJobBlock(coverageWorkflow, "coverage"), [
   "node-version: 22",
-  "npm run test:cov",
+  "npm run test:cov -- --maxWorkers=2 --coverage.reportOnFailure",
+  "steps.coverage.outcome == 'failure'",
   "coverage/lcov.info",
 ]);
+if (
+  /^  coverage:/mu.test(workflow) ||
+  /\bcoverage\b/u.test(jobBlock("package-admission")) ||
+  /\bcoverage\b/u.test(jobBlock("ci-ok")) ||
+  /test:cov\b/u.test(releaseWorkflow + sourcePreflight) ||
+  /continue-on-error:/u.test(coverageWorkflow)
+) {
+  fail(
+    "test coverage must report independently of CI admission and release preflight",
+  );
+}
 
 requireTokens("windows-node22", jobBlock("windows-node22"), [
   "runs-on: windows-latest",
@@ -248,6 +268,7 @@ requireTokens("CI aggregate", jobBlock("ci-ok"), [
 
 requireTokens("package admission", jobBlock("package-admission"), [
   "name: Package Admission",
+  "length == 11",
   'all(.[]; .result == "success")',
 ]);
 requireTokens("website admission", jobBlock("website-admission"), [

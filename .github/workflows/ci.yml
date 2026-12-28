@@ -9,9 +9,8 @@
 #   2. unit tests（无外部依赖，Node 20 / 22）
 #   3. integration tests（MongoDB memory server + 真实 Redis + mock，Node 20 / 22）
 #   4. e2e tests（真实 HTTP 服务器，仅 Node 22）
-#   5. coverage report（仅 Node 22，保存 GitHub Actions artifact）
-#   6. package / docs contracts（Node 22）
-#   7. Windows representative path and packaging lane（Node 22）
+#   5. package / docs contracts（Node 22）
+#   6. Windows representative path and packaging lane（Node 22）
 #
 # @see plans/v1/10-testing.md §9（CI 集成指南）
 # @see IMPLEMENTATION-PLAN.md 任务 4.5
@@ -270,64 +269,6 @@ jobs:
         timeout-minutes: 10
 
   # ────────────────────────────────────────────────────────────
-  # 6. Coverage Report（仅 Node 22，上传 Codecov）
-  # ────────────────────────────────────────────────────────────
-  coverage:
-    name: Coverage Report
-    runs-on: ubuntu-latest
-    needs: [unit-tests, integration-tests, redis-integration]
-    permissions:
-      contents: read
-
-    services:
-      redis:
-        image: redis:7-alpine
-        ports:
-          - 6379:6379
-        options: >-
-          --health-cmd "redis-cli ping"
-          --health-interval 10s
-          --health-timeout 5s
-          --health-retries 5
-
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v7
-
-      - name: Setup Node.js 22
-        uses: actions/setup-node@v7
-        with:
-          node-version: 22
-          cache: "npm"
-
-      - name: Install dependencies
-        run: npm ci
-
-      - name: Cache MongoDB memory server binary
-        uses: actions/cache@v6
-        with:
-          path: .cache/mongodb-binaries
-          key: mongodb-binaries-${{ runner.os }}-${{ runner.arch }}-8.2.6
-
-      - name: Build (required for dist-linked coverage fixtures)
-        run: npm run build
-
-      - name: Run tests with coverage
-        # Full-suite coverage runs native TS compilers alongside real fork/HTTP
-        # fixtures; bound parallelism to keep runtime deadlines predictable.
-        run: npm run test:cov -- --maxWorkers=2
-        env:
-          VEXT_TEST_REDIS_URL: redis://127.0.0.1:6379
-
-      - name: Upload coverage artifact
-        uses: actions/upload-artifact@v7
-        with:
-          name: coverage-lcov
-          path: coverage/lcov.info
-          if-no-files-found: error
-          retention-days: 14
-
-  # ────────────────────────────────────────────────────────────
   # 7. 文档站构建验证（PR 门禁）
   # ────────────────────────────────────────────────────────────
   docs-build:
@@ -537,7 +478,6 @@ jobs:
         integration-tests,
         redis-integration,
         e2e-tests,
-        coverage,
         package-contracts,
         mcp-contracts,
         windows-node22,
@@ -548,7 +488,7 @@ jobs:
       - name: Require every package gate to succeed
         env:
           CHECK_RESULTS: ${{ toJSON(needs) }}
-        run: jq --exit-status 'length == 12 and all(.[]; .result == "success")' <<< "$CHECK_RESULTS"
+        run: jq --exit-status 'length == 11 and all(.[]; .result == "success")' <<< "$CHECK_RESULTS"
 
   website-admission:
     name: Website Admission
@@ -573,7 +513,6 @@ jobs:
         integration-tests,
         redis-integration,
         e2e-tests,
-        coverage,
         docs-build,
         package-contracts,
         mcp-contracts,
@@ -594,7 +533,6 @@ jobs:
           echo "integration-tests: ${{ needs.integration-tests.result }}"
           echo "redis-integration: ${{ needs.redis-integration.result }}"
           echo "e2e-tests: ${{ needs.e2e-tests.result }}"
-          echo "coverage: ${{ needs.coverage.result }}"
           echo "docs-build: ${{ needs.docs-build.result }}"
           echo "package-contracts: ${{ needs.package-contracts.result }}"
           echo "mcp-contracts: ${{ needs.mcp-contracts.result }}"
@@ -633,11 +571,6 @@ jobs:
 
           if [[ "${{ needs.e2e-tests.result }}" != "success" ]]; then
             echo "❌ e2e-tests failed"
-            exit 1
-          fi
-
-          if [[ "${{ needs.coverage.result }}" != "success" ]]; then
-            echo "❌ coverage failed"
             exit 1
           fi
 

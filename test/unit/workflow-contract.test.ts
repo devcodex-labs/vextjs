@@ -66,6 +66,7 @@ describe("main CI and deployment workflow contract", () => {
     );
     const files = [
       ".github/workflows/ci.yml",
+      ".github/workflows/coverage.yml",
       ".github/workflows/release.yml",
       ".github/workflows/schema-dsl-compat.yml",
       "scripts/validation/verify-ci-contract.mjs",
@@ -129,16 +130,31 @@ describe("main CI and deployment workflow contract", () => {
     expect(ci).toContain("bash scripts/check-version-sync.sh");
   });
 
-  it("requires the coverage job on pull requests as well as main pushes", () => {
+  it("reports coverage on main pushes and pull requests in an independent workflow", () => {
     const ci = workflow("ci.yml");
-    const coverageJob = ci.match(
-      /^  coverage:\s*$([\s\S]*?)(?=^  [a-z][a-z-]+:\s*$)/mu,
-    )?.[1];
+    const coverage = workflow("coverage.yml");
 
-    expect(coverageJob).toBeDefined();
-    expect(coverageJob).not.toMatch(/if:\s*github\.event_name == 'push'/u);
-    expect(ci).toMatch(/needs:[\s\S]*coverage,[\s\S]*docs-build,/u);
-    expect(ci).toContain("${{ needs.coverage.result }}");
+    expect(coverage).toMatch(/push:\s*\n\s+branches: \[main\]/u);
+    expect(coverage).toMatch(/pull_request:\s*\n\s+branches: \[main\]/u);
+    expect(workflowGraph("coverage.yml").get("coverage")).toEqual([]);
+    expect(coverage).toContain(
+      "npm run test:cov -- --maxWorkers=2 --coverage.reportOnFailure",
+    );
+    expect(coverage).toContain("steps.coverage.outcome == 'failure'");
+    expect(coverage).toContain("path: coverage/lcov.info");
+    expect(coverage).not.toContain("continue-on-error");
+    expect(workflowGraph("ci.yml").has("coverage")).toBe(false);
+    expect(ci).not.toContain("needs.coverage");
+    expect(blockedByFailure(workflowGraph("ci.yml"), "coverage")).toEqual(
+      new Set(["coverage"]),
+    );
+    expect(blockedByFailure(workflowGraph("release.yml"), "coverage")).toEqual(
+      new Set(["coverage"]),
+    );
+    expect(workflow("release.yml")).not.toContain("test:cov");
+    expect(script("release-preflight.mjs")).not.toMatch(
+      /test:cov|coverageWaived/u,
+    );
   });
 
   it("uses a tracked ignore source for reproducible Prettier checks", () => {
@@ -170,13 +186,20 @@ describe("main CI and deployment workflow contract", () => {
       "integration-tests",
       "redis-integration",
       "e2e-tests",
-      "coverage",
       "package-contracts",
       "mcp-contracts",
       "windows-node22",
       "frontend-browser",
     ];
     expect(graph.get("package-admission")).toEqual(packageGates);
+    expect(graph.get("ci-ok")).toEqual(
+      expect.arrayContaining([
+        ...packageGates,
+        "docs-build",
+        "package-admission",
+        "website-admission",
+      ]),
+    );
     expect(workflow("ci.yml")).toContain(`length == ${packageGates.length}`);
     for (const gate of packageGates) {
       const failed = blockedByFailure(graph, gate);

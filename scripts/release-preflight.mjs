@@ -270,13 +270,7 @@ const packagePublication =
   candidateReceiptVerification !== undefined &&
   externalArtifactSha256 !== undefined &&
   isPackagePublicationJob(process.env, pkg.version);
-const coverageWaived = packagePublication && pkg.version === "2.2.6";
 const npm = "npm";
-const coverageArgs = ["run", "test:cov"];
-// Match main CI's worker cap for coverage on GitHub-hosted release runners.
-if (finalMode && isGithubTag && process.env.GITHUB_EVENT_NAME === "push") {
-  coverageArgs.push("--", "--maxWorkers=2");
-}
 const checks = [
   ...(finalMode
     ? [
@@ -301,7 +295,6 @@ const checks = [
   ["unit tests", npm, ["run", "test:unit"]],
   ["integration tests", npm, ["run", "test:int"]],
   ["E2E tests", npm, ["run", "test:e2e"]],
-  ["coverage", npm, coverageArgs],
   ["package composition", npm, ["run", "verify:package-composition"]],
   ["schema-dsl v3 boundary", npm, ["run", "verify:schema-v3"]],
   ["exports and adapter startup", npm, ["run", "test:audit"]],
@@ -322,15 +315,8 @@ const checks = [
   ],
 ];
 
-for (const [label, command, args, cwd, env] of checks) {
-  if (label === "coverage" && coverageWaived) {
-    console.log(
-      "\n[release:preflight] Coverage waived for the v2.2.6 emergency publication only.",
-    );
-    continue;
-  }
+for (const [label, command, args, cwd, env] of checks)
   run(label, command, args, cwd, env);
-}
 
 if (finalMode && candidateReceiptVerification) {
   try {

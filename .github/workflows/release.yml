@@ -393,7 +393,7 @@ jobs:
       contents: write
       id-token: write
 
-    # Final preflight reruns test:int / test:cov, which need a real Redis.
+    # Final preflight reruns integration tests, which need a real Redis.
     services:
       redis:
         image: redis:7-alpine

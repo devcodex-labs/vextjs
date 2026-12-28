@@ -394,6 +394,11 @@ Package and website admission report separately in CI. The `CI ✅` status
 continues to require both, and standalone release preflight runs the full site
 checks alongside package checks.
 
+The independent Coverage workflow runs on main pushes and pull requests to
+main. It reports test and threshold failures and uploads LCOV when available.
+Package admission, the CI summary, and release preflight run without waiting
+for Coverage.
+
 ## Framework and MCP maintenance contract
 
 Every requirement, dependency upgrade, behavior change or bug fix must assess its public API, configuration, CLI, directory roles, documentation, examples and tests together. Run `npm run verify:public-surface`; adding/removing an unmapped public item fails. The documentation gate includes the same check. Update a mapping only after checking its behavior and limits, never merely to silence the gate.
