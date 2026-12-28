@@ -25,3 +25,9 @@ This is a VextJS application. Respect its existing business boundaries, director
 - Architecture / custom directories: `<maintainer-defined>`
 - Language / formatting / tests: `<maintainer-defined>`
 - Business / security / deployment boundaries: `<maintainer-defined>`
+
+When top-level `auth` is enabled, check each route's registered method, full
+template, matching selection and exclusion, and explicit route declaration.
+Reuse the configured identity on protected routes. Check wide GET exclusions
+and the independent explicit HEAD method. A public prerender requires explicit
+source `auth: false`. Use synthetic identities to verify HTTP and OpenAPI.

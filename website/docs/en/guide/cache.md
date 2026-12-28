@@ -587,3 +587,21 @@ For an endpoint that serves both anonymous and authenticated users, after middle
 | CDN serves another user's data     | Server partition does not control an external shared cache                                 | Disable shared caching and inspect actual HTTP headers and proxy policy |
 
 Continue with [Middleware order](/guide/middleware), [Hooks](/guide/hooks), [Cookies and Sessions](/guide/cookies-session), and [Route API](/api/route-definition).
+
+## Managed authentication and response caches
+
+With [default route authentication](/api/config#auth) enabled, the Guard
+runs before response-cache lookups and in-flight request coalescing. A managed
+authenticated response uses a partition derived from the verified subject or
+user ID, with provider, roles and scopes included. Use `partitionKey` for
+additional application dimensions such as a verified tenant or policy revision.
+A custom cache key remains scoped to the route, request and identity.
+Authenticated requests without a verified identifier bypass shared lookup and
+writes. Cookie reuse still requires `allowCookieCache`. The wire response
+uses `private, no-store` for managed required or optional identity routes
+with response caching configured. Internal storage uses the application's
+cache directives and cookies at the time the response snapshot is captured.
+Set `Cache-Control: no-store` before that snapshot, for example in the handler
+before sending the response or in a `response:before` hook, to prevent internal
+storage. A header written by middleware after `await next()` may arrive after
+the snapshot. Authenticated SSR also follows the page renderer's privacy policy.

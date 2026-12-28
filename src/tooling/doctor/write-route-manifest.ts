@@ -13,6 +13,8 @@ export interface RouteManifestPayload {
   target: "routes";
   sourceFingerprint: string;
   sourceFiles: string[];
+  /** Bounded source facts for static builds. Excluded from client route contracts. */
+  staticAuth?: Record<string, string>;
   routeFileCount: number;
   routeCount: number;
   summary: {

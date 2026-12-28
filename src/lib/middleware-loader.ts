@@ -73,6 +73,9 @@ export interface MiddlewareRegistryEntry {
 
   /** 中间件类型标识 */
   kind: "middleware" | "factory";
+
+  /** Whether the configured declaration was installed as a no-op. */
+  disabled?: true;
 }
 
 /**
@@ -114,6 +117,7 @@ export async function loadMiddlewares(
   lifecycleLevel: "concise" | "verbose" = "concise",
   rootDir: string = middlewaresDir,
   resolveSource?: DiagnosticSource,
+  freshMiddleware?: string,
 ): Promise<MiddlewareRegistry> {
   const registry = Object.create(null) as MiddlewareRegistry;
   const declaredNames = new Set<string>();
@@ -146,6 +150,7 @@ export async function loadMiddlewares(
       };
       registry[name] = {
         handler: noop,
+        disabled: true,
         defaultOptions: undefined,
         kind: "middleware",
       };
@@ -169,6 +174,7 @@ export async function loadMiddlewares(
       name,
       rootDir,
       resolveSource,
+      name === freshMiddleware,
     );
 
     const handler = resolveModuleDefault(mod);
@@ -353,7 +359,7 @@ export function validateMiddlewareRefs(
   }
 }
 
-function getOwnRegistryEntry(
+export function getOwnRegistryEntry(
   registry: MiddlewareRegistry,
   name: string,
 ): MiddlewareRegistryEntry | undefined {
@@ -419,9 +425,14 @@ async function importMiddlewareFile(
   name: string,
   rootDir: string,
   resolveSource?: DiagnosticSource,
+  fresh = false,
 ): Promise<Record<string, unknown>> {
   try {
-    return await importUserModule(fullPath, rootDir);
+    return await importUserModule(
+      fullPath,
+      rootDir,
+      fresh ? { cache: false } : undefined,
+    );
   } catch (err) {
     const ErrorType = resolveSource ? DevStartupError : Error;
     throw new ErrorType(

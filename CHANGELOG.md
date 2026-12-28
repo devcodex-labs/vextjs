@@ -12,6 +12,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.3.0] - 2026-12-28
+
+- Add opt-in default authentication for registered API and SSR routes with
+  method and path exceptions, explicit route overrides, and OpenAPI security.
+- Isolate managed response caching by verified identity and preserve cache
+  callback order. Public prerenders require an explicit source declaration.
+- Before upgrading, move application-owned top-level `auth` configuration
+  and its type augmentation to another application-owned key.
+- See the [2.3.0 release notes](./changelogs/v2.3.0.md).
+
 ## [2.2.6] - 2026-12-28
 
 - Use a private short IPC path on macOS when the configured temporary directory

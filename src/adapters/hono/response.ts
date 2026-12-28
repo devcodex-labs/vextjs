@@ -260,33 +260,36 @@ export function createVextResponse(
     _pending = null;
 
     c.status(pending.status as any);
+    // Fetch Response rejects any body for these statuses, including an empty
+    // string from the shared CORS middleware's 204 response.
+    const body = [204, 205, 304].includes(pending.status) ? null : pending.body;
 
     if (pending.defaultContentType) {
       c.header("Content-Type", pending.defaultContentType);
     }
 
     if (
-      pending.body !== undefined &&
-      pending.body !== null &&
+      body !== undefined &&
+      body !== null &&
       pending.contentLengthAfterHeaders !== true
     ) {
-      c.header("Content-Length", String(Buffer.byteLength(pending.body)));
+      c.header("Content-Length", String(Buffer.byteLength(body)));
     }
 
     applyHeaders();
 
     if (
-      pending.body !== undefined &&
-      pending.body !== null &&
+      body !== undefined &&
+      body !== null &&
       pending.contentLengthAfterHeaders === true
     ) {
-      c.header("Content-Length", String(Buffer.byteLength(pending.body)));
+      c.header("Content-Length", String(Buffer.byteLength(body)));
     }
 
-    if (pending.body === null || pending.body === undefined) {
+    if (body === null || body === undefined) {
       captureResponse(c.body(null));
     } else {
-      captureResponse(c.body(pending.body));
+      captureResponse(c.body(body));
     }
     finishResponseSend(res, pending.sendState);
   }

@@ -15,6 +15,7 @@ import { STABLE_FRONTEND_GENERATED_AT } from "../contract/metadata.js";
 import { createDigest, createRouteId } from "../contract/schema-ir.js";
 
 export interface RoutesManifestPayload {
+  staticAuth?: Record<string, "public" | "absent" | "declared" | "unknown">;
   routes?: Array<{
     method?: string;
     path?: string;
@@ -52,6 +53,7 @@ export async function createClientContractArtifacts(
   result: WriteClientContractResult;
   files: ArtifactCandidate[];
   contract: VextClientContract;
+  staticAuth: RoutesManifestPayload["staticAuth"];
 }> {
   const routeManifestPath =
     options.routeManifestPath ??
@@ -85,6 +87,7 @@ export async function createClientContractArtifacts(
       },
     ],
     contract,
+    staticAuth: payload.staticAuth,
     result: {
       contractPath,
       routeContractPath,

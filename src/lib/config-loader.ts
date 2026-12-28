@@ -1,3 +1,4 @@
+import { validateRouteAuthConfig } from "./route-auth-policy.js";
 import { validateJobTimezone, validateJobLeaseTtl } from "./jobs/define-job.js";
 /**
  * config-loader.ts — 配置加载器
@@ -436,6 +437,7 @@ function getInternalDefaultConfig(): Readonly<Record<string, unknown>> {
  * @throws Error 配置不合法时抛出描述性错误
  */
 export function validateConfig(config: Record<string, unknown>): void {
+  validateRouteAuthConfig(config.auth);
   // ── port ──────────────────────────────────────────────
   const port = config.port as number | undefined;
   if (

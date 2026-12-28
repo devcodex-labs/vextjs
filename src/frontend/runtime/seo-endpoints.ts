@@ -13,6 +13,7 @@ import { joinPublicUrl, selectRuntimeOrigin } from "./seo.js";
 
 export interface RegisterFrontendSeoEndpointsOptions {
   adapter?: Pick<VextAdapter, "registerRoute">;
+  publicStaticRouteIds?: ReadonlySet<string>;
   existingRoutes?: ReadonlyArray<{
     method: string;
     path: string;
@@ -72,6 +73,7 @@ export function registerFrontendSeoEndpoints(
               config,
               ...selected,
               signal,
+              publicStaticRouteIds: options.publicStaticRouteIds,
             }),
           sitemap.timeoutMs,
           controller,

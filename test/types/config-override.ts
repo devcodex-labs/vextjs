@@ -238,3 +238,38 @@ void incompleteCallback;
 void partialArrayElement;
 void wrongLeaf;
 void incompleteAugmentedCapability;
+
+const defaultRouteAuth = {
+  auth: {
+    middleware: "identity",
+    routes: ["/api/**", { path: "/orders/:id", methods: ["PATCH", "DELETE"] }],
+    exclude: ["/api/login"],
+  },
+} as const satisfies VextUserConfig;
+
+const overrideRouteAuth = {
+  auth: {
+    exclude: [],
+    routes: [{ path: "/admin/**", methods: ["GET", "HEAD"] }],
+  },
+} as const satisfies VextConfigOverride;
+
+const disableRouteAuth = { auth: false } satisfies VextConfigOverride;
+const badRouteAuth = {
+  // @ts-expect-error A baseline configuration must name an identity middleware.
+  auth: { exclude: ["/api/login"] },
+} satisfies VextUserConfig;
+const badRouteAuthMethod = {
+  auth: {
+    middleware: "identity",
+    // @ts-expect-error TypeScript suggests methods in uppercase.
+    routes: [{ path: "/", methods: ["get"] }],
+  },
+} satisfies VextUserConfig;
+void [
+  defaultRouteAuth,
+  overrideRouteAuth,
+  disableRouteAuth,
+  badRouteAuth,
+  badRouteAuthMethod,
+];

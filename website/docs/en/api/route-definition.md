@@ -595,8 +595,15 @@ registered in config.middlewares whitelist.
 - `auth()` middleware reads the request credential and fills `req.auth`.
 - `auth: true` requires an authenticated request.
 - Object form can require roles, scopes, permissions, or a custom `check`.
-- `auth: { required: false }` makes identity optional; without roles, scopes, permissions, or `check`, OpenAPI marks the route as public.
+- `auth: { required: false }` makes identity optional when there are no roles, scopes, permissions or `check`. Invalid credentials still fail. With manual authentication, OpenAPI marks the route as public unless the route explicitly sets `auth.security`.
 - `auth: false` marks the route as explicitly public and disables legacy OpenAPI security inference from `middlewares`.
+
+When [top-level `auth`](/api/config#auth) is enabled, explicit route declarations
+take precedence over both selector lists. `false` skips the managed identity
+and writes operation `security: []` unless the documentation overrides it.
+An undeclared selected route requires identity, except for matching exclusions.
+With no managed policy, the original manual middleware and documentation
+semantics apply.
 
 ### VextAuthRequirement
 

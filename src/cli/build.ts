@@ -238,7 +238,7 @@ async function executeBuildStages(
       return;
     }
     await refreshRouteManifest(project.rootDir);
-    return buildFrontendForCommand(project.rootDir, config.frontend, options);
+    return buildFrontendForCommand(project.rootDir, config, options);
   }
 
   // ── 工具产物刷新 ────────────────────────────────────────
@@ -314,11 +314,7 @@ async function executeBuildStages(
   console.log(`[vextjs]    files:   ${result.fileCount}`);
   console.log(`[vextjs]    time:    ${result.elapsed}ms`);
   console.log(`[vextjs]    output:  ${result.outDir}/`);
-  return await buildFrontendForCommand(
-    project.rootDir,
-    config.frontend,
-    options,
-  );
+  return await buildFrontendForCommand(project.rootDir, config, options);
 }
 
 async function refreshRouteManifest(rootDir: string): Promise<void> {
@@ -336,12 +332,13 @@ async function refreshRouteManifest(rootDir: string): Promise<void> {
 
 async function buildFrontendForCommand(
   rootDir: string,
-  frontend: VextFrontendUserConfig | undefined,
+  config: Awaited<ReturnType<typeof loadConfig>>,
   options: BuildCommandOptions,
 ): Promise<BuildFrontendClientResult | undefined> {
   const result = await buildFrontendClient({
     rootDir,
-    config: withBuildFrontendOutDir(frontend, options.outdir),
+    config: withBuildFrontendOutDir(config.frontend, options.outdir),
+    ...(config.auth ? { requireExplicitStaticAuth: true } : {}),
     mode: "production",
   });
   if (result.skipped) {

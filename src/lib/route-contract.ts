@@ -1,10 +1,11 @@
 import { extname, relative, sep } from "node:path";
 import { validateRouteFactorySource } from "./route-factory-contract.js";
 export {
+  createCanonicalRouteIdentity,
   VEXT_ROUTE_METHODS,
   isVextRouteMethod,
   type VextRouteMethod,
-} from "./route-factory-contract.js";
+} from "./route-identity.js";
 
 export interface CanonicalRouteFactoryValidationOptions {
   validateHandler?: boolean;
@@ -51,19 +52,6 @@ export function normalizeRegisteredRoutePath(
       ? `/${cleanSubPath}`
       : `${cleanPrefix}/${cleanSubPath}`;
   return joined.length > 1 ? joined.replace(/\/+$/u, "") : joined;
-}
-
-/**
- * Adapters differ in case and trailing-slash matching. Reject identities that
- * would be ambiguous on any supported adapter before registration.
- */
-export function createCanonicalRouteIdentity(
-  method: string,
-  routePath: string,
-): string {
-  const normalizedPath =
-    routePath.length > 1 ? routePath.replace(/\/+$/u, "") : routePath;
-  return `${method.toUpperCase()} ${normalizedPath.toLocaleLowerCase("en-US")}`;
 }
 
 export function assertCanonicalRouteFactorySource(

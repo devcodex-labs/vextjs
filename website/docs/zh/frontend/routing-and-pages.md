@@ -117,3 +117,21 @@ import { db } from "../../services/db";
 - [Hydration](/zh/frontend/hydration)
 - [Render Data 与缓存](/zh/frontend/render-data-and-cache)
 - [CSR 与 SPA Fallback](/zh/frontend/csr-and-spa-fallback)
+
+## 路由鉴权与公开产物
+
+普通 API 和 SSR 页面共用[默认路由鉴权](/zh/api/config#auth)。策略取决于注册方法
+与完整模板，handler 条件返回 JSON 或调用 `res.render()` 都经过同一 Guard。
+实际到达服务端的直达、导航、预取和表单提交按选中的路由鉴权。登录页展示 GET
+与提交 POST 可能都要公开。未获授权时沿用 401 或 403，由应用实现登录跳转。
+
+SSR 需要直达和同源导航数据请求均可发送的凭据，例如应用的 Session Cookie。
+仅在浏览器存储中的 Bearer 需要请求显式设置相应头部。退出和切换账号时应在浏览器
+核对页面数据与预取行为。
+
+SPA 回退、静态资源、内置 Docs 与 SEO 入口各有自己的访问规则。
+`frontend.spaFallback.exclude` 阻止未匹配路径返回 SPA 壳，
+`auth.exclude` 解除已选中注册路由的默认保护。启用顶层 `auth` 后，公开
+预渲染 HTML 和页面 JSON 要求源路由可静态确认 `auth: false`。仅排除或处于
+保护范围外的路由同样需要显式许可。公开页改为私有 SSR 时，请切换为动态渲染、
+重新构建并撤下此前发布的文件。

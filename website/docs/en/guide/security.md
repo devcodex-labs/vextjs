@@ -159,7 +159,7 @@ If both `can` and `assert` exist, `can` takes precedence. `can` returning false 
 
 The Guard runs before route Schema validation, so `check` cannot assume `req.valid()` is ready. If a permission decision needs complex validated input, do it at the start of the handler or in a business service, before the protected operation. See the [permission-core Authentication Example](/examples/permission-core-auth) for an external permission bridge and dependency compatibility conditions.
 
-For a route requiring identity, the Auth contract projects `bearerAuth` into OpenAPI by default unless `auth.security` is explicitly selected. Switching the middleware source to API Key or Session does not rewrite this description automatically. Check `auth.security`, higher-priority `docs.security`, and the actual security scheme. These fields still affect documentation only, not runtime verification or authorization. See [Route Auth Reference](/api/route-definition#auth).
+On the manual route path, a route requiring identity projects `bearerAuth` into OpenAPI by default unless `auth.security` is explicitly selected. Switching the middleware source to API Key or Session does not rewrite this description automatically. Check `auth.security`, higher-priority `docs.security`, and the actual security scheme. These fields still affect documentation only, not runtime verification or authorization. See [Route Auth Reference](/api/route-definition#auth).
 
 ## Combine other security mechanisms
 
@@ -187,3 +187,29 @@ Route `securityHeaders: false` or configured `skipPaths` may skip these headers.
 | Sessions differ across instances         | Are instances still using in-process Stores? Do prefixes match?                                                            | Call across instances and check one Session's result                    |
 
 Maintenance checks should cover anonymous, invalid credential, unauthorized, authorized, and identity-provider failure paths; an admin success request alone is insufficient.
+
+## Default route authentication
+
+Use [top-level `auth`](/api/config#auth) for an API service that requires
+identity by default or for scoped API and SSR routes in a full-stack app.
+Register the identity middleware and select its name explicitly.
+
+You can reuse the runnable `demo-auth` middleware above as the selected identity.
+The examples below call the application’s registered identity middleware `identity`.
+
+With `auth: { middleware: "identity", exclude: [{ path: "/login", methods:
+["GET", "POST"] }] }`, new ordinary routes require login. A route with
+`auth: { required: false }` still resolves identity and rejects invalid
+credentials. Nonempty authorization requirements still require login.
+A route with `auth: false` skips the managed identity and Guard. Other
+middlewares retain their behavior, including any rejection before the Guard.
+
+Remove a global `app.use()` binding of the same identity function before
+enabling the policy. One existing named route reference keeps its position and
+factory options. Duplicate references and a named reference on a managed
+anonymous route fail startup. For optional routes, the selected middleware
+must let missing credentials reach the Guard if anonymous access is intended.
+
+An excluded dynamic route can stay anonymous. For a public prerender, declare
+`auth: false` in the source explicitly. The same registered route protects
+HTML and navigation requests. See the [SSR boundaries](/frontend/routing-and-pages).

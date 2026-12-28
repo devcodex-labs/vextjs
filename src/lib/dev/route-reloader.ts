@@ -181,6 +181,7 @@ export type RoutesLoader = (
   options: {
     middlewareDefs: MiddlewareRegistry | Map<string, RouteReloaderMiddleware>;
     globalMiddlewares: RouteReloaderMiddleware[];
+    openapiEnabled?: boolean;
     sessionMiddleware?: RouteReloaderMiddleware;
     corsMiddleware?: RouteReloaderMiddleware;
     freshImports?: boolean;
@@ -200,7 +201,9 @@ export type ErrorHandlerFactory = (
 /**
  * 404 处理器工厂函数类型
  */
-export type NotFoundHandlerFactory = () => RouteReloaderMiddleware;
+export type NotFoundHandlerFactory = (
+  publicStaticRouteIds?: ReadonlySet<string>,
+) => RouteReloaderMiddleware;
 
 /**
  * 内置中间件创建器集合
@@ -584,7 +587,6 @@ async function reloadRoutesOwned(
   freshAdapter.registerErrorHandler(
     createErrorHandlerFn(responseConfig as Record<string, unknown>),
   );
-  freshAdapter.registerNotFound(createNotFoundHandlerFn());
 
   // ── 5. 临时替换 app.adapter 以便 loadRoutes 使用 ──────
   //
@@ -625,6 +627,7 @@ async function reloadRoutesOwned(
       {
         middlewareDefs,
         globalMiddlewares,
+        openapiEnabled,
         sessionMiddleware: builtinMiddlewares?.sessionMiddleware,
         corsMiddleware: routeCorsMiddleware,
         freshImports: true,
@@ -634,6 +637,12 @@ async function reloadRoutesOwned(
       collector,
     );
 
+    freshAdapter.registerNotFound(
+      app.config.auth
+        ? createNotFoundHandlerFn(collector.getPublicStaticRouteIds())
+        : createNotFoundHandlerFn(),
+    );
+
     const frontendRuntimeConfig = resolveFrontendConfig(
       (app.config as { frontend?: VextFrontendUserConfig }).frontend,
       { rootDir: projectRoot, mode: "development" },
@@ -641,6 +650,9 @@ async function reloadRoutesOwned(
     registerFrontendSeoEndpoints(app as any, frontendRuntimeConfig, {
       adapter: freshAdapter as any,
       existingRoutes: collector.getRegisteredRoutes(),
+      publicStaticRouteIds: app.config.auth
+        ? collector.getPublicStaticRouteIds()
+        : undefined,
     });
 
     // ── 6b. 🆕 重新生成 OpenAPI spec + 注册文档端点 ─────

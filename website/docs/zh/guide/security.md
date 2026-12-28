@@ -159,7 +159,7 @@ curl -i http://127.0.0.1:3000/missing
 
 Guard 执行在路由 Schema 校验之前，因此 `check` 不能假定 `req.valid()` 已可用；如果权限判断依赖校验后的复杂输入，可以在 handler 开始时或业务服务中执行，并确保它先于受保护操作。外部权限桥接与依赖兼容前提见[permission-core 认证示例](/zh/examples/permission-core-auth)。
 
-对要求身份的路由，未显式选择 `auth.security` 时，Auth 合同默认投影为 OpenAPI 的 `bearerAuth`；改用 API Key 或 Session 不会根据中间件 source 自动改写这个声明。应核对 `auth.security`、优先级更高的 `docs.security` 与实际安全方案；它们仍只影响文档，不改变运行时验证或授权。详见[路由 Auth 参考](/zh/api/route-definition#auth)。
+在手动鉴权路径上，对要求身份的路由，未显式选择 `auth.security` 时，Auth 合同默认投影为 OpenAPI 的 `bearerAuth`；改用 API Key 或 Session 不会根据中间件 source 自动改写这个声明。应核对 `auth.security`、优先级更高的 `docs.security` 与实际安全方案；它们仍只影响文档，不改变运行时验证或授权。详见[路由 Auth 参考](/zh/api/route-definition#auth)。
 
 ## 与其他安全机制组合
 
@@ -187,3 +187,24 @@ Route `securityHeaders: false` 或配置 `skipPaths` 可跳过这些头。全局
 | 多实例会话不一致       | 是否仍使用进程内 Store、prefix 是否一致                                               | 跨实例重复访问并检查同一会话结果         |
 
 后续维护应同时验证匿名、非法凭据、无权限、正常身份和身份服务故障路径，不能只测试 admin 成功请求。
+
+## 默认路由鉴权
+
+默认登录的 API 服务和选择性保护 API、SSR 的全栈应用均可使用
+[顶层 `auth`](/zh/api/config#auth)。先注册身份中间件，再明确指定其名称。
+
+可复用上文可运行示例中的 `demo-auth` 中间件。下文用 `identity` 表示应用已注册的身份中间件名称。
+
+设置 `auth: { middleware: "identity", exclude: [{ path: "/login",
+methods: ["GET", "POST"] }] }` 后，新增普通路由默认要求登录。
+路由上的 `auth: { required: false }` 仍会识别身份并拒绝无效凭据。
+非空授权约束仍要求登录。路由 `auth: false` 跳过受管身份和 Guard，
+其余中间件保持自身职责，仍可在 Guard 前拒绝请求。
+
+启用前移除同一个身份函数的全局 `app.use()` 挂载。已有一次同名路由引用会
+保留原位置和工厂参数。重复引用或受管匿名路由手挂同名引用会导致启动失败。
+需要允许缺少凭据时，请确保选用的可选身份中间件允许请求到达 Guard。
+
+动态路由命中 `exclude` 即可匿名。公开预渲染还需在源路由明确写
+`auth: false`。同一注册路由的 HTML 与导航请求共用鉴权。
+详见 [SSR 页面边界](/zh/frontend/routing-and-pages)。

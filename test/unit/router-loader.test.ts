@@ -33,7 +33,8 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { loadRoutes } from "../../src/lib/router-loader.js";
 import { createHookManager } from "../../src/lib/hooks.js";
-import { createAnonymousAuthContext } from "../../src/lib/auth.js";
+import { RouteMetadataCollector } from "../../src/lib/openapi/collector.js";
+import { auth, createAnonymousAuthContext } from "../../src/lib/auth.js";
 import { createVextResponse as createNativeResponse } from "../../src/adapters/native/response.js";
 import { HttpError } from "../../src/types/errors.js";
 import type { VextApp, VextConfig } from "../../src/types/app.js";
@@ -1003,6 +1004,133 @@ describe("router-loader", () => {
       for (const route of routes) {
         expect(route.chainLength).toBeGreaterThanOrEqual(1);
       }
+    });
+  });
+
+  describe("managed identity registration", () => {
+    const middleware: VextMiddleware = async (_req, _res, next) => next();
+    const entry = {
+      handler: middleware,
+      kind: "middleware" as const,
+      defaultOptions: undefined,
+    };
+
+    it("validates the configured middleware even when there are no routes", async () => {
+      const app = createMockApp();
+      app.config.auth = { middleware: "identity" };
+      for (const middlewareDefs of [
+        {},
+        { identity: { ...entry, disabled: true as const } },
+      ]) {
+        await expect(
+          loadRoutes(app, tmpDir, { middlewareDefs, globalMiddlewares: [] }),
+        ).rejects.toThrow(
+          /config.auth.middleware "identity".*enabled registered/,
+        );
+      }
+      await expect(
+        loadRoutes(app, tmpDir, {
+          middlewareDefs: { identity: entry },
+          globalMiddlewares: [middleware],
+        }),
+      ).rejects.toThrow(/identity.*globally mounted/);
+    });
+
+    it.each([
+      [
+        "{ auth: false, middlewares: ['identity'] }",
+        /conflicting.*middlewares\[0\]/,
+      ],
+      [
+        "{ middlewares: ['identity', {name: 'identity'}] }",
+        /conflicting.*middlewares\[0\], middlewares\[1\]/,
+      ],
+    ])(
+      "rejects competing references before registering %s",
+      async (options, error) => {
+        const app = createMockApp();
+        app.config.auth = { middleware: "identity" };
+        await writeRouteFile(
+          tmpDir,
+          "index.mjs",
+          makeRouteFileContent([
+            { method: "get", path: "/previous", options: "{}" },
+            { method: "get", path: "/conflict", options },
+          ]),
+        );
+        await expect(
+          loadRoutes(app, tmpDir, {
+            middlewareDefs: { identity: entry },
+            globalMiddlewares: [],
+          }),
+        ).rejects.toThrow(error);
+        expect(app.mockAdapter.registeredRoutes).toHaveLength(0);
+      },
+    );
+
+    it("validates each bound factory or built-in instance without invoking it twice", async () => {
+      const app = createMockApp();
+      app.config.auth = { middleware: "identity" };
+      await writeRouteFile(
+        tmpDir,
+        "index.mjs",
+        makeRouteFileContent([
+          { method: "get", path: "/private", options: "{}" },
+        ]),
+      );
+      const factory = vi.fn(() => undefined as unknown as VextMiddleware);
+      await expect(
+        loadRoutes(app, tmpDir, {
+          middlewareDefs: {
+            identity: { ...entry, handler: factory, kind: "factory" },
+          },
+          globalMiddlewares: [],
+        }),
+      ).rejects.toThrow(
+        /GET \/private.*factory must return a middleware function/,
+      );
+      expect(factory).toHaveBeenCalledTimes(1);
+      const bad = auth({} as Parameters<typeof auth>[0]);
+      await expect(
+        loadRoutes(app, tmpDir, {
+          middlewareDefs: { identity: { ...entry, handler: bad } },
+          globalMiddlewares: [],
+        }),
+      ).rejects.toThrow(/GET \/private.*requires a verify function/);
+    });
+
+    it("checks the actual built-in API Key source before publishing plans with OpenAPI", async () => {
+      const app = createMockApp();
+      app.config.auth = { middleware: "identity" };
+      await writeRouteFile(
+        tmpDir,
+        "index.mjs",
+        makeRouteFileContent([
+          { method: "get", path: "/private", options: "{}" },
+        ]),
+      );
+      const calls = {
+        middlewareDefs: {
+          identity: {
+            ...entry,
+            handler: auth({ source: "apiKey", verify: () => null }),
+          },
+        },
+        globalMiddlewares: [],
+      };
+      const collector = new RouteMetadataCollector();
+      await expect(
+        loadRoutes(app, tmpDir, { ...calls, openapiEnabled: true }, collector),
+      ).rejects.toThrow(/GET \/private.*guardSecurityMap/);
+      expect(app.mockAdapter.registeredRoutes).toHaveLength(0);
+      expect(collector.getRoutes()).toHaveLength(0);
+      await loadRoutes(
+        app,
+        tmpDir,
+        { ...calls, openapiEnabled: false },
+        collector,
+      );
+      expect(app.mockAdapter.registeredRoutes).toHaveLength(1);
     });
   });
 

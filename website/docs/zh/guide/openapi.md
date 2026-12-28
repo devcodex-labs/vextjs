@@ -588,6 +588,14 @@ app.get(
 
 #### 区分运行时授权、OpenAPI security 与 Docs access
 
+受管路由的文档优先使用 `docs.security`，包括空数组。其次保留显式
+`auth.security`。自动推断使用配置的身份名称查询 `openapi.guardSecurityMap`。
+必需身份操作引用方案，匿名操作输出 `[]`，可选身份输出
+`[{}, { schemeName: [] }]`。内置 API Key 来源使用 API Key 方案，
+Session 使用 API Key Cookie 方案。自动引用的方案必须有定义。自定义身份函数的
+凭据类型由应用配置，未映射时使用默认 Bearer 约定。Docs 可注入配置的 Bearer、
+API Key 请求头或查询参数。同源 Session Cookie 由浏览器发送。
+
 | 层级                       | 配置字段                                                   | 实际控制内容                                           | **不能**控制的内容                                 |
 | -------------------------- | ---------------------------------------------------------- | ------------------------------------------------------ | -------------------------------------------------- |
 | 运行时路由授权             | `auth.required`、`roles`、`scopes`、`permissions`、`check` | 请求凭据/身份要求，以及路由的 401/403 判定             | 不会自动把运行时 scope 写成 OpenAPI OAuth scope    |

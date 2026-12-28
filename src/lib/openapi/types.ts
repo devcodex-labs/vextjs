@@ -43,6 +43,9 @@ export interface RouteMetadata {
   /** 路由文件来源（用于 tag 推断，如 routes/users.ts） */
   sourceFile: string;
 
+  /** @internal Automatic security for a managed operation, including explicit anonymity. */
+  managedSecurity?: Array<Record<string, string[]>>;
+
   /** 文档展示面：普通 API 路由或调用 res.render()/res.renderError() 的前端页面路由 */
   docsKind?: VextOpenAPIDocsKind;
 }

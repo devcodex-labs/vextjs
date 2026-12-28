@@ -20,6 +20,7 @@
 
 import type { RouteOptions } from "../../types/app.js";
 import type { VextHandler } from "../../types/middleware.js";
+import { createRouteId } from "../../frontend/contract/schema-ir.js";
 import { detectRouteDocsKind } from "./route-docs-kind.js";
 import type { RouteMetadata } from "./types.js";
 
@@ -44,6 +45,7 @@ import type { RouteMetadata } from "./types.js";
  */
 export class RouteMetadataCollector {
   private routes: RouteMetadata[] = [];
+  private publicStaticRouteIds = new Set<string>();
   private registeredRoutes: Array<
     Pick<RouteMetadata, "method" | "path" | "sourceFile">
   > = [];
@@ -66,8 +68,12 @@ export class RouteMetadataCollector {
     options: RouteOptions,
     sourceFile: string,
     handler?: VextHandler,
+    managedSecurity?: RouteMetadata["managedSecurity"],
+    explicitPublicStatic?: boolean,
   ): void {
     this.registeredRoutes.push({ method, path, sourceFile });
+    if (explicitPublicStatic)
+      this.publicStaticRouteIds.add(createRouteId(method, path));
 
     // 跳过隐藏路由（docs.hidden = true 的路由不出现在 OpenAPI 文档中）
     if (options.docs?.hidden) return;
@@ -77,6 +83,7 @@ export class RouteMetadataCollector {
       path,
       options,
       sourceFile,
+      ...(managedSecurity !== undefined ? { managedSecurity } : {}),
       docsKind: options.frontend
         ? "frontend-route"
         : detectRouteDocsKind(handler),
@@ -106,6 +113,11 @@ export class RouteMetadataCollector {
     return this.registeredRoutes.map((route) => ({ ...route }));
   }
 
+  /** Runtime declarations allowed to serve a build-verified prerender. */
+  getPublicStaticRouteIds(): ReadonlySet<string> {
+    return new Set(this.publicStaticRouteIds);
+  }
+
   /**
    * 获取收集到的路由数量
    *
@@ -123,6 +135,7 @@ export class RouteMetadataCollector {
    */
   clear(): void {
     this.routes = [];
+    this.publicStaticRouteIds.clear();
     this.registeredRoutes = [];
   }
 }

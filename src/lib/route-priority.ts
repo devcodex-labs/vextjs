@@ -48,7 +48,7 @@ function equivalentPathShape(a: string, b: string): boolean {
   return normalizePathShape(a) === normalizePathShape(b);
 }
 
-function normalizePathShape(path: string): string {
+export function normalizePathShape(path: string): string {
   return path
     .split("/")
     .filter(Boolean)

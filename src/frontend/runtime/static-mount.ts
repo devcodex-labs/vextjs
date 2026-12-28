@@ -1,6 +1,7 @@
 import { createReadStream, existsSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import { Readable } from "node:stream";
+import { readProjectFile } from "../../lib/project/read-project-file.js";
 import type { VextMiddleware } from "../../types/middleware.js";
 import {
   assertPathInside,
@@ -10,6 +11,7 @@ import type {
   ResolvedVextFrontendConfig,
   ResolvedVextFrontendSpaFallbackScope,
   VextFrontendRenderManifest,
+  VextFrontendStaticManifest,
   VextFrontendMode,
   VextFrontendUserConfig,
 } from "../contract/types.js";
@@ -19,6 +21,7 @@ import { resolveFrontendConfig } from "../tooling/config-resolver.js";
 import { createFrontendRenderer } from "./renderer.js";
 import {
   createFrontendPublicFileReader,
+  isPublicPrerender,
   readFrontendPublicFiles,
 } from "../public-artifacts.js";
 
@@ -27,6 +30,7 @@ export interface CreateFrontendNotFoundHandlerOptions {
   mode: VextFrontendMode;
   config: VextFrontendUserConfig | undefined;
   fallbackHandler: VextMiddleware;
+  publicStaticRouteIds?: ReadonlySet<string>;
   onNotFound?: (req: Parameters<VextMiddleware>[0]) => Promise<void> | void;
 }
 
@@ -41,7 +45,14 @@ export function createFrontendNotFoundHandler(
     return options.fallbackHandler;
   }
   const renderer = createFrontendRenderer(options);
-  const publicFiles = createFrontendPublicFileReader(config.outDir);
+  const readPublicFiles = createFrontendPublicFileReader(config.outDir);
+  const publicFiles = options.publicStaticRouteIds
+    ? restrictPrerenderedFiles(
+        config.outDir,
+        readPublicFiles,
+        options.publicStaticRouteIds,
+      )
+    : readPublicFiles;
 
   return async (req, res, next) => {
     if (!isStaticMethod(req.method)) {
@@ -87,6 +98,61 @@ export function createFrontendNotFoundHandler(
     }
 
     return options.fallbackHandler(req, res, next);
+  };
+}
+
+/** Runtime approval is tied to the replacement adapter, while build proof
+ * belongs to the current public manifest. This also covers direct .html and
+ * page JSON requests that do not match a registered route.
+ */
+function restrictPrerenderedFiles(
+  outDir: string,
+  readPublicFiles: () => ReadonlySet<string>,
+  publicStaticRouteIds: ReadonlySet<string>,
+): () => ReadonlySet<string> {
+  let previous: ReadonlySet<string> | undefined;
+  let signature: string | undefined;
+  let allowed: ReadonlySet<string> = new Set();
+  return () => {
+    const files = readPublicFiles();
+    if (files.size === 0) return files;
+    const stat = statSync(path.join(outDir, "static-manifest.json"), {
+      throwIfNoEntry: false,
+    });
+    const nextSignature =
+      stat && `${stat.ino}:${stat.mtimeMs}:${stat.ctimeMs}:${stat.size}`;
+    if (nextSignature && files === previous && nextSignature === signature)
+      return allowed;
+    const bytes = readProjectFile(
+      outDir,
+      "static-manifest.json",
+      16 * 1024 * 1024,
+    );
+    if (!bytes)
+      throw new Error(
+        '[vextjs] Missing frontend static-manifest.json. Run "vext build" again.',
+      );
+    const manifest = JSON.parse(
+      Buffer.from(bytes).toString("utf8"),
+    ) as VextFrontendStaticManifest;
+    if (
+      manifest?.kind !== "frontend-static-manifest" ||
+      !Array.isArray(manifest.artifacts)
+    ) {
+      throw new Error(
+        '[vextjs] Invalid frontend static-manifest.json. Run "vext build" again.',
+      );
+    }
+    const next = new Set(files);
+    for (const artifact of manifest.artifacts) {
+      if (isPublicPrerender(artifact, publicStaticRouteIds)) continue;
+      next.delete(artifact.html);
+      if (artifact.data) next.delete(artifact.data);
+    }
+    signature = nextSignature;
+    previous = files;
+    allowed = next;
+    return allowed;
   };
 }
 

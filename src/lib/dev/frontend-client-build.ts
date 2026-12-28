@@ -8,12 +8,14 @@ export async function buildDevFrontendClient(
   assertActive: () => void,
   assertBeforeTransaction?: () => void,
   signal?: AbortSignal,
+  requireExplicitStaticAuth = false,
 ): Promise<BuildFrontendClientResult> {
   const options = {
     rootDir,
     config: input,
     mode: "development" as const,
     ...(signal ? { signal } : {}),
+    ...(requireExplicitStaticAuth ? { requireExplicitStaticAuth } : {}),
   };
   const config = resolveFrontendConfig(input, options);
   if (!config.enabled) return { skipped: true, config, warnings: [] };

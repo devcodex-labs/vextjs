@@ -556,8 +556,13 @@ registered in config.middlewares whitelist.
 - `auth()` 中间件读取请求凭据并填充 `req.auth`。
 - `auth: true` 要求请求已经认证。
 - 对象形式可以要求 roles、scopes、permissions 或自定义 `check`。
-- `auth: { required: false }` 表示身份可选；没有 roles、scopes、permissions、`check` 且未显式设置 `auth.security` 时，Auth 合同投影的 OpenAPI security 为 `[]`。显式 `docs.security` 仍具有更高的文档优先级。
+- `auth: { required: false }` 表示身份可选。手动鉴权模式下，没有 roles、scopes、permissions、`check` 且未显式设置 `auth.security` 时，Auth 合同投影的 OpenAPI security 为 `[]`。显式 `docs.security` 仍具有更高的文档优先级。
 - `auth: false` 表示路由显式公开，并禁用从 `middlewares` 回退推断 OpenAPI security 的旧逻辑。
+
+启用[顶层 `auth`](/zh/api/config#auth) 后，显式路由声明优先于两张选择器表。
+`false` 跳过托管身份，且在无文档覆盖时生成操作级 `security: []`。
+未声明且被选中的路由默认要求登录，命中排除项时允许匿名。未启用托管策略时，
+继续沿用手动中间件和文档行为。
 
 ### VextAuthRequirement
 

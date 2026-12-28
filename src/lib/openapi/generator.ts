@@ -28,8 +28,8 @@ import type {
   OpenAPIOperation,
   OpenAPIResponse,
   JsonSchema,
-  SecurityScheme,
 } from "./types.js";
+import { resolveSecuritySchemes } from "./managed-security.js";
 import { SchemaConverter } from "./schema-converter.js";
 import { inferOperationId } from "./operation-id.js";
 import { authRequirementToOpenApiSecurity } from "../auth.js";
@@ -147,7 +147,7 @@ export class OpenAPIGenerator {
       paths: {},
       components: {
         schemas: {},
-        securitySchemes: this.buildSecuritySchemes(),
+        securitySchemes: resolveSecuritySchemes(this.config),
       },
       tags: this.config.tags ?? this.inferTags(routes),
     };
@@ -679,6 +679,8 @@ export class OpenAPIGenerator {
     if (docs.security !== undefined) {
       // 显式指定 security（包括空数组 = 无需认证）
       operation.security = docs.security as Array<Record<string, string[]>>;
+    } else if (route.managedSecurity !== undefined) {
+      operation.security = route.managedSecurity;
     } else if (options.auth !== undefined && options.auth !== false) {
       operation.security = authRequirementToOpenApiSecurity(options.auth);
     } else if (
@@ -923,30 +925,6 @@ export class OpenAPIGenerator {
       .map((m) => (typeof m === "string" ? m : m.name))
       .filter((name) => name in map)
       .map((name) => ({ [map[name] as string]: [] }));
-  }
-
-  /**
-   * 构建 securitySchemes
-   *
-   * 优先使用用户配置的 securitySchemes。
-   * 若未配置，提供默认的 Bearer Token 方案。
-   *
-   * @returns securitySchemes 对象
-   */
-  private buildSecuritySchemes(): Record<string, SecurityScheme> {
-    if (this.config.securitySchemes) {
-      return this.config.securitySchemes;
-    }
-
-    // 默认方案：Bearer Token
-    return {
-      bearerAuth: {
-        type: "http",
-        scheme: "bearer",
-        bearerFormat: "JWT",
-        description: "JWT Bearer Token authentication",
-      },
-    };
   }
 
   /**

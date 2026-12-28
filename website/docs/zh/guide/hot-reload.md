@@ -413,3 +413,10 @@ src/routes/
 - 学习 [Cluster 多进程](/zh/guide/cluster) 的生产环境部署
 - 查看 [配置](/zh/guide/configuration) 的环境覆盖机制
 - 探索 [测试](/zh/guide/testing) 确保热重载后的代码正确性
+
+## 鉴权变更
+
+路由或中间件软重载用本次路由和注册表重新派生[默认路由鉴权](/zh/api/config#auth)。
+绑定或自动 OpenAPI 映射出错时，继续使用当前处理器。配置目录中的
+`auth.routes`、`auth.exclude` 更新走配置重启。此前生成的预渲染文件仍需
+当前路由明确授权公开，Vext 才会提供文件。

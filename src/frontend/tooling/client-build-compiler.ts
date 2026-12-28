@@ -39,6 +39,8 @@ import {
 } from "./size-report.js";
 import { buildFrontendRouteAssets } from "./route-assets.js";
 import { createJscssBuildDefines } from "./jscss-extractor.js";
+import { buildRouteIndex } from "../../tooling/project-index/scan-routes.js";
+import { createRouteId } from "../contract/schema-ir.js";
 import { createStaticFrontendArtifacts } from "./static-artifact-writer.js";
 import { createFrontendMediaArtifacts } from "./media-artifact-writer.js";
 import { createFrontendSeoArtifacts } from "./seo-artifact-writer.js";
@@ -63,6 +65,8 @@ export interface BuildFrontendClientOptions {
   config: VextFrontendUserConfig | undefined;
   mode: VextFrontendMode;
   signal?: AbortSignal;
+  /** Require source-level auth: false for each public prerender candidate. */
+  requireExplicitStaticAuth?: boolean;
 }
 
 export interface BuildFrontendClientResult {
@@ -211,6 +215,38 @@ async function createFrontendClientArtifacts(
     rootDir: options.rootDir,
     outDir: config.outDir,
   });
+  let staticAuth = contractArtifacts.staticAuth;
+  if (
+    options.requireExplicitStaticAuth &&
+    options.mode === "development" &&
+    contractArtifacts.contract.routes.some(
+      (route) => route.freshness?.mode === "static",
+    )
+  ) {
+    // The dev manifest describes the running adapter. A runtime false is
+    // insufficient proof that the source explicitly authorizes public files.
+    const routes = await buildRouteIndex(options.rootDir);
+    staticAuth = Object.fromEntries(
+      routes.flatMap((route) =>
+        route.staticAuth
+          ? [[createRouteId(route.method, route.path), route.staticAuth]]
+          : [],
+      ),
+    );
+  }
+  if (options.requireExplicitStaticAuth) {
+    for (const route of contractArtifacts.contract.routes) {
+      if (route.freshness?.mode !== "static") continue;
+      const state =
+        staticAuth?.[createRouteId(route.method, route.path)] ?? "unknown";
+      if (state !== "public") {
+        throw new Error(
+          `[vextjs] static route ${route.method} ${route.path} requires an explicit, statically known auth: false (source auth: ${state}). Set auth: false for a public page or use dynamic rendering.`,
+        );
+      }
+    }
+  }
+
   const contract = config.apiClient.enabled
     ? contractArtifacts.result
     : undefined;
@@ -421,6 +457,7 @@ async function createFrontendClientArtifacts(
     contract: contractArtifacts.contract,
     renderManifest,
     renderer,
+    explicitPublicAuth: options.requireExplicitStaticAuth,
     signal: options.signal,
   });
   const staticArtifacts = staticPlan.result;

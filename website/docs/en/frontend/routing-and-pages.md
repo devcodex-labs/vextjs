@@ -117,3 +117,27 @@ If the page is missing, check the Page ID in `res.render` against the page's rel
 - [Hydration](/frontend/hydration)
 - [Render Data and Cache](/frontend/render-data-and-cache)
 - [CSR and SPA Fallback](/frontend/csr-and-spa-fallback)
+
+## Route authentication and public artifacts
+
+Standard API routes and SSR pages use the same [default route authentication](/api/config#auth).
+The policy follows the registered method and complete template, including
+when a handler conditionally sends JSON or calls `res.render()`. Each
+document request, navigation, prefetch or form submission that reaches the
+server follows its selected route. A login form may need both its display
+GET and its submission POST to be public. An unauthorized page produces the
+normal 401 or 403 response. An application implements its login redirect.
+
+For SSR, use credentials available on both direct browser navigation and
+same-origin page-data fetches, such as an application Session cookie.
+Client-stored Bearer credentials require an explicit request header.
+Verify browser behavior when users sign out or switch accounts.
+
+SPA fallback, static assets, built-in Docs and SEO endpoints have their own
+access rules. `frontend.spaFallback.exclude` prevents serving a SPA shell on
+an unmatched path. `auth.exclude` removes default protection from selected
+registered routes. With top-level `auth` enabled, public prerendered HTML
+and page JSON require a statically resolvable source `auth: false`. This applies
+even to an excluded route or a route outside the protected scope. When moving
+a public page to private SSR, change it to dynamic rendering, rebuild and
+withdraw prior public deployment artifacts.

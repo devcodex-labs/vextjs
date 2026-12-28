@@ -90,6 +90,8 @@ export interface RouteIndexEntry {
   docsKind: VextOpenAPIDocsKind;
   schema: VextRouteSchemaContractV1;
   freshness: VextRouteFreshnessIdentity;
+  /** Only projected for static routes. Never contains the evaluated auth value. */
+  staticAuth?: "public" | "absent" | "declared" | "unknown";
 }
 
 export interface RouteSourceSnapshot {
@@ -292,6 +294,23 @@ function scanRouteEntries(
         fields: projectSchemaFields(ir.schema, ir.source === "validate"),
       };
     }
+    const freshness = createRouteFreshnessIdentity({ frontend });
+    let staticAuth: RouteIndexEntry["staticAuth"];
+    if (freshness.mode === "static") {
+      const auth = optionsObject?.get("auth");
+      if (!auth) staticAuth = "absent";
+      else {
+        try {
+          staticAuth =
+            graph.value(auth, "static route auth") === false
+              ? "public"
+              : "declared";
+        } catch {
+          // Function calls and computed requirements cannot authorize public files.
+          staticAuth = "unknown";
+        }
+      }
+    }
     return {
       filePath,
       fileRelativePath,
@@ -309,7 +328,8 @@ function scanRouteEntries(
           ? "frontend-route"
           : detectRouteSourceDocsKind(graph.text(handler)),
       schema,
-      freshness: createRouteFreshnessIdentity({ frontend }),
+      freshness,
+      ...(staticAuth ? { staticAuth } : {}),
     };
   });
 }

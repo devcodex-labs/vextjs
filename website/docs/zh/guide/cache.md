@@ -587,3 +587,16 @@ app.get(
 | CDN 返回了其他用户的数据 | 服务器分区不控制外部共享缓存                                                           | 关闭该接口共享缓存，核查实际 HTTP 头与代理策略       |
 
 继续阅读：[中间件顺序](/zh/guide/middleware)、[Hooks](/zh/guide/hooks)、[Cookie 与 Session](/zh/guide/cookies-session)、[路由 API](/zh/api/route-definition)。
+
+## 受管鉴权与响应缓存
+
+启用[默认路由鉴权](/zh/api/config#auth)后，Guard 先于缓存查询和并发合并执行。
+已认证响应按验证后的 subject 或 user ID 分区，并纳入 provider、角色和 scope。
+需要增加可信租户、权限版本等应用维度时使用 `partitionKey`。自定义 cache key
+仍受路由、请求和身份边界约束。没有可验证标识的认证请求跳过共享缓存读写。
+带 Cookie 的请求仍需显式允许 `allowCookieCache`。配置响应缓存的受管必需或
+可选身份路由对外使用 `private, no-store`。内部存储依据采集响应快照时已生效的
+应用缓存指令和 Cookie。若要禁止内部存储，请在采集快照前设置
+`Cache-Control: no-store`，例如在 handler 发送响应前或在 `response:before`
+钩子中设置。中间件在 `await next()` 之后设置头部时，快照可能已采集。
+已登录 SSR 同时遵守页面渲染器的私有响应策略。

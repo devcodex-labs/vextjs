@@ -1,7 +1,7 @@
 {
   "schemaVersion": "vext.capabilities/v1",
   "framework": "VextJS",
-  "version": "2.2.6",
+  "version": "2.3.0",
   "capabilities": [
     {
       "id": "framework-seo",
@@ -22,6 +22,11 @@
       "id": "rate-limit-opt-in",
       "label": "Global rate limiting installed only through explicit opt-in",
       "documentationRoute": "/guide/configuration"
+    },
+    {
+      "id": "default-route-authentication",
+      "label": "Opt-in default authentication for API and SSR routes with method and path exceptions and OpenAPI security metadata",
+      "documentationRoute": "/guide/security"
     },
     {
       "id": "scaffold-type-ownership",

@@ -922,6 +922,8 @@ export interface VextFrontendRenderManifest {
 
 export interface VextFrontendStaticArtifact {
   routeId: string;
+  /** Build verified that the source explicitly authorizes public output. */
+  explicitPublicAuth?: true;
   routePath: string;
   page: string;
   params: Record<string, string>;

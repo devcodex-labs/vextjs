@@ -110,14 +110,21 @@
     "id": "fw.security.auth",
     "domain": "middlewares",
     "title": "Authentication and authorization / 认证与鉴权",
-    "body": "Use the route auth contract and app guard registration together. Public routes, named requirements and the permission-core example have distinct applicability. Security headers, CORS and CSRF have their own configuration.",
-    "documents": ["examples/permission-core-auth", "api/route-definition"],
+    "body": "Use config.auth.middleware for default authentication of registered API and SSR routes. An explicit route auth wins. An undeclared route is protected only when selected by routes (all ordinary routes when omitted) and outside exclude. Preserve manual behavior outside a selected scope. Check the final registered method, full template, identity binding, and OpenAPI security mapping.",
+    "documents": [
+      "api/config",
+      "api/route-definition",
+      "guide/security",
+      "examples/permission-core-auth"
+    ],
     "sources": [
       "src/lib/auth.ts",
+      "src/lib/route-auth-policy.ts",
+      "src/lib/router-loader.ts",
       "src/lib/csrf.ts",
       "src/lib/security-headers.ts"
     ],
-    "limit": "OpenAPI security metadata and runtime guards serve different consumers. Session, CSRF and guard configuration must be assessed independently."
+    "limit": "Application code supplies credential verification and authorization rules. Docs/SPA/static assets have separate boundaries. A managed prerender requires source auth: false. Static evidence cannot prove identity isolation or runtime permission behavior."
   },
   {
     "id": "fw.security.sessions",

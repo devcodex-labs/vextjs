@@ -126,6 +126,7 @@ export interface DoctorRouteRecord {
   docsKind?: VextOpenAPIDocsKind;
   schema?: VextRouteSchemaContractV1;
   freshness?: VextRouteFreshnessIdentity;
+  staticAuth?: SnapshotRouteEntry["staticAuth"];
 }
 
 export interface DoctorResult {
@@ -660,6 +661,7 @@ function toDoctorRouteRecord(entry: SnapshotRouteEntry): DoctorRouteRecord {
     docsKind: entry.docsKind,
     schema: entry.schema,
     freshness: entry.freshness,
+    ...(entry.staticAuth ? { staticAuth: entry.staticAuth } : {}),
   };
 }
 
@@ -714,6 +716,11 @@ function buildRouteManifestPayload(
   const hiddenRoutes = routes.filter((item) => item.hidden).length;
   const publicRoutes = routes.length - hiddenRoutes;
 
+  const staticAuth = routes.flatMap((route) =>
+    route.staticAuth
+      ? [[createRouteId(route.method, route.path), route.staticAuth]]
+      : [],
+  );
   return {
     schemaVersion: 1,
     kind: "routes-manifest",
@@ -722,6 +729,9 @@ function buildRouteManifestPayload(
     sourceFiles: sourceSnapshot.files,
     routeFileCount: new Set(routes.map((item) => item.fileRelativePath)).size,
     routeCount: routes.length,
+    ...(staticAuth.length
+      ? { staticAuth: Object.fromEntries(staticAuth) }
+      : {}),
     summary: {
       publicRoutes,
       hiddenRoutes,

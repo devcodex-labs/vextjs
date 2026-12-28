@@ -410,3 +410,12 @@ src/routes/
 - Learn the production environment deployment of [Cluster multi-process](/guide/cluster)
 - View the environment coverage mechanism of [Configuration](/guide/configuration)
 - Explore [Testing](/guide/testing) to ensure code correctness after hot reloading
+
+## Authentication changes
+
+A route or middleware soft reload resolves [default route authentication](/api/config#auth)
+again against the replacement routes and middleware registry. If the binding
+or automatic OpenAPI mapping is invalid, the existing handler stays active.
+Changes to `auth.routes` and `auth.exclude` in the config directory follow
+the configuration restart path. A previously generated prerender also needs
+the current route's explicit public declaration to be served by Vext.

@@ -32,6 +32,7 @@ export async function createStaticFrontendArtifacts(
     contract: VextClientContract;
     renderManifest: VextFrontendRenderManifest;
     renderer: ReturnType<typeof createFrontendRenderer>;
+    explicitPublicAuth?: boolean;
     signal?: AbortSignal;
   },
 ): Promise<{
@@ -50,6 +51,7 @@ export async function createStaticFrontendArtifacts(
       renderManifest,
       renderer,
       artifacts,
+      explicitPublicAuth: options.explicitPublicAuth,
       write(relative, contents) {
         const target = resolvePathInside(
           options.config.outDir,
@@ -83,6 +85,7 @@ async function createStaticRouteArtifacts(input: {
   renderer: ReturnType<typeof createFrontendRenderer>;
   write(relative: string, content: string): void;
   artifacts: VextFrontendStaticArtifact[];
+  explicitPublicAuth?: boolean;
 }): Promise<void> {
   const freshness = input.route.freshness;
   if (!freshness || freshness.mode !== "static") return;
@@ -137,6 +140,7 @@ async function createStaticRouteArtifacts(input: {
       ...(data ? { data: output.data } : {}),
       bytes,
       assets: rendered.payload.assets,
+      ...(input.explicitPublicAuth ? { explicitPublicAuth: true } : {}),
     });
   }
   if (

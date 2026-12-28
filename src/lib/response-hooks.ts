@@ -5,7 +5,7 @@ import type {
 import type { VextResponse } from "../types/response.js";
 import type { VextHeaders } from "../types/headers.js";
 import { isInternalHooks } from "./hooks.js";
-import { cloneHeaders, mergeHeaders } from "./headers.js";
+import { cloneHeaders, getHeader, mergeHeaders, setHeader } from "./headers.js";
 import { fireRequestCloseHandlers } from "./request-close.js";
 
 export interface ResponseSendState {
@@ -36,6 +36,33 @@ type EventEmitterLike = {
 };
 
 const responseCompletions = new WeakMap<VextResponse, Promise<void>>();
+export interface PrivateResponseCacheHeaders {
+  captureOrigin: boolean;
+  originCacheControl?: string;
+}
+
+const PRIVATE_CACHE_CONTROL = "private, no-store";
+const privateResponseCache = new WeakMap<
+  VextResponse,
+  PrivateResponseCacheHeaders
+>();
+
+/** Seal managed cache responses on the wire and preserve the origin policy for storage. */
+export function protectResponseCacheHeaders(
+  res: VextResponse,
+): PrivateResponseCacheHeaders {
+  const state: PrivateResponseCacheHeaders = { captureOrigin: false };
+  privateResponseCache.set(res, state);
+  const flush = res._flush;
+  if (flush) {
+    res._flush = () => {
+      // Deferred adapters accept header writes while the onion chain unwinds.
+      res.setHeader("Cache-Control", PRIVATE_CACHE_CONTROL);
+      flush.call(res);
+    };
+  }
+  return state;
+}
 
 export function beginResponseSend(
   res: VextResponse,
@@ -69,6 +96,16 @@ export function beginResponseSend(
 
   if (patch?.headers) {
     mergeHeaders(nextHeaders, patch.headers);
+  }
+
+  const privacy = privateResponseCache.get(res);
+  if (privacy) {
+    if (privacy.captureOrigin) {
+      const origin = getHeader(nextHeaders, "Cache-Control");
+      privacy.originCacheControl =
+        (Array.isArray(origin) ? origin.join(", ") : origin) || undefined;
+    }
+    setHeader(nextHeaders, "Cache-Control", PRIVATE_CACHE_CONTROL);
   }
 
   return {

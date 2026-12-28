@@ -3,20 +3,12 @@ import { parseSourceSyntax, walkSourceSyntax } from "./source-syntax.js";
 import { createSourceBindings } from "./source-bindings.js";
 import type { CanonicalRouteFactoryValidationOptions } from "./route-contract.js";
 
-export const VEXT_ROUTE_METHODS = [
-  "get",
-  "post",
-  "put",
-  "patch",
-  "delete",
-  "head",
-  "options",
-] as const;
-export type VextRouteMethod = (typeof VEXT_ROUTE_METHODS)[number];
-const METHODS = new Set<string>(VEXT_ROUTE_METHODS);
-export function isVextRouteMethod(value: string): value is VextRouteMethod {
-  return METHODS.has(value);
-}
+import { isVextRouteMethod } from "./route-identity.js";
+export {
+  VEXT_ROUTE_METHODS,
+  isVextRouteMethod,
+  type VextRouteMethod,
+} from "./route-identity.js";
 
 /** 同一 AST 合同供运行时函数文本和静态源文件分析使用。 */
 export function validateRouteFactorySource(

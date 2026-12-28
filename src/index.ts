@@ -89,6 +89,8 @@ export type {
   VextRateLimiter,
   VextValidator,
   VextConfig,
+  VextRouteAuthConfig,
+  VextRouteAuthSelector,
   VextPluginConfig,
   VextConfigOverride,
   VextConfigOverrideAtomicPathRegistry,

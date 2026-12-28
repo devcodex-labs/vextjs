@@ -10,7 +10,7 @@
 
 ### VEXT-SEC-001 [MUST] 将身份识别和路由授权显式连接
 
-`createAuthMiddleware()` 调用应用提供的 `verify()`，把认证结果写入 `req.auth`。它负责识别请求身份，不会仅因缺少凭据就自动保护所有路由。应用需要在路由设置 `auth` 或执行自己的访问控制。
+`createAuthMiddleware()` 调用应用提供的 `verify()`，把认证结果写入 `req.auth`。它负责识别请求身份，不会仅因缺少凭据就自动保护所有路由。应用可通过顶层 `auth.middleware` 和路由选择器连接身份，也可显式绑定路由中间件与 Guard。读取受保护数据前，按注册方法、完整模板及显式覆盖核对生效策略。
 
 `auth: true` 要求已认证身份；对象形式可声明 roles、scopes、permissions 和 `check`。默认 `required: true`、`mode: "any"`；`mode` 用于同类要求中的匹配，不能把它理解为“角色、scope、权限与 check 任意一类通过即可”。`required: false` 但仍有非空 roles/scopes/permissions 或 `check` 时，匿名请求仍须被拒绝；空数组不构成授权要求。
 

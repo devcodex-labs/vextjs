@@ -272,6 +272,58 @@ export default {
 
 ---
 
+## `auth`
+
+`false | VextRouteAuthConfig` · Omitted by default.
+
+Set `middleware` to an enabled name from `middlewares`. The application
+supplies the verifier. Vext binds that middleware once per managed route,
+before the existing route Guard.
+
+```typescript
+import type { VextUserConfig } from "vextjs";
+
+export default {
+  middlewares: ["identity"],
+  auth: {
+    middleware: "identity",
+    routes: [
+      "/api/**",
+      "/account",
+      { path: "/orders/:id", methods: ["PATCH"] },
+    ],
+    exclude: [{ path: "/api/login", methods: ["POST"] }],
+  },
+} satisfies VextUserConfig;
+```
+
+Omit `routes` to protect all ordinary application routes. When present, it
+must be nonempty. Selectors use an exact registered template or a trailing
+`/**` that includes its prefix and descendants. `/api/**` includes `/api`
+and `/api/users`. `/api2` is outside that scope. Use the complete template,
+including file prefixes and named parameter segments like `:id`.
+A string selects all registered methods. An object can select any nonempty
+combination of GET, POST, PUT, PATCH, DELETE, HEAD and OPTIONS. Explicit
+HEAD entries are independent. Where an adapter uses the GET chain for an
+implicit HEAD, the request inherits the GET policy.
+
+For undeclared routes, the policy is the union of `routes` minus the union of
+`exclude`. A broad GET exclusion can remove an exact GET selection. An
+explicit route `auth` takes precedence, including outside `routes`. A
+route outside the selected range with no explicit declaration keeps its
+existing middleware and OpenAPI behavior. Omit `auth` or set it to `false`
+to use manual route authentication throughout.
+
+Configuration layers merge the object by field and replace each array in
+full. Use `exclude: []` to clear inherited exclusions and `routes: ["/**"]`
+to restore the full range. An object above an inherited `false` must specify
+`middleware` again. Unknown fields, an explicitly undefined selector list,
+and an unregistered or disabled identity middleware fail startup.
+
+See [Authentication and Security](/guide/security#default-route-authentication).
+
+---
+
 ## VextRateLimitConfig
 
 Global rate limiting uses `flex-rate-limit`. By default this middleware runs before authentication, so the example limits by IP. See the [Rate limiting guide](/guide/rate-limit) for the full flow.

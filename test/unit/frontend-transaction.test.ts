@@ -75,6 +75,37 @@ function snapshot(): Record<string, string> {
 }
 
 describe("complete frontend artifact transactions", () => {
+  it("requires static source evidence even when the development route manifest already permits prerendering", async () => {
+    const route = (declaration: string) => `
+      import { defineRoutes } from "vextjs";
+      export default defineRoutes((app) => {
+        app.get("/", { auth: ${declaration}, frontend: { mode: "static", page: "index" } },
+          (_req, res) => res.render("index"));
+      });
+    `;
+    const before = snapshot();
+    save("src/routes/index.ts", route("(() => false)()"));
+    const run = () =>
+      buildDevFrontendClient(root, true, () => {}, undefined, undefined, true);
+    await expect(run()).rejects.toThrow(
+      /static route GET \/ requires.*auth: false.*unknown/,
+    );
+    expect(snapshot()).toEqual(before);
+
+    save("src/routes/index.ts", route("false"));
+    const result = await run();
+    const manifest = JSON.parse(
+      fs.readFileSync(result.staticManifestPath!, "utf8"),
+    );
+    expect(manifest.artifacts).toEqual([
+      expect.objectContaining({
+        routePath: "/",
+        html: "index.html",
+        explicitPublicAuth: true,
+      }),
+    ]);
+  });
+
   it.each(["startup", "rebuild"])(
     "settles an in-flight %s transaction when shutdown arrives before size reporting",
     async (phase) => {

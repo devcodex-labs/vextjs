@@ -512,7 +512,9 @@ async function runApplication(
     );
 
     const collector =
-      openapiEnabled || frontendSeoRuntimeEnabled
+      openapiEnabled ||
+      frontendSeoRuntimeEnabled ||
+      (config.auth && frontendRuntimeConfig.enabled)
         ? new RouteMetadataCollector()
         : null;
 
@@ -525,6 +527,7 @@ async function runApplication(
           {
             middlewareDefs: middlewareRegistry,
             globalMiddlewares: internals!.getGlobalMiddlewares(),
+            openapiEnabled,
             sessionMiddleware: sessionRuntime.middleware,
             corsMiddleware,
             rootDir,
@@ -537,6 +540,9 @@ async function runApplication(
 
     registerFrontendSeoEndpoints(app, frontendRuntimeConfig, {
       existingRoutes: collector?.getRegisteredRoutes() ?? [],
+      publicStaticRouteIds: config.auth
+        ? collector?.getPublicStaticRouteIds()
+        : undefined,
     });
 
     // ── 步骤 ⑤+: 🆕 OpenAPI 文档生成 ─────────────────────
@@ -763,6 +769,9 @@ async function runApplication(
       mode: "production",
       config: config.frontend,
       fallbackHandler: notFoundHandler,
+      publicStaticRouteIds: config.auth
+        ? collector?.getPublicStaticRouteIds()
+        : undefined,
       onNotFound: async (req) => {
         await emitNotFoundRequestHooks(hooks, req);
       },

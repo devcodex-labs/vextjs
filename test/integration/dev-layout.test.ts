@@ -13,9 +13,11 @@ import {
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { pathToFileURL } from "node:url";
-import path from "node:path";
+import path, { dirname, join, relative } from "node:path";
 import { describe, expect, it } from "vitest";
 import { acquireProjectOwner } from "../../src/lib/project/owner.js";
+import { classifyChange } from "../../src/lib/dev/change-classifier.js";
+import { e2eRequest } from "../e2e/helpers.js";
 
 async function availablePort(): Promise<number> {
   const server = createServer();
@@ -957,4 +959,170 @@ describe("built dev worker with dynamic directory configuration", () => {
       });
     }
   }, 35_000);
+});
+
+it("refreshes identity, routes, policies, cache and OpenAPI across dev swaps and configuration restart", async () => {
+  const root = await mkdtemp(join(tmpdir(), "vext-auth-reload-"));
+  let worker: ChildProcess | undefined;
+  const startWorker = async (rootDir: string) => {
+    const child = fork(path.resolve("dist/lib/dev/dev-entry.js"), [], {
+      cwd: rootDir,
+      env: {
+        ...process.env,
+        NODE_ENV: "development",
+        VEXT_ROOT: rootDir,
+        VEXT_DEV_OWNER_REQUIRED: "0",
+      },
+      execArgv: [],
+    });
+    worker = child;
+    await Promise.race([
+      new Promise<void>((resolve) =>
+        child.on("message", (event) => {
+          if (
+            event &&
+            typeof event === "object" &&
+            "type" in event &&
+            event.type === "ready"
+          )
+            resolve();
+        }),
+      ),
+      once(child, "exit").then(([code]) => {
+        throw new Error(`Auth probe worker exited before readiness: ${code}`);
+      }),
+    ]);
+  };
+  const save = async (file: string, source: string) => {
+    const target = join(root, file);
+    await mkdir(dirname(target), { recursive: true });
+    await writeFile(target, source);
+    return target;
+  };
+  const config = (port: number, excluded = false) => `
+    export default {
+      adapter: "native", host: "127.0.0.1", port: ${port}, logger: { level: "silent" },
+      middlewares: ["identity"], openapi: { enabled: true },
+      auth: { middleware: "identity", ${excluded ? 'exclude: ["/item"]' : ""} }
+    };
+  `;
+  const identity = (label: string, source = "bearer") => `
+    import { auth, defineMiddleware } from "vextjs";
+    export default defineMiddleware(auth({ source: ${JSON.stringify(source)}, verify() {
+      return { subject: ${JSON.stringify(label)}, roles: ["member"] };
+    } }));
+  `;
+  const routes = (options: string, label: string, added = false) => `
+    import { defineRoutes } from "vextjs";
+    export default defineRoutes((app) => {
+      app.get("/item", ${options}, (req,res) => res.json({ who: req.auth.subject ?? null, label: ${JSON.stringify(label)} }));
+      ${added ? 'app.get("/added", {}, (_req,res) => res.json({ added: true }));' : ""}
+    });
+  `;
+
+  try {
+    const port = await availablePort();
+    await save(
+      "package.json",
+      '{"name":"route-auth-dev-probe","version":"0.0.0","type":"module"}',
+    );
+    await mkdir(join(root, "node_modules"));
+    await symlink(path.resolve("."), join(root, "node_modules/vextjs"), "dir");
+    const configFile = await save("src/config/default.mjs", config(port));
+    const identityFile = await save(
+      "src/middlewares/identity.mjs",
+      identity("first"),
+    );
+    const routeFile = await save(
+      "src/routes/index.mjs",
+      routes("{ cache: 60000 }", "one"),
+    );
+    await startWorker(root);
+    const request = (pathname: string, authorized = false) =>
+      e2eRequest(
+        `http://127.0.0.1:${port}${pathname}`,
+        authorized ? { headers: { Authorization: "Bearer synthetic" } } : {},
+      );
+    const openapi = async () => (await request("/openapi.json")).body;
+    const reload = (...files: string[]) =>
+      operation(
+        worker!,
+        "reload",
+        files.map((file) => ({
+          path: relative(root, file),
+          type: "modify" as const,
+        })),
+      );
+
+    expect((await request("/item")).status).toBe(401);
+    expect((await request("/item", true)).body).toMatchObject({
+      data: { who: "first", label: "one" },
+    });
+    expect((await request("/item", true)).headers["x-cache"]).toBe("HIT");
+    expect(await openapi()).toMatchObject({
+      paths: { "/item": { get: { security: [{ bearerAuth: [] }] } } },
+    });
+
+    await save("src/middlewares/identity.mjs", identity("second"));
+    await save(
+      "src/routes/index.mjs",
+      routes("{ auth: false, cache: 60000 }", "two", true),
+    );
+    const swapped = await reload(identityFile, routeFile);
+    expect(swapped.success, swapped.error).toBe(true);
+    expect((await request("/item", true)).body).toMatchObject({
+      data: { who: null, label: "two" },
+    });
+    expect((await request("/added")).status).toBe(401);
+    expect((await request("/added", true)).status).toBe(200);
+    expect(await openapi()).toMatchObject({
+      paths: { "/item": { get: { security: [] } } },
+    });
+
+    await save(
+      "src/routes/index.mjs",
+      routes('{ auth: { roles: ["admin"] }, cache: 60000 }', "three"),
+    );
+    expect(await reload(routeFile)).toMatchObject({ success: true });
+    expect((await request("/item")).status).toBe(401);
+    expect((await request("/item", true)).status).toBe(403);
+    expect((await request("/added", true)).status).toBe(404);
+    expect(await openapi()).not.toHaveProperty(["paths", "/added"]);
+
+    await save("src/middlewares/identity.mjs", identity("rejected", "apiKey"));
+    expect(await reload(identityFile)).toMatchObject({
+      success: false,
+      requestedColdRestart: true,
+    });
+    expect((await request("/item", true)).status).toBe(403);
+    expect(await openapi()).toMatchObject({
+      paths: { "/item": { get: { security: [{ bearerAuth: [] }] } } },
+    });
+
+    await save("src/middlewares/identity.mjs", identity("second"));
+    await save("src/routes/index.mjs", routes("{ cache: 60000 }", "recovered"));
+    if (worker) await stopWorker(worker);
+    worker = undefined;
+    await startWorker(root);
+    expect((await request("/item", true)).body).toMatchObject({
+      data: { who: "second", label: "recovered" },
+    });
+
+    await writeFile(configFile, config(port, true));
+    expect(classifyChange(relative(root, configFile))).toMatchObject({
+      action: "cold",
+    });
+    if (worker) await stopWorker(worker);
+    worker = undefined;
+    await startWorker(root);
+    expect((await request("/item")).body).toMatchObject({
+      data: { who: null, label: "recovered" },
+    });
+    expect(await openapi()).toMatchObject({
+      paths: { "/item": { get: { security: [] } } },
+    });
+  } finally {
+    if (worker) await stopWorker(worker);
+    await rm(root, { recursive: true, force: true });
+  }
 });

@@ -2910,11 +2910,15 @@ export const VEXT_DOCS_APP_JS: string = `
     return state.spec && Array.isArray(state.spec.security) ? state.spec.security : [];
   };
 
+  const allowsAnonymous = (requirements) => requirements.some(
+    (requirement) => requirement && Object.keys(requirement).length === 0
+  );
+
   const describeOperationSecurity = (operation) => {
     if (operation && Array.isArray(operation.security) && operation.security.length === 0) return "no auth";
     const requirements = getOperationSecurity(operation);
     const names = Array.from(new Set(requirements.flatMap((requirement) => Object.keys(requirement || {}))));
-    return names.length > 0 ? "auth: " + names.join(", ") : "";
+    return names.length > 0 ? (allowsAnonymous(requirements) ? "optional auth: " : "auth: ") + names.join(", ") : "";
   };
 
   const getAuthRequirementNames = (operation) => (
@@ -3012,7 +3016,7 @@ export const VEXT_DOCS_APP_JS: string = `
     const schemes = getSecuritySchemes();
     const names = getAuthRequirementNames(operation);
     if (names.length === 0) return ["No auth scheme is attached to this operation."];
-    const lines = [];
+    const lines = allowsAnonymous(getOperationSecurity(operation)) ? ["This operation also accepts anonymous requests."] : [];
     for (const name of names) {
       const scheme = schemes[name];
       const configured = state.auth[name] || readStoredAuth(name) ? "configured" : "not configured";

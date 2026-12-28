@@ -87,7 +87,10 @@ import type { VextInternalHooks } from "../../types/hooks.js";
 import type { VextMiddleware } from "../../types/middleware.js";
 import type { VextServerHandle } from "../../types/adapter.js";
 import type { FileChangeInfo } from "./file-watcher.js";
-import type { BuiltinMiddlewareCreators } from "./route-reloader.js";
+import type {
+  BuiltinMiddlewareCreators,
+  MiddlewareRegistry as ReloadMiddlewareRegistry,
+} from "./route-reloader.js";
 import { printReadyLog } from "../utils/network.js";
 import {
   normalizePortConflictStrategy,
@@ -689,6 +692,7 @@ async function devBootstrapOwned(
         {
           middlewareDefs: middlewareRegistry,
           globalMiddlewares: internals!.getGlobalMiddlewares(),
+          openapiEnabled,
           sessionMiddleware: sessionRuntime.middleware,
           corsMiddleware,
           rootDir: projectRoot,
@@ -718,6 +722,7 @@ async function devBootstrapOwned(
         assertStartupActive,
         assertStartupActive,
         shutdownSignal,
+        Boolean(config.auth),
       ),
     );
     assertStartupActive();
@@ -732,6 +737,9 @@ async function devBootstrapOwned(
 
     registerFrontendSeoEndpoints(app, frontendRuntimeConfig, {
       existingRoutes: collector.getRegisteredRoutes(),
+      publicStaticRouteIds: config.auth
+        ? collector.getPublicStaticRouteIds()
+        : undefined,
     });
 
     if (openapiEnabled) {
@@ -965,6 +973,9 @@ async function devBootstrapOwned(
       withSecurityHeadersErrorHandler(errorHandler, config.securityHeaders),
     );
     const frontendNotFoundHandler = createFrontendNotFoundHandler({
+      publicStaticRouteIds: config.auth
+        ? collector.getPublicStaticRouteIds()
+        : undefined,
       rootDir: projectRoot,
       mode: "development",
       config: config.frontend,
@@ -1175,7 +1186,25 @@ async function devBootstrapOwned(
       logger: app.logger,
       resolveAdapter: resolveAdapter as any,
       loadRoutes: loadRoutes as any,
-      loadMiddlewares: loadMiddlewares as any,
+      loadMiddlewares: async (
+        directory,
+        _declarations,
+        _logger,
+        lifecycleLevel,
+        rootDir,
+      ) => {
+        const registry = await loadMiddlewares(
+          directory,
+          config.middlewares,
+          app.logger,
+          lifecycleLevel,
+          rootDir,
+          undefined,
+          config.auth ? config.auth.middleware : undefined,
+        );
+        // The reload adapter describes the same registry with reduced types.
+        return registry as unknown as ReloadMiddlewareRegistry;
+      },
       createErrorHandler: ((responseConfig: Record<string, unknown>) =>
         withSecurityHeadersErrorHandler(
           createErrorHandler(
@@ -1190,9 +1219,12 @@ async function devBootstrapOwned(
           ),
           (app.config as any).securityHeaders,
         )) as any,
-      createNotFoundHandler: (() =>
+      createNotFoundHandler: ((
+        publicStaticRouteIds: ReadonlySet<string> | undefined,
+      ) =>
         withSecurityHeadersNotFoundHandler(
           createFrontendNotFoundHandler({
+            publicStaticRouteIds,
             rootDir: projectRoot,
             mode: "development",
             config: config.frontend,
@@ -1322,6 +1354,7 @@ async function devBootstrapOwned(
           assertActive,
           assertActive,
           signal,
+          Boolean(config.auth),
         );
         signal.throwIfAborted();
         frontendRuntimeConfig = result.config;

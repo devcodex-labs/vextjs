@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { readdir, stat } from "node:fs/promises";
 import { join } from "node:path";
 import type { VextApp, RouteOptions, VextCorsConfig } from "../types/app.js";
@@ -13,7 +14,9 @@ import { buildValidateMiddleware } from "./validate-middleware.js";
 import type { MiddlewareRegistry } from "./middleware-loader.js";
 import { resolveModuleDefault } from "./interop.js";
 import {
+  getOwnRegistryEntry,
   resolveMiddlewares,
+  resolveMiddleware,
   validateMiddlewareRefs,
 } from "./middleware-loader.js";
 import {
@@ -21,11 +24,16 @@ import {
   buildRouteCacheMiddleware,
 } from "./middlewares/route-cache.js";
 import { buildFrontendFreshnessMiddleware } from "./middlewares/frontend-freshness.js";
-import { buildRouteAuthGuardMiddleware } from "./auth.js";
+import {
+  buildRouteAuthGuardMiddleware,
+  inspectAuthMiddleware,
+} from "./auth.js";
+import { compileRouteAuthPolicy } from "./route-auth-policy.js";
 import { createRouteMultipartMiddleware } from "./middlewares/body-parser.js";
 import { createRouteTimeoutMiddleware } from "./middlewares/route-timeout.js";
 import { waitForResponseSend } from "./response-hooks.js";
 import { prepareRouteResponseSerializers } from "./response-serializer.js";
+import { projectManagedSecurity } from "./openapi/managed-security.js";
 import type { RouteMetadataCollector } from "./openapi/collector.js";
 import { pathToFileURL } from "node:url";
 import type { VextInternalHooks, VextRouteHookInfo } from "../types/hooks.js";
@@ -103,6 +111,9 @@ export interface LoadRoutesOptions {
 
   /** 全局中间件列表（插件通过 app.use() 注册的） */
   globalMiddlewares: VextMiddleware[];
+
+  /** Collectors may also be used for SEO and dev manifests without publishing OpenAPI. */
+  openapiEnabled?: boolean;
 
   /** 应用级 Session Runtime middleware，供全局关闭时的 route opt-in 复用。 */
   sessionMiddleware?: VextMiddleware;
@@ -223,6 +234,30 @@ export async function loadRoutes(
   const hooks = app.hooks as VextInternalHooks;
   // ── 规范化 middlewareDefs（兼容 Phase 0 的 Map 和 Phase 1 的 Registry）──
   const registry = normalizeMiddlewareDefs(options.middlewareDefs);
+  const authPolicy = compileRouteAuthPolicy(app.config.auth, (message) =>
+    app.logger.warn(`[vextjs] ${message}`),
+  );
+  const identityName = authPolicy?.middleware;
+  if (identityName !== undefined) {
+    const identity = getOwnRegistryEntry(registry, identityName);
+    if (
+      !identity ||
+      identity.disabled ||
+      typeof identity.handler !== "function"
+    ) {
+      throw new Error(
+        `[vextjs] config.auth.middleware "${identityName}" must name an enabled registered middleware.`,
+      );
+    }
+    if (
+      identity.kind === "middleware" &&
+      options.globalMiddlewares.includes(identity.handler as VextMiddleware)
+    ) {
+      throw new Error(
+        `[vextjs] config.auth.middleware "${identityName}" is also globally mounted with app.use(). Remove the global binding.`,
+      );
+    }
+  }
 
   // 缺失的根路由目录也算成功完成一次空扫描。
   const dirExists = await directoryExists(routesDir);
@@ -248,22 +283,11 @@ export async function loadRoutes(
   routeEntries.sort(compareRouteEntries);
 
   // ── 6. 逐个加载、收集、预校验 ─────────────────────────────
-  const allRouteDefs: Array<{
-    routes: Array<{
-      method: string;
-      path: string;
-      options: { middlewares?: Array<string | { name: string }> };
-    }>;
-    sourceFile: string;
-  }> = [];
+  const allRouteDefs: Array<{ routes: ResolvedRoute[]; sourceFile: string }> =
+    [];
 
   // 重复路由检测：'METHOD /path' → sourceFile
   const registeredRoutes = new Map<string, string>();
-  const loadedDefinitions: Array<{
-    routeDefinition: RouteDefinition;
-    entry: RouteEntry;
-  }> = [];
-
   for (const entry of routeEntries) {
     const routeDefinition = await loadRouteFile(
       entry.filePath,
@@ -275,12 +299,9 @@ export async function loadRoutes(
     if (!routeDefinition) {
       continue;
     }
-
-    // 设置来源文件路径（用于错误信息）
     routeDefinition.sourceFile = entry.filePath;
 
-    // ── 6.1 重复路由检测 ─────────────────────────────────
-    for (const route of routeDefinition.routes) {
+    const routes = routeDefinition.routes.map((route): ResolvedRoute => {
       const fullPath = normalizeRegisteredRoutePath(entry.prefix, route.path);
       const routeKey = createCanonicalRouteIdentity(route.method, fullPath);
       const existingFile = registeredRoutes.get(routeKey);
@@ -293,35 +314,83 @@ export async function loadRoutes(
             `         Rename the route or use a different path/method.`,
         );
       }
-
       registeredRoutes.set(routeKey, entry.filePath);
-    }
 
-    // 收集用于后续统一验证
-    allRouteDefs.push({
-      routes: routeDefinition.routes.map((r) => ({
-        method: r.method,
-        path: normalizeRegisteredRoutePath(entry.prefix, r.path),
-        options: r.options ?? {},
-      })),
-      sourceFile: entry.filePath,
+      const routeOptions = route.options ?? {};
+      const effectiveAuth = authPolicy?.resolve(
+        route.method,
+        fullPath,
+        routeOptions.auth,
+      );
+      const resolved = { ...route, path: fullPath, options: routeOptions };
+      if (effectiveAuth === undefined || identityName === undefined)
+        return resolved;
+
+      const matchingRefs = (routeOptions.middlewares ?? []).flatMap(
+        (ref, index) =>
+          (typeof ref === "string" ? ref : ref.name) === identityName
+            ? [index]
+            : [],
+      );
+      if (
+        matchingRefs.length > 1 ||
+        (effectiveAuth === false && matchingRefs.length)
+      ) {
+        throw new Error(
+          `[vextjs] ${routeKey} (${entry.filePath}) has conflicting config.auth.middleware "${identityName}" references at middlewares[${matchingRefs.join("], middlewares[")}].`,
+        );
+      }
+
+      const autoBind = effectiveAuth !== false && matchingRefs.length === 0;
+      // Keep the same effective options object for serializers, hooks, the adapter and docs.
+      resolved.options = autoBind
+        ? {
+            ...routeOptions,
+            auth: effectiveAuth,
+            middlewares: [identityName, ...(routeOptions.middlewares ?? [])],
+          }
+        : effectiveAuth === routeOptions.auth
+          ? routeOptions
+          : { ...routeOptions, auth: effectiveAuth };
+      if (effectiveAuth === false)
+        return {
+          ...resolved,
+          managedAuth: true,
+          explicitPublicStatic:
+            routeOptions.auth === false &&
+            routeOptions.frontend?.mode === "static",
+        };
+      return {
+        ...resolved,
+        managedAuth: true,
+        identity: { name: identityName, index: matchingRefs[0] ?? 0 },
+      };
     });
-    loadedDefinitions.push({ routeDefinition, entry });
+    allRouteDefs.push({ routes, sourceFile: entry.filePath });
   }
 
-  // ── 7. 启动时统一验证所有路由的中间件引用 ─────────────────
+  authPolicy?.reportDiagnostics();
+  // Validate all references and construct every chain before mutating the adapter.
   validateMiddlewareRefs(allRouteDefs, registry);
-
-  // ── 8. 先构建完整注册计划，全部成功后才写入 adapter / manifest ─────
-  const routeRegistrations = loadedDefinitions.flatMap(
-    ({ routeDefinition, entry }) =>
-      prepareRouteDefinitionRegistrations(
-        routeDefinition,
-        app,
-        entry.prefix,
-        registry,
-        options,
-      ),
+  const openapiEnabled =
+    options.openapiEnabled ??
+    (collector != null && app.config.openapi?.enabled !== false);
+  // Isolate the replacement's cache keys from requests still running the previous chain.
+  const cacheGeneration =
+    authPolicy &&
+    (options.frontendMode === "development" || options.freshImports)
+      ? randomUUID()
+      : undefined;
+  const routeRegistrations = allRouteDefs.flatMap(({ routes, sourceFile }) =>
+    prepareRouteRegistrations(
+      routes,
+      sourceFile,
+      app,
+      registry,
+      options,
+      openapiEnabled,
+      cacheGeneration,
+    ),
   );
   routeRegistrations.sort((a, b) => {
     const priority = compareRoutePriority(a, b);
@@ -343,6 +412,8 @@ export async function loadRoutes(
         registration.routeOptions,
         registration.sourceFile,
         registration.handler,
+        registration.managedSecurity,
+        registration.explicitPublicStatic,
       );
     }
   }
@@ -356,8 +427,7 @@ export async function loadRoutes(
       routes.map((route) => ({
         method: route.method,
         path: route.path,
-        options:
-          route.options as unknown as import("../types/app.js").RouteOptions,
+        options: route.options,
         sourceFile,
       })),
     ),
@@ -367,40 +437,21 @@ export async function loadRoutes(
 
 // ── 路由注册（含中间件解析 + validate 构建）──────────────────
 
-/**
- * registerRouteDefinition — 将一个 RouteDefinition 的所有路由注册到 adapter
- *
- * 对每条路由：
- *   1. 拼接完整路径：fullPath = prefix + route.path
- *   2. 从 MiddlewareRegistry 解析路由级中间件引用 → VextMiddleware[]
- *   3. 构建 validate 中间件（若有 options.validate）
- *   4. 将 handler 包装为 VextMiddleware（执行链的最后一环）
- *   5. 组装执行链：[...routeMiddlewares, validateMiddleware?, handlerMiddleware]
- *   6. adapter.registerRoute(method, fullPath, chain)
- *
- * 注意：全局中间件由 adapter 内部拼接（registerMiddleware 已收集），
- * 这里只处理路由级链。
- *
- * @param routeDef          RouteDefinition 对象
- * @param app               VextApp 实例
- * @param prefix            文件路径推导出的路由前缀
- * @param registry          已加载的中间件注册表
- * @param _globalMiddlewares 全局中间件列表（当前由 adapter 内部处理，预留参数）
- */
-function prepareRouteDefinitionRegistrations(
-  routeDef: RouteDefinition,
+/** Prepare every standard route chain for a file without registering it yet. */
+function prepareRouteRegistrations(
+  routes: ResolvedRoute[],
+  sourceFile: string,
   app: VextApp,
-  prefix: string,
   registry: MiddlewareRegistry,
   options: LoadRoutesOptions,
+  openapiEnabled: boolean,
+  cacheGeneration: string | undefined,
 ): PreparedRouteRegistration[] {
   const hooks = app.hooks as VextInternalHooks;
   const registrations: PreparedRouteRegistration[] = [];
 
-  for (const [index, route] of routeDef.routes.entries()) {
-    // ── 1. 拼接完整路径 ──────────────────────────────────
-    const fullPath = normalizeRegisteredRoutePath(prefix, route.path);
-    const routeOptions = route.options ?? {};
+  for (const [index, route] of routes.entries()) {
+    const { path: fullPath, options: routeOptions } = route;
     const routeCorsOverride = routeOptions.override?.cors;
     if (routeCorsOverride) {
       assertCorsCredentialPolicy(
@@ -414,49 +465,80 @@ function prepareRouteDefinitionRegistrations(
     prepareRouteResponseSerializers(routeOptions, {
       method: route.method,
       path: fullPath,
-      sourceFile: routeDef.sourceFile,
+      sourceFile,
     });
     const routeInfo: VextRouteHookInfo = {
       method: route.method.toUpperCase(),
       path: fullPath,
       options: routeOptions,
-      sourceFile: routeDef.sourceFile,
+      sourceFile,
     };
 
     // ── 2. 解析路由级中间件引用 ─────────────────────────
     const routeMiddlewares: VextMiddleware[] = [];
 
-    if (route.options?.middlewares && route.options.middlewares.length > 0) {
-      const resolved = resolveMiddlewares(
-        route.options.middlewares as Array<
-          string | { name: string; options?: Record<string, unknown> }
-        >,
-        registry,
-      );
-      routeMiddlewares.push(...resolved);
+    let identitySource: ReturnType<typeof inspectAuthMiddleware> | undefined;
+    const refs = routeOptions.middlewares as
+      | Parameters<typeof resolveMiddlewares>[0]
+      | undefined;
+    if (refs?.length) {
+      if (route.identity) {
+        const identity = route.identity;
+        for (const [refIndex, ref] of refs.entries()) {
+          if (refIndex !== identity.index) {
+            routeMiddlewares.push(resolveMiddleware(ref, registry));
+            continue;
+          }
+          const label = `${route.method.toUpperCase()} ${fullPath} (${sourceFile}) config.auth.middleware "${identity.name}"`;
+          let middleware: VextMiddleware;
+          try {
+            middleware = resolveMiddleware(ref, registry);
+          } catch (error) {
+            throw new Error(`[vextjs] ${label} could not be resolved.`, {
+              cause: error,
+            });
+          }
+          if (typeof middleware !== "function") {
+            throw new Error(
+              `[vextjs] ${label} factory must return a middleware function.`,
+            );
+          }
+          if (options.globalMiddlewares.includes(middleware)) {
+            throw new Error(
+              `[vextjs] ${label} is also globally mounted with app.use().`,
+            );
+          }
+          identitySource = inspectAuthMiddleware(middleware);
+          if (identitySource?.hasVerify === false) {
+            throw new Error(`[vextjs] ${label} requires a verify function.`);
+          }
+          routeMiddlewares.push(middleware);
+        }
+      } else {
+        routeMiddlewares.push(...resolveMiddlewares(refs, registry));
+      }
     }
 
     // ── 2.5 auth guard + auth/cache 安全警告 ─────────────
-    const authGuard = buildRouteAuthGuardMiddleware(route.options?.auth);
+    const authGuard = buildRouteAuthGuardMiddleware(routeOptions.auth);
     if (authGuard) {
       routeMiddlewares.push(authGuard);
     }
 
-    if (route.options?.cache) {
+    const cacheOpts = normalizeCacheOptions(
+      routeOptions.cache,
+      app.config.cache?.defaultTtl,
+    );
+    if (cacheOpts && !route.managedAuth) {
       const hasRouteAuth =
-        route.options.auth !== undefined && route.options.auth !== false;
+        routeOptions.auth !== undefined && routeOptions.auth !== false;
       const hasLegacyAuth = Boolean(
-        route.options.middlewares?.some((m) =>
+        routeOptions.middlewares?.some((m) =>
           (typeof m === "string" ? m : m.name).toLowerCase().includes("auth"),
         ),
       );
-      const cacheOpts = normalizeCacheOptions(
-        route.options.cache,
-        app.config.cache?.defaultTtl,
-      );
       if (
         (hasRouteAuth || hasLegacyAuth) &&
-        cacheOpts &&
         !cacheOpts.partitionKey &&
         !cacheOpts.allowAuthorizationCache
       ) {
@@ -468,16 +550,28 @@ function prepareRouteDefinitionRegistrations(
       }
     }
 
+    const authCacheNamespace =
+      route.managedAuth && (cacheOpts || routeOptions.frontend)
+        ? JSON.stringify([
+            "route-auth",
+            cacheGeneration ?? null,
+            createCanonicalRouteIdentity(route.method, fullPath),
+            route.identity?.name ?? null,
+          ])
+        : undefined;
+
     // ── 2.6 构建路由级响应缓存中间件 ──────────────────────
     if (app.config.cache?.enabled !== false) {
-      const cacheOpts = normalizeCacheOptions(
-        route.options?.cache,
-        app.config.cache?.defaultTtl,
-      );
       const cacheMiddleware = buildRouteCacheMiddleware(
         cacheOpts,
         () => app.cache._getResponseCache(),
         hooks,
+        authCacheNamespace
+          ? {
+              namespace: authCacheNamespace,
+              privateResponse: route.identity !== undefined,
+            }
+          : undefined,
       );
       if (cacheMiddleware) {
         routeMiddlewares.push(cacheMiddleware);
@@ -490,10 +584,11 @@ function prepareRouteDefinitionRegistrations(
     // It owns only public page render payloads; non-render responses fall
     // through unchanged.
     const frontendFreshnessMiddleware = buildFrontendFreshnessMiddleware(
-      route.options,
+      routeOptions,
       {
         rootDir: options.rootDir ?? process.cwd(),
         config: app.config.frontend,
+        cacheNamespace: authCacheNamespace,
         mode:
           options.frontendMode ??
           (process.env.NODE_ENV === "production"
@@ -514,12 +609,11 @@ function prepareRouteDefinitionRegistrations(
     //   - 若全局未解析：用合并配置（路由级覆盖全局默认值）解析 multipart
     //
     if (
-      (route.options as { multipart?: { enabled?: boolean } })?.multipart
+      (routeOptions as { multipart?: { enabled?: boolean } })?.multipart
         ?.enabled === true
     ) {
       const routeMultipartMW = createRouteMultipartMiddleware(
-        route.options
-          .multipart as import("../types/app.js").MultipartRouteConfig,
+        routeOptions.multipart as import("../types/app.js").MultipartRouteConfig,
         app.config.multipart,
         app.config.bodyParser,
       );
@@ -527,12 +621,12 @@ function prepareRouteDefinitionRegistrations(
     }
 
     const builtinRouteMiddlewares: VextMiddleware[] = [];
-    const routeTimeout = resolveRouteTimeout(route.options);
+    const routeTimeout = resolveRouteTimeout(routeOptions);
     if (routeTimeout !== undefined && routeTimeout !== false) {
       builtinRouteMiddlewares.push(createRouteTimeoutMiddleware(routeTimeout));
     }
 
-    const routeCors = route.options?.override?.cors;
+    const routeCors = routeOptions.override?.cors;
     if (
       app.config.cors?.enabled === false &&
       routeCors?.enabled !== false &&
@@ -541,7 +635,7 @@ function prepareRouteDefinitionRegistrations(
       builtinRouteMiddlewares.push(options.corsMiddleware);
     }
 
-    const routeSession = route.options?.session;
+    const routeSession = routeOptions.session;
     if (
       app.config.session?.enabled !== true &&
       routeSession !== undefined &&
@@ -558,12 +652,12 @@ function prepareRouteDefinitionRegistrations(
 
     // ── 3. 构建 validate 中间件（Phase 1 升级）──────────
     //
-    // 当 route.options.validate 存在时，通过 buildValidateMiddleware()
+    // 当 routeOptions.validate 存在时，通过 buildValidateMiddleware()
     // 在启动时预编译 schema，生成校验中间件。
     // 校验中间件插入到路由级中间件之后、handler 之前。
     //
     const validateMiddleware = buildValidateMiddleware(
-      route.options?.validate as
+      routeOptions.validate as
         | import("./validate-middleware.js").ValidateConfig
         | undefined,
       () => app.getValidator(),
@@ -610,9 +704,24 @@ function prepareRouteDefinitionRegistrations(
       path: fullPath,
       chain,
       routeOptions,
-      sourceFile: routeDef.sourceFile,
+      sourceFile,
       handler: route.handler,
       order: index,
+      ...(route.explicitPublicStatic ? { explicitPublicStatic: true } : {}),
+      ...(openapiEnabled && route.managedAuth && !routeOptions.docs?.hidden
+        ? {
+            managedSecurity: projectManagedSecurity(
+              routeOptions,
+              route.identity && {
+                name: route.identity.name,
+                source: identitySource?.source,
+              },
+              app.config.openapi ?? {},
+              `${route.method.toUpperCase()} ${fullPath} (${sourceFile})`,
+              (message) => app.logger.warn(message),
+            ),
+          }
+        : {}),
     });
   }
 
@@ -626,11 +735,23 @@ interface RouteEntry {
   prefix: string;
 }
 
+interface ResolvedRoute {
+  method: string;
+  path: string;
+  options: RouteOptions;
+  handler: VextHandler;
+  managedAuth?: true;
+  explicitPublicStatic?: boolean;
+  identity?: { name: string; index: number };
+}
+
 interface PreparedRouteRegistration {
   method: string;
   path: string;
   chain: VextMiddleware[];
   routeOptions: RouteOptions;
+  managedSecurity?: Array<Record<string, string[]>>;
+  explicitPublicStatic?: boolean;
   sourceFile: string;
   handler: import("../types/middleware.js").VextHandler;
   order: number;

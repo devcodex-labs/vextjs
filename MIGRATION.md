@@ -303,3 +303,25 @@ required by Vext.
 stable upstream dependencies, a clean `main` worktree, `changelogs/v1.0.0.md`,
 and identity-bound external consumer evidence at
 `release/v1-external-validation.json`.
+
+## Adopting default route authentication
+
+Before upgrading to VextJS 2.3.0, audit any application-owned top-level
+`auth` setting and matching `VextConfig` augmentation. Move those settings
+to another application-owned key. Register the identity middleware under
+`middlewares`, then set `auth.middleware` to
+that name. Remove a global binding of the same function. Existing named
+route references retain their position and factory arguments.
+
+For an API service, omit `auth.routes` and exclude exact public operations
+such as health checks and login. In full-stack apps, list the API and SSR
+templates that need protection, including separate GET, POST and explicit HEAD
+entries where applicable. Use `auth: false` on a source route before publishing
+its prerendered HTML or page JSON. Use dynamic rendering when making a former
+public page private, rebuild, and withdraw any previous public deployment
+artifacts. Keep manually registered adapter routes under their own controls.
+
+Compare anonymous, expired, authenticated and unauthorized traffic, then
+check caches, browser navigation and OpenAPI. A rollback needs the verified
+previous source and configuration together if the migration removed manual
+route guards.

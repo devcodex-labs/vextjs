@@ -274,6 +274,51 @@ export default {
 
 ---
 
+## `auth`
+
+`false | VextRouteAuthConfig`，默认省略。
+
+将 `middleware` 设为 `middlewares` 中已启用的名称。应用提供身份验证器，
+Vext 在受管路由上绑定一次身份中间件，再执行原生 Guard。
+
+```typescript
+import type { VextUserConfig } from "vextjs";
+
+export default {
+  middlewares: ["identity"],
+  auth: {
+    middleware: "identity",
+    routes: [
+      "/api/**",
+      "/account",
+      { path: "/orders/:id", methods: ["PATCH"] },
+    ],
+    exclude: [{ path: "/api/login", methods: ["POST"] }],
+  },
+} satisfies VextUserConfig;
+```
+
+省略 `routes` 保护全部普通应用路由。填写时至少提供一个选择器。选择器使用精确
+注册模板，或使用末尾的 `/**` 选择前缀自身与后代。`/api/**` 覆盖 `/api`
+和 `/api/users`，`/api2` 在范围外。请使用含文件前缀的完整模板和 `:id`
+这样的命名参数。字符串选择所有已注册方法。对象可以选择 GET、POST、PUT、PATCH、
+DELETE、HEAD、OPTIONS 中至少一种。显式 HEAD 单独计算，Adapter 复用 GET 链处理的
+隐式 HEAD 则继承 GET 策略。
+
+对未声明鉴权的路由，先对 `routes` 取并集，再扣除 `exclude` 的并集。
+宽范围 GET 排除可以扣除精确 GET 选择。显式路由 `auth` 始终优先，
+范围外无声明的路由沿用自身中间件和 OpenAPI 行为。省略顶层 `auth` 或将其设为
+`false`，继续使用手动路由鉴权。
+
+配置分层按字段合并对象，每个数组整体替换。`exclude: []` 清空继承的豁免，
+`routes: ["/**"]` 恢复全范围。在 `false` 上覆盖新对象时需重新填写
+`middleware`。未知字段、显式传入 undefined 的选择器数组及未注册或禁用的
+身份中间件都会导致启动失败。
+
+详见[认证与安全](/zh/guide/security#默认路由鉴权)。
+
+---
+
 ## VextRateLimitConfig
 
 全局速率限制配置，基于 flex-rate-limit。默认在认证中间件之前执行，因此此例按 IP 限流；完整流程见[请求限流](/zh/guide/rate-limit)。

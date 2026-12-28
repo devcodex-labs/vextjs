@@ -25,6 +25,7 @@ export interface CreateFrontendFreshnessMiddlewareOptions {
   rootDir: string;
   config: VextFrontendUserConfig | undefined;
   mode: VextFrontendMode;
+  cacheNamespace?: string;
 }
 
 /**
@@ -58,7 +59,9 @@ export function buildFrontendFreshnessMiddleware(
     const key = createRequestKey(
       req,
       freshness,
-      identity.buildId,
+      options.cacheNamespace
+        ? JSON.stringify([identity.buildId, options.cacheNamespace])
+        : identity.buildId,
       locale.locale,
     );
     const read = await store.read(key);

@@ -32,13 +32,13 @@ const routeDefinitionInternals = new WeakMap<
  *
  * 提供路由收集模式：用户在 factory 回调中调用 app.get/post/... 注册路由，
  * 实际并不直接注册到 adapter，而是收集到 routes 数组中。
- * 后续由 router-loader 调用 routeDef.register() 统一注册到底层适配器。
+ * 标准加载器准备完整应用路由链后注册到底层适配器。
  *
  * 设计说明：
  *   - factory 接收以真实 VextApp 为能力来源的可关闭 facade
  *   - facade 的 app.get/post/... 指向 collector，真实 app 方法保持不变
  *   - 返回 RouteDefinition { routes, sourceFile, register }
- *   - register() 负责拼接前缀、组装中间件链、注册到 adapter
+ *   - register() 是手工注册接口，由调用方负责配置与鉴权
  *
  * 执行流程：
  *   1. defineRoutes(factory) 被调用
@@ -46,7 +46,7 @@ const routeDefinitionInternals = new WeakMap<
  *   3. router-loader 传入真实 app 执行 factory(app)
  *   4. 临时 HTTP 方法 collector 将每条路由推入 routes 数组
  *   5. 返回 RouteDefinition
- *   6. 稍后 router-loader 调用 routeDef.register(adapter, prefix, ...)
+ *   6. router-loader 统一校验、准备并注册应用路由
  *
  * @param factory 路由工厂函数，接收真实 app 并在其上注册路由
  * @returns RouteDefinition 对象

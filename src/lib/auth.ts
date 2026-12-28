@@ -13,6 +13,25 @@ import type {
 } from "../types/auth.js";
 import { requestContext } from "./request-context.js";
 
+// Installed CommonJS middleware and the ESM route loader share this marker.
+const AUTH_MIDDLEWARE_INFO = Symbol.for("vextjs.authMiddlewareInfo");
+
+interface AuthMiddlewareInfo {
+  source: VextAuthSource;
+  hasVerify: boolean;
+}
+
+/** Metadata only for instances created by the built-in identity middleware. */
+export function inspectAuthMiddleware(
+  middleware: VextMiddleware,
+): AuthMiddlewareInfo | undefined {
+  const describe = Object.getOwnPropertyDescriptor(
+    middleware,
+    AUTH_MIDDLEWARE_INFO,
+  )?.value;
+  return typeof describe === "function" ? describe() : undefined;
+}
+
 type AuthRouteOption = false | true | VextAuthRequirement | undefined;
 
 interface CredentialReadResult {
@@ -128,7 +147,7 @@ export function createAuthMiddleware(
   const source = options.source ?? "bearer";
   const defaults = { scheme: source, provider: options.provider };
 
-  return async (req, _res, next) => {
+  const middleware: VextMiddleware = async (req, _res, next) => {
     if (typeof options.verify !== "function") {
       throwAuthError(
         "AUTH_CONFIG_ERROR",
@@ -170,6 +189,13 @@ export function createAuthMiddleware(
     setRequestAuth(req, createAuthContext(result, defaults));
     await next();
   };
+  Object.defineProperty(middleware, AUTH_MIDDLEWARE_INFO, {
+    value: (): AuthMiddlewareInfo => ({
+      source,
+      hasVerify: typeof options.verify === "function",
+    }),
+  });
+  return middleware;
 }
 
 export const auth = createAuthMiddleware;
@@ -216,10 +242,7 @@ export async function assertRouteAuth(
     );
   }
 
-  const hasAuthorizationRule = hasAuthorizationRules(requirement);
-  const requiresAuth = requirement.required !== false || hasAuthorizationRule;
-
-  if (requiresAuth && !authContext.isAuthenticated) {
+  if (requiresRouteAuth(requirement) && !authContext.isAuthenticated) {
     throwAuthError("AUTH_REQUIRED", "Authentication required", 401);
   }
 
@@ -272,13 +295,8 @@ export function authRequirementToOpenApiSecurity(
   const requirement = normalizeAuthRequirement(value);
   if (!requirement) return [];
 
-  const hasAuthorizationRule = hasAuthorizationRules(requirement);
   const hasExplicitSecurity = requirement.security !== undefined;
-  if (
-    requirement.required === false &&
-    !hasAuthorizationRule &&
-    !hasExplicitSecurity
-  ) {
+  if (!requiresRouteAuth(requirement) && !hasExplicitSecurity) {
     return [];
   }
 
@@ -434,8 +452,9 @@ function hasItems<T>(value: T[] | undefined): value is T[] {
   return Array.isArray(value) && value.length > 0;
 }
 
-function hasAuthorizationRules(requirement: VextAuthRequirement): boolean {
+export function requiresRouteAuth(requirement: VextAuthRequirement): boolean {
   return (
+    requirement.required !== false ||
     hasItems(requirement.roles) ||
     hasItems(requirement.scopes) ||
     hasItems(requirement.permissions) ||

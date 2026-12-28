@@ -10,7 +10,7 @@ For a first integration, follow the complete [Authentication and Security Guide]
 
 ### VEXT-SEC-001 [MUST] Connect identity verification to route authorization explicitly
 
-`createAuthMiddleware()` calls the application's `verify()` and writes the authentication result to `req.auth`. It identifies the request; the absence of credentials alone does not make every route protected automatically. Set `auth` on routes or perform application access checks.
+`createAuthMiddleware()` calls the application's `verify()` and writes the authentication result to `req.auth`. It identifies the request; the absence of credentials alone does not make every route protected automatically. Connect identity with top-level `auth.middleware` and its route selectors, or bind the route middleware and Guard explicitly. For a managed route, check its registered method, full template and explicit override before reading protected data.
 
 `auth: true` requires an authenticated identity. The object form can declare roles, scopes, permissions, and `check`. Defaults are `required: true` and `mode: "any"`. `mode` matches within a category of requirements; it does not mean any one of roles, scopes, permissions, or `check` is enough across categories. Even with `required: false`, anonymous requests must be rejected when nonempty roles/scopes/permissions or `check` are present. Empty arrays do not impose an authorization requirement.
 

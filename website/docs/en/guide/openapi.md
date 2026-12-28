@@ -596,6 +596,17 @@ Use `auth: { security: "bearerAuth" }` to choose a scheme explicitly. If `auth.s
 
 #### Keep runtime authorization, OpenAPI security, and Docs access separate
 
+For managed routes, `docs.security` can override any generated requirement,
+including with `[]`. When absent, an explicit `auth.security` takes
+precedence. Otherwise security comes from `openapi.guardSecurityMap` using the
+configured identity name. A required operation uses one scheme, an anonymous
+operation uses `[]`, and optional identity uses `[{}, { schemeName: [] }]`.
+Use an API Key scheme for the built-in API Key source and an API Key cookie
+scheme for Session. Every automatically referenced scheme must be declared.
+Opaque custom middleware uses the default Bearer convention unless mapped.
+Docs can send configured Bearer or API Key headers and query values. Browser
+Session cookies are supplied by the browser.
+
 | Layer                       | Configure it with                                          | What it controls                                                            | What it does **not** control                                           |
 | --------------------------- | ---------------------------------------------------------- | --------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
 | Runtime route authorization | `auth.required`, `roles`, `scopes`, `permissions`, `check` | Credential/identity requirements and the route's 401/403 decision           | It does not create OAuth scopes in the OpenAPI document by itself      |

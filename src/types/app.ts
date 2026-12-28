@@ -1,3 +1,4 @@
+import type { VextRouteMethod } from "../lib/route-identity.js";
 import type { VextAdapter, VextAdapterFactory } from "./adapter.js";
 import type { VextMiddleware, VextHandler } from "./middleware.js";
 import type { VextHooks } from "./hooks.js";
@@ -1124,6 +1125,27 @@ export interface VextPluginConfig {
   [key: string]: unknown;
 }
 
+/** Selects registered templates by path and, optionally, by HTTP method. */
+export type VextRouteAuthSelector =
+  | string
+  | {
+      path: string;
+      methods?: readonly [
+        Uppercase<VextRouteMethod>,
+        ...Uppercase<VextRouteMethod>[],
+      ];
+    };
+
+/** Default authentication for application routes at registration time. */
+export interface VextRouteAuthConfig {
+  /** Enabled name in config.middlewares used to establish request identity. */
+  middleware: string;
+  /** Exact templates or trailing /** scope patterns. Omit to select all routes. */
+  routes?: readonly [VextRouteAuthSelector, ...VextRouteAuthSelector[]];
+  /** Exceptions within routes. An explicit route auth declaration takes precedence. */
+  exclude?: readonly VextRouteAuthSelector[];
+}
+
 export interface VextConfig {
   /** 插件初始化配置。 */
   plugin?: VextPluginConfig;
@@ -1149,6 +1171,9 @@ export interface VextConfig {
 
   /** 路由级中间件白名单（支持字符串简写或对象完整声明） */
   middlewares: VextMiddlewareDecl[];
+
+  /** Omit or set to false to retain manual route authentication. */
+  auth?: false | VextRouteAuthConfig;
 
   /** CORS 配置 */
   cors: VextCorsConfig;
@@ -1904,10 +1929,12 @@ export interface RouteOptions {
    * - object: require an authenticated request by default; `required: false`
    *   keeps the route public/optional unless roles, scopes, permissions or a
    *   custom check are present.
-   * - `false`: explicitly public, and OpenAPI auth inference is disabled.
+   * - `false`: skip the managed identity middleware and the Guard.
    *
-   * Identity is filled by `auth()` middleware or user middleware that assigns
-   * `req.auth`; this option only protects the route.
+   * With config.auth enabled, this declaration overrides routes and exclude.
+   * Omit it to use the registered method and template's default. Public
+   * prerenders require an explicit false in the source.
+   * Without config.auth, applications bind identity middleware manually.
    */
   auth?: false | true | VextAuthRequirement;
 

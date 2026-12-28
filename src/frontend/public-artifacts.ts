@@ -3,6 +3,19 @@ import path from "node:path";
 import { normalizeSafeRelativePath } from "../lib/path-boundary.js";
 import { readProjectFile } from "../lib/project/read-project-file.js";
 
+import type { VextFrontendStaticArtifact } from "./contract/types.js";
+
+export function isPublicPrerender(
+  artifact: VextFrontendStaticArtifact,
+  publicStaticRouteIds?: ReadonlySet<string>,
+): boolean {
+  return (
+    publicStaticRouteIds === undefined ||
+    (artifact.explicitPublicAuth === true &&
+      publicStaticRouteIds.has(artifact.routeId))
+  );
+}
+
 export const FRONTEND_PUBLIC_MANIFEST = "public-manifest.json";
 
 /** Internal build records are never browser assets, even under a custom outDir. */
