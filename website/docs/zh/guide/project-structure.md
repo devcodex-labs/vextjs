@@ -71,7 +71,7 @@ my-app/
 │   │   └── check-role.ts      # → 通过 name 'check-role' 引用
 │   │
 │   ├── plugins/               # 插件（约定式，自动扫描）
-│   │   ├── redis.ts           # 自定义插件
+│   │   ├── audit.ts           # 自定义插件
 │   │   └── sentry.ts          # 自定义插件
 │   │
 │   ├── locales/               # 后端国际化语言包，按功能模块组织
@@ -433,23 +433,7 @@ app.get(
 
 插件文件由 `plugin-loader` 自动扫描，按 `dependencies` 声明进行拓扑排序后依次执行 `setup()`。
 
-以下是资源归属示意：`createRedisClient` 和 `app.config.redis` 由应用选用的 Redis SDK 与配置类型提供，并非框架内置 API。完整插件接入流程见下方链接。
-
-```typescript
-// src/plugins/redis.ts
-import { definePlugin } from "vextjs";
-
-export default definePlugin({
-  name: "redis",
-  async setup(app) {
-    const redis = createRedisClient(app.config.redis);
-    app.extend("redis", redis);
-    app.onClose(() => redis.quit());
-  },
-});
-```
-
-详见 [插件](/zh/guide/plugins) 章节。
+只需要 [app.redis](/zh/guide/plugins#redis) 时，提供 `redis.url` 或 `redis.client` 即可。不需要创建插件目录。其他插件若在初始化时使用该客户端，请声明 `dependencies: ["redis"]`。
 
 ### `src/locales/` — 国际化目录
 

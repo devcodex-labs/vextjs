@@ -1737,6 +1737,20 @@ PowerShell 可先设置 `$env:VEXT_PORT` 与 `$env:VEXT_CONFIG` 再运行 npm st
 
 ---
 
+## Redis
+
+使用顶层 `redis` 配置[业务客户端](/zh/guide/plugins#redis)。普通应用提供唯一有效连接来源即可。加载器在所有配置层合并后判定，同一字段以后到的值为准。
+
+| 字段           | 要求                                                                                                                                  |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| `enabled`      | 可选布尔值。省略时按来源自动判断，`false` 跳过，`true` 要求目标                                                                       |
+| `namespace`    | 可选。默认使用项目包名、配置档和运行模式。显式值必须非空，只含字母、数字、点、下划线和短横线，且归一化后不变                          |
+| `url` 或 `uri` | 单个 Redis URL。两者同时出现也算冲突                                                                                                  |
+| `client`       | 连接参数对象。`host` 必填，`port` 默认 6379，`db` 默认 0。可传字符串 `username`、`password` 和不改写目标的 TLS 参数 `tls`             |
+| `instance`     | 同进程已就绪、普通模式的 ioredis 实例，`options.keyPrefix` 必须与最终前缀完全一致，包括末尾冒号。借用时只探测，不重连、不复制、不关闭 |
+
+启用时要求 `url`、`uri`、`client`、`instance` 中恰好存在一项。空值、未知选项、混用来源会阻止启动。不要把限流、Jobs、响应缓存或订阅使用的专用客户端传入 `instance`。Bootstrap Provider 只传 JSON。构建和主进程不创建业务客户端。
+
 ## 类型声明扩展
 
 插件可通过 `declare module` 为 `VextConfig` 添加自定义字段：
@@ -1747,7 +1761,7 @@ import "vextjs";
 
 declare module "vextjs" {
   interface VextConfig {
-    redis?: {
+    legacyStore?: {
       host: string;
       port: number;
       password?: string;
@@ -1763,7 +1777,7 @@ declare module "vextjs" {
 import type { VextUserConfig } from "vextjs";
 
 export default {
-  redis: {
+  legacyStore: {
     host: "localhost",
     port: 6379,
   },

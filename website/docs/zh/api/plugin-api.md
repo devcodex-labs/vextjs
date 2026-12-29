@@ -2,6 +2,8 @@
 
 本页用于查询插件定义、中间件定义辅助函数和相关类型的签名、参数与边界。第一次编写插件，请先完成[插件指南的完整示例](/zh/guide/plugins#完整示例与验证)；配置白名单并引用中间件的完整流程见[中间件指南](/zh/guide/middleware)。
 
+[内置 Redis](/zh/guide/plugins#redis) 启用时占用 `redis` 名称并在用户插件前完成初始化。保留同名旧插件时需关闭内置项，并核实旧插件是否也读取该开关。
+
 ## 概述
 
 插件用于在启动阶段集中注册应用扩展。通过插件可以：
@@ -119,9 +121,9 @@ export default definePlugin({
 readonly dependencies?: string[];
 ```
 
-`plugin-loader` 根据此字段进行**拓扑排序**，确保依赖的用户插件先于当前插件执行 `setup()`。依赖名必须存在于本轮扫描的用户插件中；缺失或循环依赖都会导致启动失败。
+`plugin-loader` 会先检查依赖并做拓扑排序。依赖名可以来自扫描到的用户插件或已启用的内置 `redis`。缺失依赖或循环依赖会阻止启动。
 
-下面是依赖声明片段：假定已定义名为 `redis` 和 `sql-database` 的两个用户插件，分别挂载 `app.redis` / `app.sql`，并由应用提供 `UserCacheService` 类。
+此处假定已配置内置业务 Redis，用户插件 `sql-database` 提供 `app.sql`，应用提供 `UserCacheService`。
 
 ```typescript
 export default definePlugin({
@@ -139,7 +141,7 @@ export default definePlugin({
 循环依赖会导致启动失败：
 
 ```
-[vextjs] Circular dependency detected in plugins: redis → sql-database → redis
+[vextjs] Circular dependency detected in plugins: user-cache → sql-database → user-cache
 ```
 
 :::
@@ -229,7 +231,6 @@ export default definePlugin({
 ```
 src/plugins/
   ├── database.ts     → definePlugin({ name: 'database', ... })
-  ├── redis.ts        → definePlugin({ name: 'redis', ... })
   └── auth.ts         → definePlugin({ name: 'auth', ... })
 ```
 
@@ -238,11 +239,10 @@ src/plugins/
 根据 `dependencies` 字段自动计算执行顺序：
 
 ```typescript
-// database.ts — 无依赖，最先执行
+// database.ts — 无依赖的用户插件
 definePlugin({ name: 'database', setup(app) { ... } })
 
-// redis.ts — 无依赖，与 database 并列
-definePlugin({ name: 'redis', setup(app) { ... } })
+// redis 由顶层配置启用，无需创建插件文件
 
 // auth.ts — 依赖 database 和 redis
 definePlugin({
@@ -252,7 +252,7 @@ definePlugin({
 })
 ```
 
-本例执行顺序：`database` → `redis` → `auth`。无依赖的候选按名称排序；需要先后关系时应声明 dependencies，不要依赖文件名或偶然的扫描顺序。
+本例执行顺序为 `redis` → `database` → `auth`。内置 Redis 在依赖图校验通过后先初始化。用户插件之间的先后关系通过 `dependencies` 声明。
 
 ### 超时保护
 
@@ -266,7 +266,7 @@ VextJS 内置 `monsqlize` 插件；标准启动在检测到 `config.database` �
 import { createMonSQLizePlugin } from "vextjs";
 ```
 
-该工厂虽为公开导出，内置插件不进入用户 plugins 目录的依赖图：不要仅因启用了内置数据库，就在用户插件声明 `dependencies: ["monsqlize"]`。自定义 SQL 连接池使用独立配置名与扩展名，例如 `sqlDatabase` / `sql`。
+该工厂虽为公开导出，内置 MonSQLize 不进入用户 plugins 目录的依赖图：不要仅因启用了内置数据库，就在用户插件声明 `dependencies: ["monsqlize"]`。自定义 SQL 连接池使用独立配置名与扩展名，例如 `sqlDatabase` / `sql`。
 
 ---
 

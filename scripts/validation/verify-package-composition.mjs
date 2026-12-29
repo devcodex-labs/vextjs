@@ -152,8 +152,9 @@ export function verifyPackageComposition() {
   ].sort();
 
   assert(
-    exportTargets.length === 27,
-    `expected 27 package export targets, found ${exportTargets.length}`,
+    exportTargets.filter((file) => file !== "types/redis.d.ts").length === 27 &&
+      exportTargets.includes("types/redis.d.ts"),
+    `expected 27 original targets and the Redis declaration, found ${exportTargets.length}`,
   );
   assert(
     binTargets.length === 1,

@@ -12,6 +12,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.4.0] - 2026-12-29
+
+- Enable a native `app.redis` client from a single merged Redis target.
+  Reuse ready application clients without taking ownership.
+- Scope business keys by project, profile and runtime mode, with an optional
+  namespace override. Check legacy providers and shared configuration before
+  upgrading.
+- See the [2.4.0 release notes](./changelogs/v2.4.0.md).
+
 ## [2.3.0] - 2026-12-28
 
 - Add opt-in default authentication for registered API and SSR routes with
@@ -163,7 +172,8 @@ change list, migration checklist, reliability fixes, and release qualification.
 - [Contributing Guide](./CONTRIBUTING.md)
 - [Detailed Changelogs](./changelogs/)
 
-[Unreleased]: https://github.com/devcodex-labs/vextjs/compare/v2.2.4...HEAD
+[Unreleased]: https://github.com/devcodex-labs/vextjs/compare/v2.4.0...HEAD
+[2.4.0]: https://github.com/devcodex-labs/vextjs/compare/v2.3.0...v2.4.0
 [2.2.4]: https://github.com/devcodex-labs/vextjs/compare/v2.2.3...v2.2.4
 [2.2.3]: https://github.com/devcodex-labs/vextjs/compare/v2.2.2...v2.2.3
 [2.2.0]: https://github.com/devcodex-labs/vextjs/compare/v2.1.0...v2.2.0

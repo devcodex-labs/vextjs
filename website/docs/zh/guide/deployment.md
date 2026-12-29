@@ -2,6 +2,8 @@
 
 本页按“准备交付物 → 启动并检查 → 接入进程管理与反向代理 → 发布和回退”说明生产部署。先完成 [CLI 最小项目流程](/zh/guide/cli#从创建到生产启动)和[构建](/zh/guide/build)，再选择适合环境的部署方式。
 
+共享 [Redis](/zh/guide/plugins#redis) 前比对目标、DB、物理前缀和频道。同服务副本共享业务键，每个运行中的应用各持有一条普通业务连接，借用实例时不新增连接。滚动更新预留两批进程重叠的容量。
+
 ## 先验证一次生产启动
 
 前置：已有 TypeScript API-only 项目，依赖已安装，脚手架的 `src/routes/index.ts` 保留 `/` 与 `/health`。在项目根目录执行：
@@ -46,7 +48,7 @@ src/                          dist/
 ├── services/                 ├── services/
 │   └── user.ts         →     │   └── user.js
 ├── plugins/                  ├── plugins/
-│   └── redis.ts        →     │   └── redis.js
+│   └── audit.ts        →     │   └── audit.js
 └── middlewares/              └── middlewares/
     └── auth.ts         →         └── auth.js
 ```

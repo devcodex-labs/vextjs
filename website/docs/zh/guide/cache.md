@@ -4,6 +4,8 @@ VextJS 提供声明式路由级响应缓存，通过路由选项的 `cache` 字�
 
 本页以 JSON API 为主。`res.render()` 另有渲染缓存集成，见[渲染数据与缓存](/zh/frontend/render-data-and-cache)；不能把本页策略直接套用于任意 HTML、流式输出或个人数据。
 
+[app.redis](/zh/guide/plugins#redis) 的业务前缀不会改写路由缓存。共用 Redis 时分别验证同路径缓存、标签、租约和广播频道。若不能确认失效和清理范围，为响应缓存分配独立目标。
+
 ## 两文件完整示例与验证
 
 在[快速开始](/zh/guide/quick-start)创建的 API 项目中合并下面配置并新增路由。计数器仅用来观察 handler 是否执行；它保存在当前进程内，重启后清零，不是持久业务数据。

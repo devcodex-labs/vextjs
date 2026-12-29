@@ -92,10 +92,15 @@
     "id": "fw.modules.plugins",
     "domain": "plugins",
     "title": "Plugins and extensions / 插件与扩展",
-    "body": "Use definePlugin for framework lifecycle extensions. The Loader orders dependencies, then setup, readiness and close follow the documented plugin contract.",
+    "body": "Use definePlugin for framework lifecycle extensions. The Loader orders dependencies before setup. A single merged redis.url, uri, client (options) or instance enables app.redis automatically unless redis.enabled is false. Use the type-only vextjs/redis entry when all environments provide it. Avoid registering a second redis plugin. Declare dependencies on redis for consumers.",
     "documents": ["guide/plugins", "guide/hooks"],
-    "sources": ["src/lib/plugin-loader.ts", "src/types/plugin.ts"],
-    "limit": "Use app.extend for documented app extension points. Close resources owned by the plugin and leave injected external clients to their owners."
+    "sources": [
+      "src/lib/plugin-loader.ts",
+      "src/types/plugin.ts",
+      "src/lib/plugins/redis/index.ts",
+      "types/redis.d.ts"
+    ],
+    "limit": "Use app.extend for documented app extension points. Close only owned resources. Shared bootstrap targets affect all readers. redis.namespace replaces the package/profile/mode scope for business keys only. A legacy plugin may also read redis.enabled."
   },
   {
     "id": "fw.data.models",

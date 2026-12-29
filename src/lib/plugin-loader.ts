@@ -5,6 +5,8 @@ import { createRequire } from "node:module";
 import type { VextApp } from "../types/app.js";
 import type { VextInternalHooks } from "../types/hooks.js";
 import type { VextPlugin, VextPluginContext } from "../types/plugin.js";
+import { createRedisPlugin } from "./plugins/redis/index.js";
+import { resolveAppRedis, type RedisContext } from "./plugins/redis/config.js";
 import { resolveModuleDefault } from "./interop.js";
 import { pathToFileURL } from "node:url";
 import type { StartupProfiler } from "./startup-profiler.js";
@@ -389,6 +391,31 @@ export async function loadPlugins(
   pluginsDir: string,
   options: LoadPluginsOptions = {},
 ): Promise<void> {
+  return runPlugins(app, pluginsDir, options);
+}
+
+/** Automatic startup only. Manual loadPlugins calls still load just the supplied directory. */
+export async function loadApplicationPlugins(
+  app: VextApp,
+  pluginsDir: string,
+  context: RedisContext,
+  options: LoadPluginsOptions = {},
+): Promise<void> {
+  const target = resolveAppRedis(app.config, context);
+  return runPlugins(
+    app,
+    pluginsDir,
+    { setupTimeout: app.config.plugin?.setupTimeout, ...options },
+    target && createRedisPlugin(target),
+  );
+}
+
+async function runPlugins(
+  app: VextApp,
+  pluginsDir: string,
+  options: LoadPluginsOptions,
+  redis?: VextPlugin,
+): Promise<void> {
   const {
     setupTimeout = 30_000,
     startupProfiler,
@@ -406,7 +433,7 @@ export async function loadPlugins(
 
   // ── 1. 检查 plugins/ 目录是否存在 ─────────────────────────
   const dirExists = await directoryExists(pluginsDir);
-  if (!dirExists) {
+  if (!dirExists && !redis) {
     app.logger.debug(
       "[vextjs] Plugins directory not found, skipping plugin loading.",
     );
@@ -414,14 +441,15 @@ export async function loadPlugins(
   }
 
   // ── 2. 递归扫描所有插件文件 ────────────────────────────────
-  const pluginFiles =
-    (await startupProfiler?.time(
-      "worker.plugins.scan",
-      () => scanPluginFiles(pluginsDir),
-      { phase: "plugins", detail: { pluginsDir } },
-    )) ?? (await scanPluginFiles(pluginsDir));
+  const pluginFiles = !dirExists
+    ? []
+    : ((await startupProfiler?.time(
+        "worker.plugins.scan",
+        () => scanPluginFiles(pluginsDir),
+        { phase: "plugins", detail: { pluginsDir } },
+      )) ?? (await scanPluginFiles(pluginsDir)));
 
-  if (pluginFiles.length === 0) {
+  if (pluginFiles.length === 0 && !redis) {
     app.logger.debug(
       "[vextjs] No plugin files found, skipping plugin loading.",
     );
@@ -431,6 +459,16 @@ export async function loadPlugins(
   // ── 3. 动态 import 每个文件，收集 VextPlugin 实例 ──────────
   const plugins: Array<{ plugin: VextPlugin; sourceFile: string }> = [];
   const nameSet = new Map<string, string>(); // name → sourceFile（重复检测）
+
+  if (redis) {
+    const sourceFile = "builtin:redis";
+    if ("redis" in app)
+      throw new Error(
+        "[vextjs] app.redis is already provided before plugin loading.",
+      );
+    plugins.push({ plugin: redis, sourceFile });
+    nameSet.set(redis.name, sourceFile);
+  }
 
   for (const filePath of pluginFiles) {
     const relativeFile = relative(pluginsDir, filePath);
@@ -463,6 +501,13 @@ export async function loadPlugins(
       () => topoSort(plugins, resolveDiagnosticSource),
       { phase: "plugins" },
     )) ?? topoSort(plugins, resolveDiagnosticSource);
+  // Redis has no prerequisites. Move only this node after graph validation
+  // so legacy consumers without a declared dependency can also see it.
+  if (redis) {
+    const index = sorted.findIndex(({ plugin }) => plugin === redis);
+    if (index > 0) sorted.unshift(...sorted.splice(index, 1));
+  }
+  let registeredRedis: unknown;
   const lifecycleLevel = app.config.logger?.lifecycleLevel ?? "concise";
 
   // ── 5. 依次执行 setup（含超时保护）────────────────────────
@@ -481,6 +526,7 @@ export async function loadPlugins(
             setupTimeout,
             sourceFile,
             resolveDiagnosticSource,
+            plugin === redis,
           ),
         { phase: "plugins", detail: { plugin: plugin.name, sourceFile } },
       );
@@ -491,7 +537,15 @@ export async function loadPlugins(
         setupTimeout,
         sourceFile,
         resolveDiagnosticSource,
+        plugin === redis,
       );
+    }
+    if (redis) {
+      if (plugin === redis) registeredRedis = app.redis;
+      else if (app.redis !== registeredRedis)
+        throw new Error(
+          `[vextjs] Plugin "${plugin.name}" replaced or deleted app.redis provided by builtin:redis.`,
+        );
     }
 
     if (lifecycleLevel === "verbose") {
@@ -840,6 +894,7 @@ async function executeSetupWithTimeout(
   timeoutMs: number,
   sourceFile: string,
   resolveSource?: DiagnosticSource,
+  builtin = false,
 ): Promise<void> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   let timeoutError: Error | undefined;
@@ -853,6 +908,7 @@ async function executeSetupWithTimeout(
     await hooks.emit("plugin:beforeSetup", {
       plugin: plugin.name,
       sourceFile,
+      ...(builtin && { builtin: true }),
     });
 
     const setupPromise = Promise.resolve().then(() =>
@@ -890,6 +946,7 @@ async function executeSetupWithTimeout(
     hooks.emitSafeSync("plugin:afterSetup", {
       plugin: plugin.name,
       sourceFile,
+      ...(builtin && { builtin: true }),
       durationMs: Math.round(performance.now() - startedAt),
     });
   } catch (err) {
@@ -905,6 +962,7 @@ async function executeSetupWithTimeout(
     hooks.emitSafeSync("plugin:error", {
       plugin: plugin.name,
       sourceFile,
+      ...(builtin && { builtin: true }),
       durationMs: Math.round(performance.now() - startedAt),
       error: err,
     });

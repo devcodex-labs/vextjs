@@ -1,6 +1,6 @@
 {
   "name": "vextjs",
-  "version": "2.3.0",
+  "version": "2.4.0",
   "description": "AI-first full-stack Node.js framework for APIs and server-rendered pages with typed contracts, OpenAPI, and machine-readable docs.",
   "type": "module",
   "main": "./dist/index.js",
@@ -10,6 +10,9 @@
       "types": "./dist/index.d.ts",
       "require": "./dist/index.cjs",
       "import": "./dist/index.js"
+    },
+    "./redis": {
+      "types": "./types/redis.d.ts"
     },
     "./testing": {
       "types": "./dist/testing/index.d.ts",
@@ -57,6 +60,7 @@
   },
   "files": [
     "dist",
+    "types/redis.d.ts",
     "README.md",
     "MIGRATION.md",
     "CHANGELOG.md",

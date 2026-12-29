@@ -175,15 +175,18 @@ export const DEPENDENCY_KNOWLEDGE: DependencyKnowledgeEntry[] = [
     "K08",
     "ioredis",
     "5.11.1",
-    "Job、限流及可选缓存/session 各自使用的 Redis 客户端能力与所有权。",
+    "业务 Redis、Job、限流及可选缓存/session 各自使用的 Redis 客户端能力与所有权。",
     "https://github.com/luin/ioredis",
     [
+      "config.redis",
+      "app.redis",
       "config.jobs.redis",
       "config.rateLimit.store",
       "config.cache.cacheHub",
       "session store plugin",
     ],
     [
+      "应用自动装配时，config.redis 中唯一有效的 url、uri、client 参数或已就绪 instance 默认启用 app.redis。enabled 为 false 时跳过内置插件。框架仅关闭托管连接，借用实例由原持有者关闭。",
       "按实际模块配置解析 Redis URL/target 和稳定应用标识；不能因某处存在 REDIS_URL 就推断所有模块已启用。",
     ],
     [

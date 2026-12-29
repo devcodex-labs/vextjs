@@ -64,9 +64,11 @@ it.each(["config", "plugins", "routes", "frontend"])(
           },
         );
       } else {
-        vi.spyOn(plugins, "loadPlugins").mockImplementationOnce(async () => {
-          if (stage === "plugins") stop();
-        });
+        vi.spyOn(plugins, "loadApplicationPlugins").mockImplementationOnce(
+          async () => {
+            if (stage === "plugins") stop();
+          },
+        );
         vi.spyOn(routes, "loadRoutes").mockImplementationOnce(async () => {
           if (stage === "routes") stop();
         });

@@ -16,8 +16,11 @@ export default {
   logger: { level: "info" },
   openapi: { enabled: true, title: "My App API", version: "1.0.0" },
   frontend: { enabled: false },
-  // 自定义字段只演示合并；框架不会据此连接 Redis。
-  redis: { url: process.env.REDIS_URL || "redis://localhost:6379" },
+  // 此处只演示合并，关闭内置 Redis 后本地 URL 覆盖也不会建连。
+  redis: {
+    enabled: false,
+    url: process.env.REDIS_URL || "redis://localhost:6379",
+  },
 };
 ```
 
@@ -1101,6 +1104,10 @@ export default definePlugin({
 `app.config`的普通对象与数组在加载后被深冻结；ESM严格模式下改写冻结属性会抛TypeError。显式传入的非普通类实例不被递归冻结，因此不能把这个机制理解成会冻结Redis客户端内部状态。
 :::
 
+## Redis
+
+在启动配置中提供 `redis: { client: { host: "127.0.0.1" } }` 即可使用 `app.redis`。`enabled` 和 `namespace` 均可省略。详情见[接入与升级](/zh/guide/plugins#redis)与[配置字段](/zh/api/config#redis)。
+
 ## 自定义配置字段
 
 `VextConfig` 接口允许扩展自定义字段。插件和业务代码可以在配置中添加任意字段：
@@ -1111,10 +1118,6 @@ export default {
   port: 3000,
 
   // 自定义字段
-  redis: {
-    url: "redis://localhost:6379",
-    db: 0,
-  },
   mailer: {
     smtp: "smtp://localhost:1025",
     from: "noreply@myapp.com",
@@ -1130,10 +1133,6 @@ import "vextjs";
 
 declare module "vextjs" {
   interface VextConfig {
-    redis?: {
-      url: string;
-      db?: number;
-    };
     mailer?: {
       smtp: string;
       from: string;

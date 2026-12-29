@@ -581,6 +581,10 @@ If you only want to record "requests that pass parameter verification", use `val
 
 ---
 
+#### `app.redis`
+
+With [business Redis](/guide/plugins#redis) configured, startup attaches the native ioredis client after a successful probe. Pass logical keys. `await app.redis.get("status:1001")` returns a string or `null`. Neither `createApp()` nor importing types opens the connection.
+
 #### `app.cache`
 
 Route-level response cache management API. Initialized in the `createApp` stage, it provides operations such as label invalidation, specified key deletion, clearing, and statistics.

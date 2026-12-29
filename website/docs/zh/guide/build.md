@@ -80,7 +80,7 @@ src/                            dist/
 │   └── production.ts    →       │   └── production.js
 ├── routes/users.ts      →       ├── routes/users.js
 ├── services/user.ts     →       ├── services/user.js
-├── plugins/redis.ts     →       ├── plugins/redis.js
+├── plugins/audit.ts     →       ├── plugins/audit.js
 ├── middlewares/auth.ts  →       ├── middlewares/auth.js
 └── models/user.ts       →       └── models/user.js
 ```

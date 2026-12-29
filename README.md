@@ -118,6 +118,7 @@ Routes remain the URL authority. Services own reusable business work. `res.json(
 ### Runtime
 
 - **Convention routing** — file path under `src/routes/**` → URL prefix; `(path, options, handler)` API
+- **Business Redis** — configure one target such as `redis: { client: { host: "127.0.0.1" } }` to use `app.redis`. See the [upgrade notes](./MIGRATION.md#business-redis-240) before sharing configuration with existing plugins.
 - **Plugins & services** — topological plugin load; `src/services/**` → `app.services`
 - **Validation & route contracts** — [schema-dsl](https://www.npmjs.com/package/schema-dsl), response schemas, OpenAPI, and generated client types
 - **OpenAPI + branded Docs Renderer** — `/openapi.json` and interactive first-party `/docs`

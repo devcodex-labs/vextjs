@@ -1707,6 +1707,20 @@ In PowerShell, set `$env:VEXT_PORT` and `$env:VEXT_CONFIG` before running `npm s
 
 ---
 
+## Redis
+
+Configure the [business client](/guide/plugins#redis) in top-level `redis`. A single valid source enables it. Startup evaluates the final configuration after all layers merge. Later values win for matching fields.
+
+| Field          | Contract                                                                                                                                                                                                           |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `enabled`      | Optional boolean. Omit for automatic activation, set `false` to skip or `true` to require a target                                                                                                                 |
+| `namespace`    | Optional. Defaults to the project package name, profile and runtime mode. An explicit value must be nonempty, use letters, digits, dots, underscores or hyphens and survive normalization unchanged                |
+| `url` or `uri` | One Redis URL. Supplying both is a conflict                                                                                                                                                                        |
+| `client`       | Connection settings with required `host`. Defaults are `port: 6379` and `db: 0`. Optional strings `username` and `password`, and `tls` options that do not override the target                                     |
+| `instance`     | Ready, normal-mode ioredis client in this process. Its `options.keyPrefix` must exactly match the effective prefix including the trailing colon. Vext probes without reconnecting, duplicating or taking ownership |
+
+When enabled, exactly one of `url`, `uri`, `client` or `instance` must be present. Empty targets, unknown options and multiple sources fail startup. Keep clients dedicated to rate limits, Jobs, response caching or subscriptions separate. Bootstrap providers return JSON only. Builds and the cluster primary do not create a business client.
+
 ## Type declaration extension
 
 Plug-ins can add custom fields to `VextConfig` through `declare module`:
@@ -1717,7 +1731,7 @@ import "vextjs";
 
 declare module "vextjs" {
   interface VextConfig {
-    redis?: {
+    legacyStore?: {
       host: string;
       port: number;
       password?: string;
@@ -1733,7 +1747,7 @@ Include this declaration file in `tsconfig.include`. Import `vextjs` so the decl
 import type { VextUserConfig } from "vextjs";
 
 export default {
-  redis: {
+  legacyStore: {
     host: "localhost",
     port: 6379,
   },

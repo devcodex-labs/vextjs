@@ -38,7 +38,7 @@ import {
 } from "../server-config.js";
 import { loadI18n } from "../i18n-loader.js";
 import { getAppSchemaRuntime } from "../i18n/app-runtime.js";
-import { loadPlugins } from "../plugin-loader.js";
+import { loadApplicationPlugins } from "../plugin-loader.js";
 import {
   createMonSQLizePlugin,
   shouldLoadMonSQLize,
@@ -344,7 +344,7 @@ export interface DevBootstrapOptions {
  *     1. DevCompiler.start() → 排除浏览器源后编译后端到 .vext/dev/
  *     2. createApp(config) → 创建 app + internals
  *     3. loadI18n(app, localeLayout.directory) → 加载应用独立语言包
- *     4. loadPlugins(app, outDir/plugins) → 加载并执行插件 setup()
+ *     4. loadApplicationPlugins → 装配内置 Redis 和用户插件，执行 setup()
  *
  *   可重载阶段（首次执行）：
  *     5. loadMiddlewares(outDir/middlewares) → 加载中间件定义
@@ -618,18 +618,20 @@ async function devBootstrapOwned(
     // 从编译产物的 plugins/ 子目录加载（如果存在）
     // 插件在 setup() 阶段注册钩子和中间件，属于不可重载阶段
     //
-    const pluginsDir = path.join(outDir, "plugins");
-    if (existsSync(pluginsDir)) {
-      internals.enterPluginSetup();
-      try {
-        await loadPlugins(app, pluginsDir, {
-          startupProfiler,
-          setupTimeout: config.plugin?.setupTimeout,
-          resolveDiagnosticSource,
-        });
-      } finally {
-        internals.exitPluginSetup();
-      }
+    internals.enterPluginSetup();
+    try {
+      await loadApplicationPlugins(
+        app,
+        path.join(outDir, "plugins"),
+        {
+          rootDir: projectRoot,
+          configProfile: resolvedConfigProfile.profile,
+          runtimeMode: "development",
+        },
+        { startupProfiler, resolveDiagnosticSource },
+      );
+    } finally {
+      internals.exitPluginSetup();
     }
 
     assertStartupActive();

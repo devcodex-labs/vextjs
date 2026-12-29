@@ -16,7 +16,9 @@ export function collectPublicSurface() {
     subpath === "." ? "vextjs" : "vextjs" + subpath.slice(1),
     path.resolve(
       root,
-      target.types.replace(/^\.\/dist\//, "src/").replace(/\.d\.ts$/, ".ts"),
+      target.types.startsWith("./dist/")
+        ? target.types.replace(/^\.\/dist\//, "src/").replace(/\.d\.ts$/, ".ts")
+        : target.types,
     ),
   ]);
   const configFile = ts.readConfigFile(

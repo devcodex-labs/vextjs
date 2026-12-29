@@ -1,7 +1,12 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
-export type VextRedisModuleName = "job" | "rate-limit" | "session" | "cache";
+export type VextRedisModuleName =
+  | "app"
+  | "job"
+  | "rate-limit"
+  | "session"
+  | "cache";
 
 export interface VextRedisNamespaceOptions {
   rootDir?: string;

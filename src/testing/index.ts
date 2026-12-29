@@ -18,7 +18,7 @@
 import type {} from "../lib/plugins/monsqlize/types.js";
 import { createApp, DEFAULT_CONFIG, type AppInternals } from "../lib/app.js";
 import { resolveAdapter } from "../lib/adapter-resolver.js";
-import { loadPlugins } from "../lib/plugin-loader.js";
+import { loadApplicationPlugins } from "../lib/plugin-loader.js";
 import { loadMiddlewares } from "../lib/middleware-loader.js";
 import type { MiddlewareRegistry } from "../lib/middleware-loader.js";
 import { loadServices } from "../lib/service-loader.js";
@@ -448,8 +448,10 @@ async function buildTestApp(
       // 自动扫描 src/plugins/
       internals.enterPluginSetup();
       try {
-        await loadPlugins(app, join(srcDir, "plugins"), {
-          setupTimeout: finalConfig.plugin?.setupTimeout,
+        await loadApplicationPlugins(app, join(srcDir, "plugins"), {
+          rootDir,
+          configProfile: "test",
+          runtimeMode: "test",
         });
       } finally {
         internals.exitPluginSetup();

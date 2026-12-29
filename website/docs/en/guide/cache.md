@@ -4,6 +4,8 @@ VextJS provides declarative route-level response caching through the `cache` rou
 
 This page focuses on JSON APIs. `res.render()` has separate render-cache integration; see [Render Data and Cache](/frontend/render-data-and-cache). Do not apply these settings uncritically to arbitrary HTML, streams, or personal data.
 
+The [app.redis](/guide/plugins#redis) prefix does not apply to response caching. Test identical routes, tags, leases and broadcast channels across services. Use a dedicated target when invalidation or clearing cannot be isolated.
+
 ## Complete two-file example and verification
 
 In the API project from [Quick Start](/guide/quick-start), merge the following configuration and add the route. The counter only shows when the handler executes; it lives in one process and resets on restart, so it is not persistent business data.

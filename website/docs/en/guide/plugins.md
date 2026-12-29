@@ -2,7 +2,7 @@
 
 VextJS plugins extend application capabilities during startup. They can attach custom capabilities to `app`, register global middleware, replace selected built-in implementations and manage resource lifecycles. Routes, Services, Adapters and build tooling have their own entry points; see [Architecture](/specification/architecture) for their responsibilities.
 
-Run the complete plugin example below first; it needs no external service. Later examples explain individual interfaces. Redis, database, monitoring SDKs and business Services must be supplied by your application. Do not copy all snippets into the plugin directory at once.
+Run the complete plugin example below first; it needs no external service. Later examples explain individual interfaces. Provide the external services and business code each example needs. Do not copy all snippets into the plugin directory at once.
 
 ## Basic concepts
 
@@ -95,34 +95,54 @@ A test helper can retain `app.app.demoState`, call `await app.close()`, and chec
 
 Temporarily change the consumer dependency to a missing name: startup should report the missing dependency. Restore it and retry. Duplicate plugin names also fail instead of silently overriding. Test helpers need explicit `plugins: true`; see [Testing API](/api/testing-api).
 
-### Optional Redis integration
+### Redis
 
-This optional integration requires an installed `ioredis` package and a reachable Redis service. Creating a client does not prove connection success; the plugin owns cleanup on setup failure or cancellation. This is separate from the four-file example above.
+An application with one valid connection source in the merged configuration gets a native ioredis client at `app.redis`. No extra SDK installation or `src/plugins/redis.ts` is needed. This separate example requires a reachable Redis server.
 
 ```typescript
-// src/plugins/redis.ts
-import { definePlugin } from "vextjs";
-import Redis from "ioredis";
+// src/config/default.ts
+import type { VextRedisConfig } from "vextjs/redis";
 
-export default definePlugin({
-  name: "redis",
-
-  async setup(app) {
-    const redis = new Redis(app.config.redis?.url ?? "redis://localhost:6379");
-
-    // Attach a custom capability to app.
-    app.extend("redis", redis);
-
-    // Register a graceful shutdown hook.
-    app.onClose(async () => {
-      app.logger.info("Closing Redis connection...");
-      await redis.quit();
-    });
-
-    app.logger.info("Redis plugin initialized");
-  },
-});
+export default {
+  redis: { url: "redis://127.0.0.1:6379/0" } satisfies VextRedisConfig,
+};
 ```
+
+```typescript
+// src/services/order.ts
+import type { VextApp } from "vextjs";
+
+export default class OrderService {
+  constructor(private readonly app: VextApp) {}
+
+  async save(id: string, status: string) {
+    await this.app.redis.set("status:" + id, status, "EX", 300);
+    return this.app.redis.get("status:" + id);
+  }
+}
+```
+
+A successful `save("1001", "paid")` returns `"paid"` and the key expires in 300 seconds. A miss returns `null`. Command errors propagate. Handle serialization and retries in your application. Routes, services, job handlers and dependent plugins share one native client per app. `app.config.redis` holds configuration only.
+
+| Final configuration                                                                 | Startup behavior                                                                                               |
+| ----------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
+| Missing `redis`, empty object or only `namespace`                                   | Skip the built-in plugin                                                                                       |
+| Omitted `enabled`                                                                   | Enable when a connection source is supplied                                                                    |
+| `enabled: true`                                                                     | Require a target and fail startup if it is missing                                                             |
+| `enabled: false`                                                                    | Skip built-in validation and connection. Other plugins and dedicated modules still use their own configuration |
+| Conflicting or invalid sources, a non-boolean switch or invalid fields while active | Fail startup with the configuration path                                                                       |
+
+Provide exactly one source. `url` or `uri` accepts `redis://` or `rediss://` with a numeric database in the path and no query or fragment. The plugin never infers a target from `VEXT_REDIS_URL` or `REDIS_URL`. Alternatively use `redis: { client: { host: "127.0.0.1", port: 6379, db: 0 } }` with optional `username`, `password` and `tls`. Do not override the endpoint, `keyPrefix` or retry policy. Use `instance` for a live client. See [configuration fields](/api/config#redis).
+
+**Sharing keys** — The default prefix is `vext:<package>:<profile>:<mode>:app:`. For `@pay/order` running `vext start --config sit` the example writes `vext:pay.order:sit:production:app:status:1001`. With the same profile, `vext dev` uses `development` instead. Missing package names fall back to `vextjs-app`. If templates reuse names, normalized names collide or environments differ only by Nacos namespace, set a private `namespace: "dvgo.sit.order"`. It replaces the entire default scope with `vext:dvgo.sit.order:app:`. Keep the scope stable across replicas, independent of IP or worker ID.
+
+Pass logical keys only. Handle `SCAN MATCH` and `KEYS` patterns, returned key names and Pub/Sub channels separately. Use service-specific ACLs and channels and separate sensitive deployments. `app.cache`, Jobs, rate limits, sessions and database caches have separate connections and isolation settings.
+
+**Ownership** — Each app opens one managed client. Connect and `PING` must succeed within `plugin.setupTimeout` before registration. Managed connections disable offline queueing and automatic replay of pending commands and use `maxRetriesPerRequest: 0`. The client reconnects, but rejects pending operations at the first disconnect. A write may already have taken effect. A failed database selection closes the managed connection to prevent writes to DB 0. Keep this connection open across requests. Avoid switching databases, subscribing, blocking operations or cross-request `WATCH`. Vext closes the managed client after consumers. The owner closes a borrowed client.
+
+**Types and migration** — `vextjs/redis` is type-only. Import the type above or `import type {} from "vextjs/redis"` in a compiled file when every runtime configuration supplies the client. JavaScript users omit TypeScript syntax. Importing types does not enable the plugin. In mixed projects use local types and check availability.
+
+The built-in plugin joins the dependency graph as `redis` and initializes first. Keep one provider. A duplicate name fails before the built-in connection opens. Other plugins must not replace `app.redis`. To retain a legacy provider that reads only the target, check it ignores `enabled` before setting `redis.enabled: false`. If both plugins use this switch, separate the legacy configuration or migrate. Compare actual keys, methods and TTLs, plan rollback, remove obsolete declarations and rerun `vext typegen` if needed. Existing keys do not move automatically.
 
 ## Plug-in interface
 
@@ -156,7 +176,7 @@ The plugin name appears in logs, errors and dependency declarations. Duplicate u
 
 ### `dependencies` — dependency declaration
 
-Declare other **user plugin names**, not file paths or npm package names. `plugin-loader` topologically sorts them so dependencies run `setup()` first. Missing or cyclic dependencies fail fast. A dependency whose setup returns early may still lack the expected capability; the consumer must match its enablement conditions.
+Use plugin names, including the enabled built-in `redis`. File paths and npm package names are invalid. `plugin-loader` topologically sorts them so dependencies run `setup()` first. Missing or cyclic dependencies fail fast. A dependency whose setup returns early may still lack the expected capability; the consumer must match its enablement conditions.
 
 ```typescript
 export default definePlugin({
@@ -165,7 +185,7 @@ export default definePlugin({
 
   async setup(app) {
     // At this time app.redis (injected by the redis plug-in) is available
-    const redis = (app as any).redis;
+    const redis = app.redis;
     // ...
   },
 });
@@ -865,11 +885,11 @@ Decide whether to initialize the plug-in based on the configuration to avoid was
 
 ```typescript
 export default definePlugin({
-  name: "redis",
+  name: "metrics",
 
   async setup(app) {
-    if (!app.config.redis?.enabled) {
-      app.logger.info("Redis not configured, skipping");
+    if (!app.config.enableMetrics) {
+      app.logger.info("Metrics disabled, skipping");
       return;
     }
 

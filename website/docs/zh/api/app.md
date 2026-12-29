@@ -586,6 +586,10 @@ off(); // 演示注销：之后不再收到 validation:success，另一个监听
 
 ---
 
+#### `app.redis`
+
+配置[内置 Redis](/zh/guide/plugins#redis) 后，应用在启动探测成功时挂载原生 ioredis 实例。业务传逻辑键，`await app.redis.get("status:1001")` 返回字符串或 `null`。`createApp()` 和类型导入本身不会建连。
+
 #### `app.cache`
 
 路由级响应缓存管理 API。在 `createApp` 阶段初始化，提供标签失效、指定 key 删除、清空、统计等操作。

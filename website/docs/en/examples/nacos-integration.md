@@ -51,6 +51,8 @@ export default defineBootstrapConfig({
 
 The Provider reads `nacos.bootstrap` from the merged base config. VextJS merges the returned patch into the final `app.config`. Use an optional `allowKeys: ["database", "redis"]` to restrict top-level keys to those used by your project. All sources share one time budget. A required Provider failure stops startup. An optional failure follows the framework's fallback rules. Context mode skips remote reads during build. Existing explicit Providers still support direct `load()`, build-time reads and the historical snapshot fallback.
 
+**Shared Redis configuration** — A `redis.client` in `db-config/config.json` activates [business Redis](/guide/plugins#redis) for every reader unless disabled. Move the target to `db-config/redis.json` and add `{ group: "db-config", dataId: "redis.json" }` to `nacos.bootstrap.configs` only in services that need it. Keep `enabled` and `namespace` out of shared data. Other services can set `redis.enabled: false` if no later source overrides it. An empty object retains merged fields. An unlisted root key fails the entire Provider under `allowKeys`. Set `redis.enabled: true` locally to require a final target. Runtime subscriptions cannot supply startup settings. Restart to apply changes.
+
 ### Runtime config, registration and discovery
 
 For any runtime capability, add the plugin to `src/plugins/nacos.ts`.

@@ -29,8 +29,11 @@ export default {
   logger: { level: "info" },
   openapi: { enabled: true, title: "My App API", version: "1.0.0" },
   frontend: { enabled: false },
-  // Custom field demonstrates merging; Vext does not connect to Redis.
-  redis: { url: process.env.REDIS_URL || "redis://localhost:6379" },
+  // Keep this merging example offline even after the local URL override.
+  redis: {
+    enabled: false,
+    url: process.env.REDIS_URL || "redis://localhost:6379",
+  },
 };
 ```
 
@@ -1197,6 +1200,10 @@ Explicit non-plain class instances are not recursively frozen, so this
 mechanism does not freeze a Redis client's internal state.
 :::
 
+## Redis
+
+Add `redis: { client: { host: "127.0.0.1" } }` to startup configuration to use `app.redis`. Both `enabled` and `namespace` are optional. See [setup and migration](/guide/plugins#redis) and the [field reference](/api/config#redis).
+
 ## Custom configuration fields
 
 The `VextConfig` interface allows extending custom fields. Plug-ins and business code can add arbitrary fields in the configuration:
@@ -1207,10 +1214,6 @@ export default {
   port: 3000,
 
   // Custom fields
-  redis: {
-    url: "redis://localhost:6379",
-    db: 0,
-  },
   mailer: {
     smtp: "smtp://localhost:1025",
     from: "noreply@myapp.com",
@@ -1226,10 +1229,6 @@ import "vextjs";
 
 declare module "vextjs" {
   interface VextConfig {
-    redis?: {
-      url: string;
-      db?: number;
-    };
     mailer?: {
       smtp: string;
       from: string;

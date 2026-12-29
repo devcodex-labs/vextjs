@@ -51,6 +51,8 @@ export default defineBootstrapConfig({
 
 Provider 从本地默认配置与 profile 合并得到的基础配置读取 `nacos.bootstrap`，补丁由框架合并到最终 `app.config`。可以用 `allowKeys: ["database", "redis"]` 限制顶层配置键，具体键名按项目配置选择。整个读取共用一个预算。必需 Provider 失败会阻止启动，可选 Provider 按框架规则回退本地配置。上下文模式在构建时跳过远程读取。现有显式 Provider 仍可直调 `load()`，并保留历史构建和快照回退语义。
 
+**公共 Redis 配置**　`db-config/config.json` 下发 `redis.client` 时，每个读取它的服务都会满足[业务 Redis](/zh/guide/plugins#redis) 自动启用条件。建议把目标移到 `db-config/redis.json`，仅让需要的服务在 `nacos.bootstrap.configs` 添加 `{ group: "db-config", dataId: "redis.json" }`。公共来源不写 `enabled` 或 `namespace`。无需求的服务可设 `redis.enabled: false`，确认后续来源不覆盖它。空对象不会清除已合并的目标。`allowKeys` 拒绝未列出的根键会导致整个 Provider 失败。强依赖服务可在本地设 `redis.enabled: true` 防止最终目标缺失。运行期订阅无法补足启动配置，改动后需重启。
+
 ### 运行期配置、注册与发现
 
 使用任一运行期能力时，在 `src/plugins/nacos.ts` 加入插件。

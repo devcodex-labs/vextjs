@@ -2,6 +2,8 @@
 
 This page follows the production path: prepare deliverables, start and check the service, connect a process manager and reverse proxy, then release or roll back. First complete the [CLI project workflow](/guide/cli#from-project-creation-to-production-startup) and [Build](/guide/build), then choose the deployment method for your environment.
 
+Before sharing [Redis](/guide/plugins#redis), compare endpoints, databases, physical prefixes and channels. Replicas share keys. Each app owns one business connection unless it borrows an existing client. Budget for overlapping workers during rollout.
+
 ## Verify one production start
 
 Prerequisites: a TypeScript API-only project with dependencies installed and the scaffold's `src/routes/index.ts` retaining `/` and `/health`. In the project root, run:
@@ -46,7 +48,7 @@ src/                          dist/
 ├── services/                 ├── services/
 │   └── user.ts         →     │   └── user.js
 ├── plugins/                  ├── plugins/
-│   └── redis.ts        →     │   └── redis.js
+│   └── audit.ts        →     │   └── audit.js
 └── middlewares/              └── middlewares/
     └── auth.ts         →         └── auth.js
 ```

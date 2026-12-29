@@ -339,7 +339,6 @@ export default class OrderService {
 Capabilities injected by plugins via `app.extend()` are accessed in the service via `this.app`:
 
 ```typescript
-// Assume that the redis plug-in has been injected via app.extend('redis', redis)
 // src/services/user.ts
 import type { VextApp } from "vextjs";
 
@@ -352,7 +351,7 @@ export default class UserService {
 
   async findById(id: string) {
     //Check cache first
-    const cached = await (this.app as any).redis.get(`user:${id}`);
+    const cached = await this.app.redis.get(`user:${id}`);
     if (cached) return JSON.parse(cached) as { id: string; name: string };
 
     // Cache miss, check database
@@ -360,7 +359,7 @@ export default class UserService {
 
     // write to cache
     if (user) {
-      await (this.app as any).redis.set(`user:${id}`, JSON.stringify(user));
+      await this.app.redis.set(`user:${id}`, JSON.stringify(user));
     }
 
     return user;
@@ -373,25 +372,7 @@ export default class UserService {
 }
 ```
 
-::::tip type tip
-Use `declare module` to extend the `VextApp` interface to get full type hints:
-
-```typescript
-// src/types/extensions.d.ts
-import "vextjs";
-
-declare module "vextjs" {
-  interface VextApp {
-    redis: {
-      get(key: string): Promise<string | null>;
-      set(key: string, value: string, ttl?: number): Promise<void>;
-    };
-  }
-}
-```
-
-The extension gives `this.app.redis` IDE completion. Its declaration must match the client API that the plugin actually injects. This example describes an application contract; Redis SDKs do not all share this `set` signature or return type. A type declaration does not establish a runtime connection.
-::::
+Configure [business Redis](/guide/plugins#redis) and import `VextRedisConfig` from `vextjs/redis` with `import type` in your configuration. The example uses the native client. Do not redeclare `VextApp.redis`.
 
 ## Use `app.throw()` to throw an error
 

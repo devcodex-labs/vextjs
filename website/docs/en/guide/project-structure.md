@@ -71,7 +71,7 @@ my-app/
 │ │ └── check-role.ts # → referenced by name 'check-role'
 │ │
 │ ├── plugins/ # Plug-ins (conventional, automatic scanning)
-│ │ ├── redis.ts # Custom plug-in
+│ │ ├── audit.ts # Custom plug-in
 │ │ └── sentry.ts # Custom plug-in
 │ │
 │ ├── locales/ # Backend language packs, grouped by feature module
@@ -436,23 +436,7 @@ See the [Middleware](/guide/middleware) chapter for details.
 
 Plug-in files are automatically scanned by `plugin-loader`, topologically sorted according to `dependencies` statement, and then `setup()` is executed in sequence.
 
-This resource-ownership sketch uses `createRedisClient` and `app.config.redis` from an application-selected Redis SDK and configuration type. They are not built-in Vext APIs. See [Plugins](/guide/plugins) for a complete integration.
-
-```typescript
-// src/plugins/redis.ts
-import { definePlugin } from "vextjs";
-
-export default definePlugin({
-  name: "redis",
-  async setup(app) {
-    const redis = createRedisClient(app.config.redis);
-    app.extend("redis", redis);
-    app.onClose(() => redis.quit());
-  },
-});
-```
-
-See the [Plugins](/guide/plugins) chapter for details.
+Configure `redis.url` or `redis.client` for [app.redis](/guide/plugins#redis). No plugin directory is required. Other plugins using the client during setup should declare `dependencies: ["redis"]`.
 
 ### `src/locales/` — Internationalization directory
 

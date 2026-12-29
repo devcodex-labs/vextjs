@@ -83,7 +83,7 @@ src/                          dist/
 │   ├── user.ts         →     │   ├── user.js      + user.js.map
 │   └── auth.ts         →     │   └── auth.js      + auth.js.map
 ├── plugins/                  ├── plugins/
-│   └── redis.ts        →     │   └── redis.js     + redis.js.map
+│   └── audit.ts        →     │   └── audit.js     + audit.js.map
 ├── middlewares/              └── middlewares/
 │   └── auth.ts         →         └── auth.js       + auth.js.map
 └── models/                   └── models/

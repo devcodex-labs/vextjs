@@ -745,6 +745,54 @@ void createTestApp;
       });
     });
 
+  // Check in separate programs. Enabling the augmentation must be a consumer choice.
+  for (const [name, source] of [
+    [
+      "redis",
+      `import type { VextApp, VextPluginContext } from "vextjs";
+import type { VextRedisConfig } from "vextjs/redis";
+const redis = {client: {host: "127.0.0.1"}} satisfies VextRedisConfig;
+const url = {url: "redis://localhost", namespace: "demo"} satisfies VextRedisConfig;
+const off = {enabled: false} satisfies VextRedisConfig;
+// @ts-expect-error two sources must not be combined
+const invalid = { ...redis, ...url } satisfies VextRedisConfig;
+declare const app: VextApp;
+declare const plugin: VextPluginContext;
+const value: Promise<string | null> = app.redis.get("item");
+const stored: Promise<"OK"> = plugin.redis.set("item", "ok", "EX", 10);
+// @ts-expect-error an untyped client would accept this
+const wrong: Promise<number> = app.redis.get("item");
+`,
+    ],
+    [
+      "legacy",
+      `import type { VextApp } from "vextjs";
+declare module "vextjs" { interface VextApp { redis: { legacy(): string } } }
+declare const app: VextApp;
+const result: string = app.redis.legacy();
+// @ts-expect-error importing only the root does not add ioredis
+app.redis.ping();
+`,
+    ],
+  ]) {
+    const file = name + ".mts";
+    const project = path.join(consumerRoot, name + ".json");
+    writeFileSync(path.join(consumerRoot, file), source);
+    writeFileSync(
+      project,
+      JSON.stringify({
+        compilerOptions: {
+          ...compilerOptions,
+          skipLibCheck: false,
+          types: ["node"],
+          typeRoots: [path.join(root, "node_modules", "@types")],
+        },
+        files: [file],
+      }),
+    );
+    await compile(name, project);
+    console.log(`${name} packed TypeScript contract passed.`);
+  }
   await compile("root ESM", rootTsconfigPath);
   console.log("Root ESM packed TypeScript contract passed.");
   await compile("root CJS", rootCjsTsconfigPath);

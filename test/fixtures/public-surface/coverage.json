@@ -1364,6 +1364,7 @@
       "contract": "插件、app扩展、加载顺序与生命周期。",
       "limits": "动态注册静态推断可能不完整，显式声明优先。",
       "items": [
+        "symbol:vextjs/redis#VextRedisConfig",
         "symbol:vextjs#LoadPluginsOptions",
         "symbol:vextjs#VextPlugin",
         "symbol:vextjs#VextPluginContext",

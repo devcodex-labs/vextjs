@@ -2,6 +2,8 @@
 
 This page details the plug-in system API of VextJS, including plug-in definitions, middleware definition helper functions and related types.
 
+When enabled, [business Redis](/guide/plugins#redis) registers `redis` and initializes before user plugins. To retain a legacy provider with this name, disable the built-in client and check whether the provider also reads that flag.
+
 ## Overview
 
 Plugins are the **only extension entry** to the VextJS framework. Through plug-ins you can:
@@ -119,7 +121,7 @@ List of other plugin names that it depends on (optional).
 readonly dependencies?: string[];
 ```
 
-`plugin-loader` topologically sorts user plugins so declared dependencies finish setup before the current plugin. Each dependency name must exist among user plugins scanned in this run; missing or cyclic dependencies fail startup.
+`plugin-loader` validates and sorts dependencies before setup. Each name must resolve to a scanned user plugin or the enabled built-in `redis`. Missing or cyclic dependencies fail startup.
 
 ```typescript
 export default definePlugin({
@@ -133,13 +135,13 @@ export default definePlugin({
 });
 ```
 
-This fragment assumes two user plugins named `redis` and `sql-database` mount `app.redis` and `app.sql`, and the app provides `UserCacheService`.
+This example uses the configured built-in Redis client, a `sql-database` plugin that provides `app.sql` and the application’s `UserCacheService` class.
 
 :::warning
 Circular dependencies can cause startup failure:
 
 ```
-[vextjs] Circular dependency detected in plugins: redis → sql-database → redis
+[vextjs] Circular dependency detected in plugins: user-cache → sql-database → user-cache
 ```
 
 :::
@@ -229,7 +231,6 @@ Register a particular cleanup either on the object or through `app.onClose()`, a
 ```
 src/plugins/
   ├── database.ts → definePlugin({ name: 'database', ... })
-  ├── redis.ts → definePlugin({ name: 'redis', ... })
   └── auth.ts → definePlugin({ name: 'auth', ... })
 ```
 
@@ -238,11 +239,10 @@ src/plugins/
 Automatically calculate the execution order based on the `dependencies` field:
 
 ```typescript
-// database.ts — no dependencies, executed first
+// database.ts — user plugin with no dependencies
 definePlugin({ name: 'database', setup(app) { ... } })
 
-// redis.ts — no dependencies, parallel to database
-definePlugin({ name: 'redis', setup(app) { ... } })
+// Top-level configuration enables redis without a plugin file.
 
 // auth.ts — depends on database and redis
 definePlugin({
@@ -252,7 +252,7 @@ definePlugin({
 })
 ```
 
-One order is `database` → `redis` → `auth`. Dependency-free candidates are name-sorted; declare dependencies for required order instead of relying on filenames or scanning accidents.
+The order is `redis` → `database` → `auth`. Built-in Redis initializes first after graph validation. Declare ordering between user plugins with `dependencies`.
 
 ### Timeout protection
 
@@ -681,14 +681,15 @@ response return
 
 ### 2. Type declaration
 
-Use `declare module` to provide type hints for extended properties:
+Use `declare module` for your own extensions. For the built-in business client, use the [opt-in Redis types](/guide/plugins#redis).
 
 ```typescript
 // types/vext.d.ts
+import type {} from "vextjs";
 declare module "vextjs" {
   interface VextApp {
-    redis: import("ioredis").Redis;
-    db: import("./db").DatabasePool;
+    audit: { record(event: string): Promise<void> };
+    sql: import("./db").DatabasePool;
   }
 
   interface VextRequest {
@@ -699,11 +700,10 @@ declare module "vextjs" {
   }
 
   interface VextConfig {
-    redis?: {
-      host: string;
-      port: number;
+    audit?: {
+      enabled: boolean;
     };
-    database?: {
+    sqlDatabase?: {
       connectionString: string;
     };
   }

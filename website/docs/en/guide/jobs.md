@@ -4,6 +4,8 @@ Jobs runs Cron tasks with your application, such as cleaning expired data, produ
 
 Jobs is enabled by default. One application process and one built-in Cluster do not need Redis. Configure shared Jobs Redis when independent applications need a common coordination domain. Jobs provides no queue, automatic retry, downtime catch-up, immediate startup execution or manual trigger (run-now).
 
+Job handlers may use [app.redis](/guide/plugins#redis) for business data. Independent replicas still need `jobs.redis` for coordination. Keep existing lease prefixes and dedicated clients.
+
 ## Create your first task
 
 Prerequisite: an existing VextJS application that starts successfully. Create:

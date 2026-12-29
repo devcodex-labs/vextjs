@@ -64,16 +64,16 @@ export interface VextPluginSetupContext {
  *   setup() 支持异步操作（如连接数据库），超时由 plugin-loader 控制。
  *
  * @example
- * // src/plugins/redis.ts
+ * // src/plugins/cache-consumer.ts (with business Redis configured)
  * import { definePlugin } from 'vextjs'
- * import Redis from 'ioredis'
+ * import type {} from 'vextjs/redis'
  *
  * export default definePlugin({
- *   name: 'redis',
+ *   name: 'cache-consumer',
+ *   dependencies: ['redis'],
  *   async setup(app) {
- *     const redis = new Redis(app.config.redis)
- *     app.extend('redis', redis)
- *     app.onClose(() => redis.quit())
+ *     const notice = await app.redis.get('notice')
+ *     app.extend('startupNotice', notice)
  *   },
  * })
  */
@@ -82,7 +82,7 @@ export interface VextPlugin {
    * 插件名称（唯一标识）
    *
    * 用于日志、错误信息和依赖声明。
-   * 同名插件后加载的会覆盖先加载的（用于替换内置实现）。
+   * 同名插件在 setup 前报错，包括按配置启用的内置 Redis。
    */
   readonly name: string;
 
@@ -143,7 +143,7 @@ export interface VextPlugin {
    * SIGTERM/SIGINT 信号触发时，按注册的逆序执行。
    * plugin-loader 在 setup() 完成后自动将此钩子注册到 app.onClose()。
    * 适合：关闭插件自有连接、刷新日志缓冲区、取消定时任务。
-   * 内置数据库插件会自动关闭 app.db。
+   * 内置数据库插件自动关闭 app.db，托管的 app.redis 也由框架关闭。
    *
    * 等价于在 setup() 中调用 app.onClose(() => ...)，
    * 但语义更清晰，生命周期意图更明确。
@@ -155,7 +155,7 @@ export interface VextPlugin {
    *   name: 'my-plugin',
    *   async setup(app) { ... },
    *   async onClose(app) {
-   *     await app.redis.quit()
+   *     await auditWriter.flush()
    *   },
    * })
    */
@@ -194,7 +194,7 @@ export function definePlugin(plugin: VextPlugin): VextPlugin {
  *
  * ```ts
  * export const appExtensions = defineAppExtensions<{
- *   redis: RedisClient
+ *   audit: AuditWriter
  * }>()
  * ```
  *

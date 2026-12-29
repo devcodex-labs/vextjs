@@ -4,6 +4,8 @@
 
 ESM `import` 与 CommonJS `require()` 均可使用。根入口和公开子路径保持共享运行时身份，例如测试应用抛出的 HttpError 可用 `require("vextjs").HttpError` 做 instanceof 判断；完整返回类型见[测试 API](/zh/api/testing-api)。
 
+[内置 Redis](/zh/guide/plugins#redis) 默认不在 `createTestApp` 或 `createTestJobScheduler` 中自动加载。传入 `plugins: true` 和测试用 `config.redis` 后才参与自动装配，默认范围包含 `test:test`。手工 `setupPlugins` 优先，替身由测试提供。
+
 ## 快速开始
 
 前置：使用[快速开始](/zh/guide/quick-start)的 TypeScript API-only 项目，保留脚手架 `src/routes/index.ts` 的 `/health` 和其 Service。安装或使用项目已有的 Vitest：

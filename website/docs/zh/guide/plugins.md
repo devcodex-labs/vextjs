@@ -2,7 +2,7 @@
 
 VextJS 的插件系统负责应用启动阶段的能力扩展。通过插件，你可以向 `app` 对象注入自定义能力、注册全局中间件、替换内置实现、管理资源生命周期。路由、服务、Adapter与构建工具有各自的入口，职责边界见[架构规范](/zh/specification/architecture)。
 
-先用下方“完整示例与验证”运行一个无需外部服务的插件应用。其余示例用于说明特定接口；Redis、数据库、监控SDK及业务service需要应用自行提供，不能把所有片段同时复制到plugins目录。
+先用下方“完整示例与验证”运行一个无需外部服务的插件应用。其余示例用于说明特定接口；请为相应示例准备可用的外部服务和业务 Service，不能把所有片段同时复制到plugins目录。
 
 ## 基本概念
 
@@ -95,34 +95,54 @@ export default defineRoutes((app) => {
 
 把consumer的依赖名临时改成不存在的名称，启动应报告缺失依赖；恢复后重试。重复插件名同样应报错，不应默默覆盖。测试辅助需显式传`plugins: true`，见[测试API](/zh/api/testing-api)。
 
-### Redis 接入示意
+### Redis
 
-以下是可选接入示意，需先安装 `ioredis` 并准备可访问的Redis服务。创建客户端不等于已验证连接成功；初始化失败和取消时的清理由插件负责。它不属于上面的四文件示例。
+应用启动时，只要最终配置有一个有效连接来源，就会提供原生 ioredis 客户端 `app.redis`。普通接入不需要安装额外 SDK 或创建 `src/plugins/redis.ts`。以下独立示例需要可访问的 Redis。
 
 ```typescript
-// src/plugins/redis.ts
-import { definePlugin } from "vextjs";
-import Redis from "ioredis";
+// src/config/default.ts
+import type { VextRedisConfig } from "vextjs/redis";
 
-export default definePlugin({
-  name: "redis",
-
-  async setup(app) {
-    const redis = new Redis(app.config.redis?.url ?? "redis://localhost:6379");
-
-    // 向 app 挂载自定义能力
-    app.extend("redis", redis);
-
-    // 注册优雅关闭钩子
-    app.onClose(async () => {
-      app.logger.info("Closing Redis connection...");
-      await redis.quit();
-    });
-
-    app.logger.info("Redis plugin initialized");
-  },
-});
+export default {
+  redis: { url: "redis://127.0.0.1:6379/0" } satisfies VextRedisConfig,
+};
 ```
+
+```typescript
+// src/services/order.ts
+import type { VextApp } from "vextjs";
+
+export default class OrderService {
+  constructor(private readonly app: VextApp) {}
+
+  async save(id: string, status: string) {
+    await this.app.redis.set("status:" + id, status, "EX", 300);
+    return this.app.redis.get("status:" + id);
+  }
+}
+```
+
+`save("1001", "paid")` 正常返回 `"paid"`，键在 300 秒后过期。`get` 未命中返回 `null`，命令错误向调用者抛出。对象序列化和重试由业务决定。路由、Service、Job handler 与依赖插件在同一应用中共用客户端。`app.config.redis` 只保留配置。
+
+| 最终配置                                           | 行为                                                                   |
+| -------------------------------------------------- | ---------------------------------------------------------------------- |
+| 缺少 `redis`、空对象或只有 `namespace`             | 不启动内置插件                                                         |
+| 省略 `enabled`                                     | 有连接来源即启用                                                       |
+| `enabled: true`                                    | 要求存在连接目标，缺失时启动失败                                       |
+| `enabled: false`                                   | 跳过内置插件，包括目标校验和建连。其他插件及专用模块仍按自己的配置运行 |
+| 来源冲突、无效来源、非布尔开关或启用时包含非法字段 | 启动失败。检查报错中的字段路径                                         |
+
+连接来源四选一。`url` 或 `uri` 支持 `redis://` 和 `rediss://`，数据库编号写在路径中，不接受查询参数或片段。不会自动读取 `VEXT_REDIS_URL` 或 `REDIS_URL`。对象写法为 `redis: { client: { host: "127.0.0.1", port: 6379, db: 0 } }`，支持 `username`、`password` 和 `tls`，不允许覆盖连接目标、`keyPrefix` 或重试策略。已有连接则用 `instance`，详见[配置项](/zh/api/config#redis)。
+
+**前缀与共享**　省略 `namespace` 时使用 `vext:<项目包名>:<配置档>:<运行模式>:app:`。例如 `@pay/order` 执行 `vext start --config sit`，上例物理键为 `vext:pay.order:sit:production:app:status:1001`。同一配置档下 `vext dev` 的运行模式为 `development`。缺少包名时回退到 `vextjs-app`。如果服务复用模板包名、归一化后同名或只有 Nacos 环境不同，请在服务私有配置显式写 `namespace: "dvgo.sit.order"`，完整替换默认范围，物理前缀变为 `vext:dvgo.sit.order:app:`。副本之间共用范围，不拼接 IP 或 Worker ID。
+
+业务侧只传逻辑键。`SCAN MATCH`、`KEYS` 的模式、返回的键和 Pub/Sub 频道都需要单独处理。前缀不能代替账号权限。按服务分配 ACL 和频道，敏感环境优先分开部署。`app.cache`、Jobs、限流、Session 和数据库缓存沿用各自的连接和隔离配置。
+
+**连接归属**　每个运行中的应用托管一个普通客户端，连接并通过 `PING` 后才挂载。初始化受 `plugin.setupTimeout` 约束，失败阻止启动。托管连接禁用离线排队和未完成命令自动重发，`maxRetriesPerRequest` 为 0。断线时立即拒绝未完成的命令，客户端仍会重连。已发出的写入可能已经生效。选库失败会关闭托管连接，防止误写 DB 0。请求结束无需关闭。不要在共享连接上执行切库、订阅、阻塞操作或跨请求 `WATCH`。框架在依赖方关闭后释放托管连接。借用的连接由原所有者关闭。
+
+**类型与迁移**　`vextjs/redis` 仅提供类型。所有运行环境都保证有客户端时，在参与编译的文件导入上例类型或 `import type {} from "vextjs/redis"`。JavaScript 删除类型语法即可。类型导入不会启用运行时功能。混合项目保留局部类型并检查实际可用性。
+
+内置插件名为 `redis`，在原依赖图中参与判重并优先初始化。只保留一个提供方。同名旧插件在内置建连前触发冲突，异名插件也不能覆盖 `app.redis`。如果保留只读取连接参数的旧插件，确认它忽略开关后设置 `redis.enabled: false`。如果旧插件也读取该开关，先分离旧配置或迁移。迁移时核对实际键名、接口、TTL 和回滚路径，清理旧声明并按需重跑 `vext typegen`。框架不会迁移旧键。
 
 ## 插件接口
 
@@ -156,7 +176,7 @@ interface VextPlugin {
 
 ### `dependencies` — 依赖声明
 
-声明当前插件依赖的其他用户插件名称（不是文件路径或npm包名）。`plugin-loader` 根据依赖关系进行**拓扑排序**，确保依赖的插件先于当前插件执行 `setup()`。缺失依赖或循环依赖时 Fail Fast 报错；依赖插件setup提前返回也不代表它提供了目标能力，消费者仍需匹配启用条件。
+声明当前插件依赖的插件名称，包括启用后的内置 `redis`（不是文件路径或npm包名）。`plugin-loader` 根据依赖关系进行**拓扑排序**，确保依赖的插件先于当前插件执行 `setup()`。缺失依赖或循环依赖时 Fail Fast 报错；依赖插件setup提前返回也不代表它提供了目标能力，消费者仍需匹配启用条件。
 
 ```typescript
 export default definePlugin({
@@ -165,7 +185,7 @@ export default definePlugin({
 
   async setup(app) {
     // 此时 app.redis（由 redis 插件注入）已可用
-    const redis = (app as any).redis;
+    const redis = app.redis;
     // ...
   },
 });
@@ -865,11 +885,11 @@ export default definePlugin({
 
 ```typescript
 export default definePlugin({
-  name: "redis",
+  name: "metrics",
 
   async setup(app) {
-    if (!app.config.redis?.enabled) {
-      app.logger.info("Redis not configured, skipping");
+    if (!app.config.enableMetrics) {
+      app.logger.info("Metrics disabled, skipping");
       return;
     }
 

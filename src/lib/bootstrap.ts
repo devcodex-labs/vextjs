@@ -31,7 +31,7 @@ import type { AppInternals } from "./app.js";
 import { resolveAdapter } from "./adapter-resolver.js";
 import { loadI18n } from "./i18n-loader.js";
 import { resolveLocaleDirectory } from "./project/layout.js";
-import { loadPlugins } from "./plugin-loader.js";
+import { loadApplicationPlugins } from "./plugin-loader.js";
 import {
   createMonSQLizePlugin,
   shouldLoadMonSQLize,
@@ -109,6 +109,7 @@ function isEnvFlagEnabled(value: string | undefined): boolean {
 }
 
 interface PreparedStartup {
+  configProfile: string;
   rootDir: string;
   srcDir: string;
   isBuilt: boolean;
@@ -233,6 +234,7 @@ async function prepareStartup(
   }
 
   return {
+    configProfile: profile,
     rootDir,
     srcDir,
     isBuilt,
@@ -294,7 +296,14 @@ export async function bootstrap(
 }
 
 async function runApplication(
-  { rootDir, srcDir, isBuilt, config, startupProfiler }: PreparedStartup,
+  {
+    rootDir,
+    srcDir,
+    isBuilt,
+    config,
+    configProfile,
+    startupProfiler,
+  }: PreparedStartup,
   socketContext?: SocketWorkerContext,
 ): Promise<BootstrapResult> {
   // 资源引用（用于错误边界清理）
@@ -452,10 +461,12 @@ async function runApplication(
     // 此阶段 app.use() 可用，插件可注册全局中间件
     internals.enterPluginSetup();
     try {
-      await loadPlugins(app, join(srcDir, "plugins"), {
-        startupProfiler,
-        setupTimeout: config.plugin?.setupTimeout,
-      });
+      await loadApplicationPlugins(
+        app,
+        join(srcDir, "plugins"),
+        { rootDir, configProfile, runtimeMode: "production" },
+        { startupProfiler },
+      );
     } finally {
       internals.exitPluginSetup();
     }

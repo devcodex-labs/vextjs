@@ -339,7 +339,6 @@ export default class OrderService {
 插件通过 `app.extend()` 注入的能力，在服务中通过 `this.app` 访问：
 
 ```typescript
-// 假设 redis 插件已通过 app.extend('redis', redis) 注入
 // src/services/user.ts
 import type { VextApp } from "vextjs";
 
@@ -352,7 +351,7 @@ export default class UserService {
 
   async findById(id: string) {
     // 先查缓存
-    const cached = await (this.app as any).redis.get(`user:${id}`);
+    const cached = await this.app.redis.get(`user:${id}`);
     if (cached) return JSON.parse(cached) as { id: string; name: string };
 
     // 缓存未命中，查数据库
@@ -360,7 +359,7 @@ export default class UserService {
 
     // 写入缓存
     if (user) {
-      await (this.app as any).redis.set(`user:${id}`, JSON.stringify(user));
+      await this.app.redis.set(`user:${id}`, JSON.stringify(user));
     }
 
     return user;
@@ -373,27 +372,7 @@ export default class UserService {
 }
 ```
 
-::::tip 类型提示
-使用 `declare module` 扩展 `VextApp` 接口可获得完整的类型提示：
-
-```typescript
-// src/types/extensions.d.ts
-import "vextjs";
-
-declare module "vextjs" {
-  interface VextApp {
-    redis: {
-      get(key: string): Promise<string | null>;
-      set(key: string, value: string, ttl?: number): Promise<void>;
-    };
-  }
-}
-```
-
-扩展后 `this.app.redis` 即可获得 IDE 自动补全。
-
-声明必须匹配实际注入的客户端 API；此处描述的是应用的封装合同，不代表所有 Redis SDK 都采用相同 set 签名或返回值。模块声明不会创建运行时连接。
-::::
+先配置[业务 Redis](/zh/guide/plugins#redis)，并在配置文件中通过 `import type` 从 `vextjs/redis` 导入 `VextRedisConfig`。示例使用原生客户端，无需再手写 `VextApp.redis` 声明。
 
 ## 使用 `app.throw()` 抛出错误
 

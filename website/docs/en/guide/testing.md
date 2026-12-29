@@ -4,6 +4,8 @@
 
 Both ESM `import` and CommonJS `require()` work. The package root and public subpaths share runtime identity; for example, an HttpError thrown by a test app can satisfy `instanceof require("vextjs").HttpError`. See [Testing API](/api/testing-api) for the full return types.
 
+[Business Redis](/guide/plugins#redis) stays off by default in `createTestApp` and `createTestJobScheduler`. Pass `plugins: true` and a test `config.redis` for automatic setup with the `test:test` scope. A manual `setupPlugins` callback takes priority and supplies its own test doubles.
+
 ## Quick Start
 
 Prerequisite: use the TypeScript API-only project from [Quick Start](/guide/quick-start), retaining the scaffold's `/health` route in `src/routes/index.ts` and its Service. Install Vitest if it is not already present:

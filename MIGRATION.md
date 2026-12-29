@@ -3,6 +3,24 @@
 This guide covers application changes when moving from vextjs v1.x to the
 stable 2.0.0 release.
 
+## Business Redis (2.4.0)
+
+Before upgrading, inspect the final configuration in each service. A top-level
+`redis.url`, `uri`, `client` (connection options) or `instance` (ready ioredis
+client) now enables `app.redis`. A shared bootstrap source can activate every
+consumer. Select the source per service or set `redis.enabled: false` where
+the built-in client is unwanted. Check later overrides and any old provider
+that also reads this flag. Separate the old provider's configuration if needed.
+
+Keep a single provider for `redis`. Remove the old plugin and obsolete generated
+or handwritten declarations when switching to the built-in. Keep
+`dependencies: ["redis"]` on consumers. Choose the optional `vextjs/redis`
+type-only entry only when the client will be present in all environments.
+Compare commands, TTL, encoding and physical keys before rolling out. The
+default business prefix includes package name, profile and mode. Specifying
+`redis.namespace` replaces all three. Preserve critical state and roll back
+configuration and provider together. Existing keys are never moved automatically.
+
 ## Upgrade checklist
 
 1. Replace every `app.monsqlize` access with `app.db` and remove assumptions

@@ -158,8 +158,17 @@ try {
   await cjsTestApp.close();
 }
 
-const packageTargets = Object.values(packageJson.exports).flatMap(
-  (conditions) => Object.values(conditions),
+const { "./redis": redisTypes, ...runtimeExports } = packageJson.exports;
+assert.deepEqual(redisTypes, { types: "./types/redis.d.ts" });
+assert.ok(existsSync(path.join(root, redisTypes.types)));
+assert.throws(() => require("vextjs/redis"), {
+  code: "ERR_PACKAGE_PATH_NOT_EXPORTED",
+});
+await assert.rejects(import("vextjs/redis"), {
+  code: "ERR_PACKAGE_PATH_NOT_EXPORTED",
+});
+const packageTargets = Object.values(runtimeExports).flatMap((conditions) =>
+  Object.values(conditions),
 );
 assert.equal(
   packageTargets.length,

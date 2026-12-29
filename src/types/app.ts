@@ -1637,13 +1637,13 @@ export interface VextApp {
    *
    * SIGTERM/SIGINT 信号触发时，按注册的逆序执行所有关闭钩子。
    * 适合：关闭应用自有连接、刷新日志缓冲区、取消定时任务等。
-   * 内置数据库插件会自动关闭 app.db。
+   * 内置数据库插件自动关闭 app.db，托管的 app.redis 也由框架关闭。
    *
    * @param handler 关闭时执行的回调
    *
    * @example
    * app.onClose(async () => {
-   *   await app.redis.quit()
+   *   await auditWriter.flush()
    * })
    */
   onClose(handler: () => Promise<void> | void): void;
