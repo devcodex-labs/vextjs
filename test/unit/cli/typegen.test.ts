@@ -228,8 +228,9 @@ describe("typegenCommand", () => {
 
   it("keeps ordered machine warnings distinct from human factory information", async () => {
     projectRoot = await mkdtemp(join(tmpdir(), "vext-typegen-factory-"));
+    const serviceLocation = "src/services/dynamic.ts";
     const paths = {
-      service: join(projectRoot, "src/services/dynamic.ts"),
+      service: join(projectRoot, serviceLocation),
       factory: join(projectRoot, "src/plugins/factory.ts"),
       mixed: join(projectRoot, "src/plugins/mixed.ts"),
     };
@@ -267,10 +268,13 @@ describe("typegenCommand", () => {
       ...consoleWarn.mock.calls,
     ]
       .flat()
-      .filter((message) => String(message).includes(paths.service));
+      .filter((message) =>
+        String(message).replaceAll("\\", "/").includes(serviceLocation),
+      );
     expect(serviceWarnings).toHaveLength(1);
-    expect(serviceWarnings[0]).toContain(paths.service + ":1:");
-    expect(serviceWarnings[0]).toContain("Use a static service path");
+    expect(serviceWarnings[0]).toMatch(
+      /^\[vext typegen\] warn: Service dependency analysis is incomplete: src\/services\/dynamic\.ts:1:\d+\. Cannot resolve the service key\. Use a static service path when possible\.$/u,
+    );
     const index = await buildProjectIndex(projectRoot);
     expect(index.appExtensionProjectionReasons?.get(paths.mixed)).toEqual(
       new Set(["unsupported-app-extensions-declaration", "package-factory"]),
