@@ -74,6 +74,8 @@ export class HotSwappableHandler {
    * 因而旧 handler 只在替换进程前短暂存在。
    */
   private currentHandler: RequestHandler;
+  private readonly active = new Set<ServerResponse>();
+  private suspended = false;
 
   /**
    * 累计 reload 次数（swap 调用次数）
@@ -94,7 +96,10 @@ export class HotSwappableHandler {
   /**
    * @param initialHandler 初始请求处理函数（来自首次 adapter.buildHandler()）
    */
-  constructor(initialHandler: RequestHandler) {
+  constructor(
+    initialHandler: RequestHandler,
+    private readonly trackRequests = false,
+  ) {
     this.currentHandler = initialHandler;
   }
 
@@ -113,10 +118,69 @@ export class HotSwappableHandler {
    * @param res Node.js 原始响应对象
    */
   handle = (req: IncomingMessage, res: ServerResponse): void => {
+    if (this.suspended) {
+      res.statusCode = 503;
+      res.setHeader("Cache-Control", "no-store");
+      res.setHeader("Retry-After", "1");
+      res.end("Development update in progress");
+      return;
+    }
+    // The event stream holds no application snapshot and stays connected.
+    if (
+      this.trackRequests &&
+      req.url?.split("?", 1)[0] !== "/__vext/dev/events"
+    ) {
+      this.active.add(res);
+      const release = () => {
+        this.active.delete(res);
+        res.off("finish", release);
+        res.off("close", release);
+      };
+      res.once("finish", release);
+      res.once("close", release);
+    }
     // 读取当前 handler 引用（原子操作，JS 单线程保证安全）
     const handler = this.currentHandler;
     handler(req, res);
   };
+
+  async suspend(signal: AbortSignal): Promise<void> {
+    this.suspended = true;
+    const expiry = AbortSignal.any([signal, AbortSignal.timeout(2000)]);
+    try {
+      await Promise.all(
+        [...this.active].map(
+          (response) =>
+            new Promise<void>((resolve, reject) => {
+              const done = () => {
+                cleanup();
+                resolve();
+              };
+              const abort = () => {
+                cleanup();
+                reject(expiry.reason);
+              };
+              const cleanup = () => {
+                response.off("finish", done);
+                response.off("close", done);
+                expiry.removeEventListener("abort", abort);
+              };
+              response.once("finish", done);
+              response.once("close", done);
+              expiry.addEventListener("abort", abort, { once: true });
+              if (expiry.aborted) abort();
+            }),
+        ),
+      );
+    } catch (error) {
+      this.resume();
+      throw error;
+    }
+  }
+
+  resume(): void {
+    this.suspended = false;
+  }
 
   /**
    * swap — 原子替换 handler

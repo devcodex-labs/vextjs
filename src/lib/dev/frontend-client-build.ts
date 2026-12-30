@@ -1,5 +1,11 @@
-import type { VextFrontendUserConfig } from "../../frontend/contract/types.js";
-import type { BuildFrontendClientResult } from "../../frontend/tooling/client-build-compiler.js";
+import type {
+  ResolvedVextFrontendConfig,
+  VextFrontendUserConfig,
+} from "../../frontend/contract/types.js";
+import type {
+  BuildFrontendClientResult,
+  DevFrontendGeneration,
+} from "../../frontend/tooling/client-build-compiler.js";
 import { resolveFrontendConfig } from "../../frontend/tooling/config-resolver.js";
 
 export async function buildDevFrontendClient(
@@ -25,4 +31,28 @@ export async function buildDevFrontendClient(
   // A shutdown can arrive while the compiler is loading.
   assertActive();
   return buildResolvedFrontendClient(options, config, assertBeforeTransaction);
+}
+
+export async function buildDevFrontendGeneration(
+  config: ResolvedVextFrontendConfig,
+  generation: DevFrontendGeneration,
+  requireExplicitStaticAuth: boolean,
+  signal?: AbortSignal,
+  assertCurrent?: () => void,
+): Promise<BuildFrontendClientResult> {
+  const { buildResolvedFrontendClient } =
+    await import("../../frontend/tooling/client-build-compiler.js");
+  signal?.throwIfAborted();
+  return buildResolvedFrontendClient(
+    {
+      rootDir: config.projectRoot,
+      config: undefined,
+      mode: "development",
+      signal,
+      requireExplicitStaticAuth,
+    },
+    config,
+    assertCurrent,
+    generation,
+  );
 }

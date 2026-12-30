@@ -7,6 +7,8 @@ import type { RouteOptions } from "../../types/app.js";
 import type { VextHeaderValue, VextHeaders } from "../../types/headers.js";
 import {
   beginResponseSend,
+  setResponseHeader,
+  appendResponseCookie,
   createStreamFailureBody,
   finishResponseSend,
   finishResponseSendAfterStreamSettlement,
@@ -18,11 +20,7 @@ import {
   replaceHeaders,
   setHeader as setBufferedHeader,
 } from "../../lib/headers.js";
-import {
-  appendSetCookie,
-  serializeClearCookie,
-  serializeCookie,
-} from "../../lib/cookies.js";
+import { serializeClearCookie, serializeCookie } from "../../lib/cookies.js";
 import {
   renderErrorUnavailable,
   renderUnavailable,
@@ -654,17 +652,21 @@ export function createVextResponse(
     },
 
     setHeader(name: string, value: VextHeaderValue): VextResponse {
-      setBufferedHeader(_headers, name, value);
+      setResponseHeader(res, _headers, name, value);
       return res;
     },
 
     cookie(name, value, options): VextResponse {
-      appendSetCookie(_headers, serializeCookie(name, value, options));
+      appendResponseCookie(
+        res,
+        _headers,
+        serializeCookie(name, value, options),
+      );
       return res;
     },
 
     clearCookie(name, options): VextResponse {
-      appendSetCookie(_headers, serializeClearCookie(name, options));
+      appendResponseCookie(res, _headers, serializeClearCookie(name, options));
       return res;
     },
 

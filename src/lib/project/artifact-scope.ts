@@ -28,9 +28,9 @@ export interface ArtifactChange {
 export function lineEndingNormalizedDigest(
   bytes: Buffer | null,
 ): string | null {
-  if (bytes === null || bytes.includes(0)) return null;
+  if (bytes === null || !bytes.includes("\r\n") || bytes.includes(0))
+    return null;
   const text = bytes.toString("latin1");
-  if (!text.includes("\r\n")) return null;
   return artifactDigest(Buffer.from(text.replaceAll("\r\n", "\n"), "latin1"));
 }
 
@@ -96,10 +96,12 @@ export function prepareArtifactScope(
   for (const relative of new Set([...previous.keys(), ...next.keys()])) {
     const before = readArtifactFile(root, relative, undefined, true);
     const actual = digestOrNull(before);
-    const normalized = lineEndingNormalizedDigest(before);
     const recorded = previous.get(relative)?.sha256;
     const desired = next.get(relative)?.sha256 ?? null;
     const expected = recorded === undefined ? desired : recorded;
+    // The exact digest already verifies ownership and the desired output.
+    if (actual === expected && actual === desired) continue;
+    const normalized = lineEndingNormalizedDigest(before);
     if (before !== null && actual !== expected && normalized !== expected) {
       if (recorded !== undefined) {
         const message = update.formatRecordedConflict?.(relative, id);

@@ -1,4 +1,5 @@
 import { prepareScheduledJobs } from "../jobs/runtime.js";
+import { randomUUID } from "node:crypto";
 import path from "node:path";
 import {
   acquireProjectOwner,
@@ -18,7 +19,11 @@ import { DevOperationQueue } from "./operation-queue.js";
 import { sendMessageToParent } from "../ipc-message.js";
 import {
   readWorkerFiles,
+  readWorkerInvalidation,
   readWorkerOperationRequest,
+  readFrontendDependencyFrame,
+  readFrontendDependencyDecision,
+  type FrontendDependencyFrame,
   type WorkerOperation,
   type WorkerOperationResult,
 } from "./worker-protocol.js";
@@ -102,11 +107,22 @@ import {
 } from "../ipc-port-conflict.js";
 import { quietStartupLogger } from "../startup-logger.js";
 import { createStartupProfilerFromEnv } from "../startup-profiler.js";
-import { writeDevRouteManifest } from "./route-manifest.js";
+import {
+  writeDevRouteManifest,
+  writeDevRouteManifestPayload,
+  type DevRouteManifestPayload,
+} from "./route-manifest.js";
 import { buildDevFrontendClient } from "./frontend-client-build.js";
+import {
+  DevFrontendBuildError,
+  DevFrontendTargets,
+  supportsDevFrontendTargets,
+} from "./frontend-targets.js";
+import { resolveFrontendConfig } from "../../frontend/tooling/config-resolver.js";
 import type { BuildFrontendClientResult } from "../../frontend/tooling/client-build-compiler.js";
 import { createFrontendNotFoundHandler } from "../../frontend/runtime/static-mount.js";
 import { createFrontendRenderMiddleware } from "../../frontend/runtime/renderer.js";
+import { completeDevMiddlewareRender } from "../../frontend/runtime/dev-render-intent.js";
 import { registerFrontendSeoEndpoints } from "../../frontend/runtime/seo-endpoints.js";
 import {
   createFrontendDevEventBus,
@@ -125,10 +141,66 @@ function isEnvFlagEnabled(value: string | undefined): boolean {
   return value === "1" || value === "true";
 }
 
+function approveFrontendDependencies(
+  inputs: FrontendDependencyFrame["inputs"],
+  signal: AbortSignal,
+): Promise<void> {
+  signal.throwIfAborted();
+  const requestId = randomUUID();
+  const frame = { type: "frontend-dependencies", requestId, inputs };
+  if (!readFrontendDependencyFrame(frame))
+    return Promise.reject(
+      new Error(
+        "[vext dev] Frontend dependency watch request exceeds the supported path or size bounds.",
+      ),
+    );
+  return new Promise((resolve, reject) => {
+    const timeout = AbortSignal.any([signal, AbortSignal.timeout(25_000)]);
+    const cleanup = () => {
+      process.off("message", receive);
+      timeout.removeEventListener("abort", abort);
+    };
+    const fail = (error: unknown) => {
+      cleanup();
+      reject(error);
+    };
+    const abort = () => fail(timeout.reason);
+    const receive = (message: unknown) => {
+      const approved = readFrontendDependencyDecision(message, requestId);
+      if (approved === undefined) return;
+      if (!approved) {
+        fail(
+          new Error(
+            "[vext dev] Frontend dependencies changed or failed preflight.",
+          ),
+        );
+        return;
+      }
+      cleanup();
+      resolve();
+    };
+    process.on("message", receive);
+    timeout.addEventListener("abort", abort, { once: true });
+    void sendMessageToParent(frame).catch(fail);
+  });
+}
+
 async function createFrontendBuiltEvent(
   result: BuildFrontendClientResult,
   files: FileChangeInfo[],
 ): Promise<VextFrontendDevEvent> {
+  if (result.devUpdates)
+    return {
+      type: "frontend:built",
+      action:
+        isStyleOnlyFrontendChange(files) &&
+        files.every((file) => !/\.module\./u.test(file.path))
+          ? "style"
+          : result.config.dev.fastRefresh
+            ? "fast-refresh"
+            : "reload",
+      targets: result.devUpdates,
+    };
   const manifest = result.manifestPath
     ? JSON.parse(await readFile(result.manifestPath, "utf-8"))
     : {};
@@ -408,6 +480,7 @@ async function devBootstrapOwned(
   const outDir = options.outDir ?? path.join(projectRoot, ".vext", "dev");
   const tsconfig = options.tsconfig ?? path.join(projectRoot, "tsconfig.json");
   const startupProfiler = createStartupProfilerFromEnv(process.env);
+  const operations = new DevOperationQueue();
 
   // 资源引用（用于错误边界清理）
   let internals: AppInternals | null = null;
@@ -418,6 +491,8 @@ async function devBootstrapOwned(
   let restoreStartupLogger: (() => void) | undefined;
   let startupCleanup: (() => Promise<void>) | undefined;
   let closeFrontendEvents: (() => void) | undefined;
+  let frontendTargets: DevFrontendTargets | undefined;
+  let closeFrontendInvalidation: (() => void) | undefined;
 
   try {
     assertStartupActive();
@@ -686,6 +761,11 @@ async function devBootstrapOwned(
       openapiConfig?.enabled ?? process.env.NODE_ENV !== "production";
 
     const collector = new RouteMetadataCollector();
+    const frontendConfig = resolveFrontendConfig(config.frontend, {
+      rootDir: projectRoot,
+      mode: "development",
+    });
+    const deferredFrontend = supportsDevFrontendTargets(frontendConfig);
 
     await startupProfiler.time("worker.routes", () =>
       loadRoutes(
@@ -699,6 +779,7 @@ async function devBootstrapOwned(
           corsMiddleware,
           rootDir: projectRoot,
           frontendMode: "development",
+          completeFrontendRender: deferredFrontend,
           resolveDiagnosticSource,
         },
         collector,
@@ -717,28 +798,64 @@ async function devBootstrapOwned(
       writeDevRouteManifest(projectRoot, collectedRoutes, { srcDir, outDir }),
     );
     assertStartupActive();
+    frontendTargets = deferredFrontend
+      ? new DevFrontendTargets(
+          owner,
+          operations,
+          frontendConfig,
+          Boolean(config.auth),
+          (message) => app.logger.info(message),
+          skipIpc ? undefined : process.env.VEXT_DEV_APPROVED_INPUT,
+          skipIpc || !process.send ? undefined : approveFrontendDependencies,
+          skipIpc || !process.send
+            ? undefined
+            : (paths) =>
+                sendMessageToParent({
+                  type: "frontend-dependencies-keep",
+                  paths,
+                }),
+        )
+      : undefined;
+    if (frontendTargets && !skipIpc && process.send) {
+      const invalidate = (message: unknown) => {
+        const update = readWorkerInvalidation(message);
+        if (update)
+          frontendTargets?.invalidate(update.generation, update.files);
+      };
+      process.on("message", invalidate);
+      closeFrontendInvalidation = () => process.off("message", invalidate);
+      await sendMessageToParent({ type: "frontend-targets" });
+    }
     const frontendBuild = await startupProfiler.time("worker.frontend", () =>
-      buildDevFrontendClient(
-        projectRoot,
-        config.frontend,
-        assertStartupActive,
-        assertStartupActive,
-        shutdownSignal,
-        Boolean(config.auth),
-      ),
+      frontendTargets
+        ? frontendTargets.start(shutdownSignal)
+        : buildDevFrontendClient(
+            projectRoot,
+            config.frontend,
+            assertStartupActive,
+            assertStartupActive,
+            shutdownSignal,
+            Boolean(config.auth),
+          ),
     );
     assertStartupActive();
     let frontendRuntimeConfig = frontendBuild.config;
-    const frontendDevEvents = createFrontendDevEventBus();
+    const frontendDevEvents = createFrontendDevEventBus(
+      frontendTargets ? () => frontendTargets!.versions() : undefined,
+      frontendTargets
+        ? () => frontendTargets!.metadata.manifest.buildId
+        : undefined,
+    );
     closeFrontendEvents = () => frontendDevEvents.close();
     if (!frontendBuild.skipped) {
       app.logger.info(
-        `[vext dev] frontend built: ${path.relative(projectRoot, frontendBuild.config.outDir)}`,
+        `[vext dev] frontend ${frontendTargets ? "registered" : "built"}: ${path.relative(projectRoot, frontendBuild.config.outDir)}`,
       );
     }
 
     registerFrontendSeoEndpoints(app, frontendRuntimeConfig, {
       existingRoutes: collector.getRegisteredRoutes(),
+      isPrerenderPublic: frontendTargets?.isPublicFile.bind(frontendTargets),
       publicStaticRouteIds: config.auth
         ? collector.getPublicStaticRouteIds()
         : undefined,
@@ -901,15 +1018,34 @@ async function devBootstrapOwned(
       app.adapter.registerMiddleware(responseWrapper);
     }
 
+    const devOverlayConfig = (config as Record<string, unknown>).dev as
+      | {
+          errorOverlay?: {
+            enabled?: boolean;
+            theme?: "dark" | "light";
+            maxFrames?: number;
+          };
+        }
+      | undefined;
+    const overlayOptions = devOverlayConfig?.errorOverlay;
+    const overlayFn =
+      overlayOptions?.enabled !== false
+        ? (err: unknown) => renderDevErrorPage(err, projectRoot, overlayOptions)
+        : undefined;
+
     // 与生产 bootstrap 一致：frontend disabled 时 renderer 及其 dev-event
     // route 都不进入请求路径，避免 hot reload 后重新引入 noop middleware。
     if (isFrontendEnabled(config.frontend)) {
       app.adapter.registerMiddleware(
-        createFrontendRenderMiddleware({
-          rootDir: projectRoot,
-          mode: "development",
-          config: config.frontend,
-        }),
+        createFrontendRenderMiddleware(
+          {
+            rootDir: projectRoot,
+            mode: "development",
+            config: config.frontend,
+          },
+          frontendTargets,
+          Boolean(overlayFn),
+        ),
       );
       app.adapter.registerRoute("GET", VEXT_FRONTEND_DEV_EVENT_PATH, [
         frontendDevEvents.middleware,
@@ -937,7 +1073,9 @@ async function devBootstrapOwned(
 
     // 注册插件全局中间件
     for (const mw of internals.getGlobalMiddlewares()) {
-      app.adapter.registerMiddleware(mw);
+      app.adapter.registerMiddleware(
+        deferredFrontend ? completeDevMiddlewareRender(mw) : mw,
+      );
     }
 
     if (config.csrf?.enabled === true) {
@@ -945,26 +1083,6 @@ async function devBootstrapOwned(
     }
 
     // 错误处理 + 404
-    // 🆕 Dev 错误覆盖层：读取 config.dev.errorOverlay 配置，enabled !== false 时注入
-    const devOverlayConfig = (config as Record<string, unknown>).dev as
-      | {
-          errorOverlay?: {
-            enabled?: boolean;
-            theme?: "dark" | "light";
-            maxFrames?: number;
-          };
-        }
-      | undefined;
-    const overlayEnabled = devOverlayConfig?.errorOverlay?.enabled !== false;
-    const overlayOptions = devOverlayConfig?.errorOverlay
-      ? {
-          theme: devOverlayConfig.errorOverlay.theme,
-          maxFrames: devOverlayConfig.errorOverlay.maxFrames,
-        }
-      : undefined;
-    const overlayFn = overlayEnabled
-      ? (err: unknown) => renderDevErrorPage(err, projectRoot, overlayOptions)
-      : undefined;
     const errorHandler = createErrorHandler(
       config.response ?? {},
       overlayFn,
@@ -974,18 +1092,21 @@ async function devBootstrapOwned(
     app.adapter.registerErrorHandler(
       withSecurityHeadersErrorHandler(errorHandler, config.securityHeaders),
     );
-    const frontendNotFoundHandler = createFrontendNotFoundHandler({
-      publicStaticRouteIds: config.auth
-        ? collector.getPublicStaticRouteIds()
-        : undefined,
-      rootDir: projectRoot,
-      mode: "development",
-      config: config.frontend,
-      fallbackHandler: createNotFoundHandler(hooks),
-      onNotFound: async (req) => {
-        await emitNotFoundRequestHooks(hooks, req);
+    const frontendNotFoundHandler = createFrontendNotFoundHandler(
+      {
+        publicStaticRouteIds: config.auth
+          ? collector.getPublicStaticRouteIds()
+          : undefined,
+        rootDir: projectRoot,
+        mode: "development",
+        config: config.frontend,
+        fallbackHandler: createNotFoundHandler(hooks),
+        onNotFound: async (req) => {
+          await emitNotFoundRequestHooks(hooks, req);
+        },
       },
-    });
+      frontendTargets,
+    );
     app.adapter.registerNotFound(
       withSecurityHeadersNotFoundHandler(
         frontendNotFoundHandler,
@@ -1017,7 +1138,7 @@ async function devBootstrapOwned(
     const handler = await startupProfiler.time("worker.handler", () =>
       app.adapter.buildHandler(),
     );
-    hotHandler = new HotSwappableHandler(handler);
+    hotHandler = new HotSwappableHandler(handler, Boolean(frontendTargets));
 
     // ── 步骤 11: 创建 HTTP server ───────────────────────
     //
@@ -1029,11 +1150,19 @@ async function devBootstrapOwned(
     //   2. Adapter 可自由重建（每次 soft reload 创建新实例）
     //   3. 请求处理函数通过 HotSwappableHandler 可原子替换
     //
+    let drainingHttp = false;
     server = await startupProfiler.time("worker.server.create", () => {
       const createdServer = createServer(
         createNodeServerOptions(config.server),
         hotHandler!.handle,
       );
+      createdServer.prependListener("request", (_request, response) => {
+        // SSE and other in-flight responses can become idle after close() has
+        // checked the connection pool. Preserve their normal end-of-stream.
+        response.once("finish", () => {
+          if (drainingHttp) createdServer.closeIdleConnections();
+        });
+      });
       applyServerConfig(createdServer, config.server);
       return createdServer;
     });
@@ -1065,6 +1194,7 @@ async function devBootstrapOwned(
               port,
               host,
               async close() {
+                drainingHttp = true;
                 return new Promise<void>((res, rej) => {
                   server!.close((err) => {
                     if (err) rej(err);
@@ -1110,6 +1240,8 @@ async function devBootstrapOwned(
     // - 每个 creator 仅在对应 enabled 条件满足时注入（undefined 时 route-reloader 自动跳过）
     // - 元数据独立重建，确保关闭 ID 后热重载仍保留请求语言和传播头。
     const builtinMwCreators: BuiltinMiddlewareCreators = {
+      completeFrontendRender: deferredFrontend,
+      isPrerenderPublic: frontendTargets?.isPublicFile.bind(frontendTargets),
       createRequestMetadataMiddleware: (cfg) =>
         createRequestMetadataMiddleware(
           (fetchConfig?.propagateHeaders ?? []) as string[],
@@ -1156,11 +1288,15 @@ async function devBootstrapOwned(
         config.response?.wrap !== false ? (responseWrapper as any) : undefined,
       createFrontendRenderMiddleware: isFrontendEnabled(config.frontend)
         ? (((cfg: Record<string, unknown>) =>
-            createFrontendRenderMiddleware({
-              rootDir: projectRoot,
-              mode: "development",
-              config: (cfg as any).frontend,
-            })) as any)
+            createFrontendRenderMiddleware(
+              {
+                rootDir: projectRoot,
+                mode: "development",
+                config: (cfg as any).frontend,
+              },
+              frontendTargets,
+              Boolean(overlayFn),
+            )) as any)
         : undefined,
       frontendDevEvents: isFrontendEnabled(config.frontend)
         ? (frontendDevEvents.middleware as any)
@@ -1180,7 +1316,18 @@ async function devBootstrapOwned(
           : undefined,
     };
 
+    let commitFrontendRoutes:
+      | ((candidate: DevRouteManifestPayload) => Promise<void>)
+      | undefined;
     softReloader = new SoftReloader({
+      ...(frontendTargets
+        ? {
+            commitRouteManifest: (candidate: DevRouteManifestPayload) =>
+              commitFrontendRoutes
+                ? commitFrontendRoutes(candidate)
+                : writeDevRouteManifestPayload(projectRoot, candidate),
+          }
+        : {}),
       compiler: compiler!,
       hotHandler: hotHandler!,
       app: app as any,
@@ -1211,11 +1358,7 @@ async function devBootstrapOwned(
         withSecurityHeadersErrorHandler(
           createErrorHandler(
             responseConfig,
-            // 🆕 soft reload 后重建的错误处理器同样包含 overlay 注入
-            overlayEnabled
-              ? (err: unknown) =>
-                  renderDevErrorPage(err, projectRoot, overlayOptions)
-              : undefined,
+            overlayFn,
             app.logger, // 🆕 soft reload 后重建的错误处理器同样传入 logger
             hooks,
           ),
@@ -1225,16 +1368,19 @@ async function devBootstrapOwned(
         publicStaticRouteIds: ReadonlySet<string> | undefined,
       ) =>
         withSecurityHeadersNotFoundHandler(
-          createFrontendNotFoundHandler({
-            publicStaticRouteIds,
-            rootDir: projectRoot,
-            mode: "development",
-            config: config.frontend,
-            fallbackHandler: createNotFoundHandler(hooks),
-            onNotFound: async (req) => {
-              await emitNotFoundRequestHooks(hooks, req);
+          createFrontendNotFoundHandler(
+            {
+              publicStaticRouteIds,
+              rootDir: projectRoot,
+              mode: "development",
+              config: config.frontend,
+              fallbackHandler: createNotFoundHandler(hooks),
+              onNotFound: async (req) => {
+                await emitNotFoundRequestHooks(hooks, req);
+              },
             },
-          }),
+            frontendTargets,
+          ),
           (app.config as any).securityHeaders,
         )) as any,
       builtinMiddlewares: builtinMwCreators,
@@ -1256,7 +1402,6 @@ async function devBootstrapOwned(
     // handleShutdown 需要在 IPC message 监听器中引用，
     // 因此必须在注册 process.on('message') 之前定义（避免 const TDZ 错误）。
     //
-    const operations = new DevOperationQueue();
     const activeReloads = new Set<Promise<unknown>>();
     const trackReload = (task: Promise<unknown>) => {
       activeReloads.add(task);
@@ -1277,14 +1422,17 @@ async function devBootstrapOwned(
     };
     const performShutdown = async () => {
       app.logger.info("[vext dev] worker shutting down...");
+      const drained = operations.close();
+      closeFrontendInvalidation?.();
       if (readyTask) await Promise.allSettled([readyTask]);
-      await operations.close();
+      await drained;
       await Promise.allSettled([...activeReloads]);
       const failures: unknown[] = [];
       // 开发事件流没有自然终点，先结束 SSE 才能排空 HTTP 请求。
       for (const close of [
         () => frontendDevEvents.close(),
         () => internals!.shutdown(serverHandle, { skipExit: true }),
+        () => frontendTargets?.close(),
         () => compiler!.dispose(),
       ]) {
         try {
@@ -1327,7 +1475,35 @@ async function devBootstrapOwned(
       signal: AbortSignal,
     ): Promise<WorkerOperationResult> => {
       if (operation.operation === "reload") {
-        const result = await softReloader!.reload(operation.files);
+        const targets = frontendTargets;
+        const frontendFiles = operation.frontendFiles ?? [];
+        let frontendUpdate:
+          | Awaited<ReturnType<DevFrontendTargets["publishRefresh"]>>
+          | undefined;
+        if (targets) {
+          const stage = await targets.stageRefresh(
+            [...operation.files, ...frontendFiles].map((file) => file.path),
+            signal,
+            operation.generation,
+            true,
+            operation.approvedInput,
+          );
+          await hotHandler!.suspend(signal);
+          commitFrontendRoutes = async (candidate) => {
+            frontendUpdate = await targets.publishRefresh(
+              stage,
+              signal,
+              candidate,
+            );
+          };
+        }
+        let result: Awaited<ReturnType<SoftReloader["reload"]>>;
+        try {
+          result = await softReloader!.reload(operation.files);
+          if (!result.requestedColdRestart) hotHandler!.resume();
+        } finally {
+          commitFrontendRoutes = undefined;
+        }
         signal.throwIfAborted();
         if (!result.success)
           return {
@@ -1345,19 +1521,34 @@ async function devBootstrapOwned(
           frontendRuntimeConfig.dev.renderRefresh,
         );
         if (event) frontendDevEvents.publish(event);
+        if (frontendUpdate?.devUpdates?.length)
+          frontendDevEvents.publish(
+            await createFrontendBuiltEvent(frontendUpdate, frontendFiles),
+          );
         return { success: true };
       }
       try {
         // Owner reservation can yield after the compiler import has resolved.
         const assertActive = () => signal.throwIfAborted();
-        const result = await buildDevFrontendClient(
-          projectRoot,
-          config.frontend,
-          assertActive,
-          assertActive,
-          signal,
-          Boolean(config.auth),
-        );
+        const result = frontendTargets
+          ? await frontendTargets.publishRefresh(
+              await frontendTargets.stageRefresh(
+                operation.files.map((file) => file.path),
+                signal,
+                operation.generation,
+                false,
+                operation.approvedInput,
+              ),
+              signal,
+            )
+          : await buildDevFrontendClient(
+              projectRoot,
+              config.frontend,
+              assertActive,
+              assertActive,
+              signal,
+              Boolean(config.auth),
+            );
         signal.throwIfAborted();
         frontendRuntimeConfig = result.config;
         if (!result.skipped) {
@@ -1367,7 +1558,8 @@ async function devBootstrapOwned(
             "[vext dev] frontend rebuilt: " +
               path.relative(projectRoot, result.config.outDir),
           );
-          frontendDevEvents.publish(event);
+          if (!event.targets || event.targets.length)
+            frontendDevEvents.publish(event);
         }
         return { success: true };
       } catch (error) {
@@ -1381,6 +1573,9 @@ async function devBootstrapOwned(
           action: "prompt",
           message,
           files: operation.files.map((file) => file.path),
+          ...(error instanceof DevFrontendBuildError
+            ? { targets: [error.target] }
+            : {}),
         });
         return {
           success: false,
@@ -1436,6 +1631,14 @@ async function devBootstrapOwned(
                   "[vext dev] worker operation failed:",
                   message,
                 );
+                if (error instanceof DevFrontendBuildError) {
+                  frontendDevEvents.publish({
+                    type: "frontend:error",
+                    action: "prompt",
+                    message,
+                    targets: [error.target],
+                  });
+                }
                 return sendOperationResult(request?.requestId, {
                   success: false,
                   error: message.slice(0, 4096),
@@ -1525,6 +1728,13 @@ async function devBootstrapOwned(
     //
 
     const cleanupFailures: unknown[] = [];
+    closeFrontendInvalidation?.();
+    await operations.close();
+    try {
+      await frontendTargets?.close();
+    } catch (error) {
+      cleanupFailures.push(error);
+    }
     try {
       closeFrontendEvents?.();
     } catch (error) {

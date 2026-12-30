@@ -170,6 +170,7 @@ export async function collectRuntimeSitemapEntries(input: {
   originKey?: string;
   signal: AbortSignal;
   publicStaticRouteIds?: ReadonlySet<string>;
+  isPrerenderPublic?: (file: string) => boolean;
 }): Promise<VextSitemapEntry[]> {
   const sitemap = input.config.seo.sitemap;
   if (sitemap === false) return [];
@@ -185,6 +186,8 @@ export async function collectRuntimeSitemapEntries(input: {
   if (sitemap.includeStatic) {
     for (const artifact of staticArtifacts) {
       if (!isPublicPrerender(artifact, input.publicStaticRouteIds)) continue;
+      if (input.isPrerenderPublic && !input.isPrerenderPublic(artifact.html))
+        continue;
       const route = routesById.get(artifact.routeId);
       const seo = route?.freshness?.seo;
       if (seo?.index === false || hasNoIndex(seo?.robots)) continue;

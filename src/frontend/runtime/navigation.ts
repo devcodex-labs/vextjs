@@ -91,6 +91,11 @@ export interface ConfigureVextBrowserRuntimeOptions {
   environment?: VextBrowserEnvironment;
 }
 
+const devNavigationKey = Symbol.for("vextjs.dev.navigation");
+interface DevNavigationBinding {
+  invalidatePages?(pages: ReadonlySet<string>): void;
+}
+
 export interface VextBrowserEnvironment {
   fetch: typeof fetch;
   location: {
@@ -214,6 +219,7 @@ export class VextPageResultError extends Error {
 
 export class VextBrowserRuntime {
   private readonly options: ConfigureVextBrowserRuntimeOptions;
+  private readonly development?: DevNavigationBinding;
   private readonly environment: VextBrowserEnvironment;
   private readonly subscribers = new Set<() => void>();
   private readonly cache = new Map<string, CacheEntry>();
@@ -231,6 +237,14 @@ export class VextBrowserRuntime {
 
   constructor(options: ConfigureVextBrowserRuntimeOptions) {
     this.options = options;
+    this.development = (
+      options as ConfigureVextBrowserRuntimeOptions & {
+        [devNavigationKey]?: DevNavigationBinding;
+      }
+    )[devNavigationKey];
+    if (this.development)
+      this.development.invalidatePages = (pages) =>
+        this.invalidateDevPages(pages);
     this.environment = options.environment ?? resolveGlobalEnvironment();
     this.currentEnvelope = options.initialEnvelope;
     this.snapshot = {
@@ -621,9 +635,17 @@ export class VextBrowserRuntime {
     const previousEnvelope = this.currentEnvelope;
     this.currentEnvelope = envelope;
     try {
-      await this.options.render(envelope);
+      if (this.development) {
+        const render = this.options.render as (
+          value: VextPageEnvelopeV1,
+          isCurrent: () => boolean,
+        ) => void | Promise<void>;
+        await render(envelope, () => sequence === this.sequence);
+      } else {
+        await this.options.render(envelope);
+      }
     } catch (error) {
-      this.currentEnvelope = previousEnvelope;
+      if (sequence === this.sequence) this.currentEnvelope = previousEnvelope;
       throw error;
     }
     if (sequence !== this.sequence) return;
@@ -703,6 +725,15 @@ export class VextBrowserRuntime {
           (target.keys?.includes(entry.identityKey) ?? false)
         : entry.envelope.url === this.currentEnvelope?.url;
       if (matches) this.cache.delete(key);
+    }
+  }
+
+  /** The dev document can keep its root while invalidating only changed pages. */
+  private invalidateDevPages(pages: ReadonlySet<string>): void {
+    for (const [key, entry] of this.cache) {
+      const result = entry.envelope.result;
+      if (result.kind === "page" && pages.has(result.page))
+        this.cache.delete(key);
     }
   }
 

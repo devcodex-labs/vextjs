@@ -1,4 +1,12 @@
-import { createReadStream, existsSync, readFileSync, statSync } from "node:fs";
+import {
+  closeSync,
+  createReadStream,
+  existsSync,
+  fstatSync,
+  openSync,
+  readFileSync,
+  statSync,
+} from "node:fs";
 import path from "node:path";
 import { Readable } from "node:stream";
 import { readProjectFile } from "../../lib/project/read-project-file.js";
@@ -18,7 +26,12 @@ import type {
 import { getFrontendStaticCacheControl } from "../asset-cache-policy.js";
 import { getFrontendContentType as mimeTypeFor } from "../deploy/content-type.js";
 import { resolveFrontendConfig } from "../tooling/config-resolver.js";
-import { createFrontendRenderer } from "./renderer.js";
+import {
+  createFrontendRenderer,
+  createFrontendRendererWithAssets,
+  selectErrorPage,
+  type DevFrontendRenderSource,
+} from "./renderer.js";
 import {
   createFrontendPublicFileReader,
   isPublicPrerender,
@@ -36,6 +49,7 @@ export interface CreateFrontendNotFoundHandlerOptions {
 
 export function createFrontendNotFoundHandler(
   options: CreateFrontendNotFoundHandlerOptions,
+  development?: DevFrontendRenderSource,
 ): VextMiddleware {
   const config = resolveFrontendConfig(options.config, {
     rootDir: options.rootDir,
@@ -65,12 +79,23 @@ export function createFrontendNotFoundHandler(
       req.path,
       publicFiles(),
     );
-    if (assetPath) {
+    const committed = development?.metadata.publicFiles;
+    const relative =
+      assetPath &&
+      path.relative(config.outDir, assetPath).replaceAll("\\", "/");
+    if (
+      assetPath &&
+      relative &&
+      (!committed || committed.has(relative)) &&
+      (!development?.isPublicFile || development.isPublicFile(relative))
+    ) {
       const served = serveFile(
         req,
         res,
         assetPath,
         getAssetCacheControl(config, assetPath),
+        undefined,
+        Boolean(development),
       );
       if (served) return;
     }
@@ -82,10 +107,18 @@ export function createFrontendNotFoundHandler(
     );
     if (fallbackScope) {
       await options.onNotFound?.(req);
+      const scopedRenderer = development
+        ? await Promise.resolve()
+            .then(() => development.resolve(fallbackScope.page))
+            .then((assets) =>
+              createFrontendRendererWithAssets(options, () => assets),
+            )
+            .catch(() => undefined)
+        : renderer;
       const rendered = tryRenderScopedFallback(
         req,
         res,
-        renderer,
+        scopedRenderer ?? renderer,
         fallbackScope,
       );
       if (rendered) return;
@@ -93,7 +126,32 @@ export function createFrontendNotFoundHandler(
 
     if (shouldRenderHtmlNotFound(req.path, req.headers.accept, config)) {
       await options.onNotFound?.(req);
-      const rendered = tryRenderHtmlNotFound(req, res, renderer);
+      let errorRenderer = renderer;
+      if (development) {
+        const metadata = development.metadata;
+        const errorPage = selectErrorPage(metadata.manifest, config, 404);
+        try {
+          const assets = errorPage
+            ? await development.resolve(errorPage)
+            : metadata;
+          errorRenderer = createFrontendRendererWithAssets(
+            options,
+            () => assets,
+          );
+        } catch {
+          errorRenderer = createFrontendRendererWithAssets(options, () => ({
+            manifest: { ...metadata.manifest, pages: [], errorPages: [] },
+            mediaManifest: metadata.mediaManifest,
+            template: metadata.template,
+            serverRendererPath: metadata.serverRendererPath,
+            get serverRenderer() {
+              return metadata.serverRenderer;
+            },
+          }));
+        }
+      }
+      if (req.signal?.aborted) return;
+      const rendered = tryRenderHtmlNotFound(req, res, errorRenderer);
       if (rendered) return;
     }
 
@@ -310,51 +368,77 @@ function resolveAssetPath(
 }
 
 function serveFile(
-  req: { method: string; headers: Record<string, string | undefined> },
+  req: {
+    method: string;
+    headers: Record<string, string | undefined>;
+    onClose?: (close: () => void) => void;
+  },
   res: Parameters<VextMiddleware>[1],
   filePath: string,
   cacheControl: string,
   forcedContentType?: string,
+  pin = false,
 ): boolean {
-  if (!existsSync(filePath)) return false;
+  // Hold the committed inode before response hooks or a slow client can delay
+  // the first read. The next development transaction may retire this path.
+  let fd: number | undefined;
+  try {
+    if (pin) fd = openSync(filePath, "r");
+    else if (!existsSync(filePath)) return false;
+    const stat = fd === undefined ? statSync(filePath) : fstatSync(fd);
+    if (!stat.isFile()) return false;
 
-  const stat = statSync(filePath);
-  if (!stat.isFile()) return false;
+    const etag = `W/"${stat.size}-${Math.trunc(stat.mtimeMs)}"`;
+    res
+      .setHeader("ETag", etag)
+      .setHeader("Last-Modified", stat.mtime.toUTCString())
+      .setHeader("Cache-Control", cacheControl)
+      .setHeader("Content-Type", forcedContentType ?? mimeTypeFor(filePath));
 
-  const etag = `W/"${stat.size}-${Math.trunc(stat.mtimeMs)}"`;
-  res
-    .setHeader("ETag", etag)
-    .setHeader("Last-Modified", stat.mtime.toUTCString())
-    .setHeader("Cache-Control", cacheControl)
-    .setHeader("Content-Type", forcedContentType ?? mimeTypeFor(filePath));
-
-  const ifNoneMatch = req.headers["if-none-match"];
-  if (ifNoneMatch !== undefined) {
-    if (ifNoneMatch === etag) {
+    const ifNoneMatch = req.headers["if-none-match"];
+    if (ifNoneMatch !== undefined) {
+      if (ifNoneMatch === etag) {
+        res.status(304).text("");
+        return true;
+      }
+    } else if (isNotModifiedSince(req.headers["if-modified-since"], stat)) {
       res.status(304).text("");
       return true;
     }
-  } else if (isNotModifiedSince(req.headers["if-modified-since"], stat)) {
-    res.status(304).text("");
+
+    res.setHeader("Content-Length", String(stat.size));
+
+    if (req.method === "HEAD") {
+      // text("") recalculates Content-Length in some adapters; an empty stream
+      // preserves the metadata of the GET representation without reading the file.
+      res
+        .status(200)
+        .stream(Readable.from([]), forcedContentType ?? mimeTypeFor(filePath));
+      return true;
+    }
+
+    const stream = createReadStream(filePath, fd === undefined ? {} : { fd });
+    fd = undefined;
+    if (pin) req.onClose?.(() => stream.destroy());
+    try {
+      res.stream(stream, forcedContentType ?? mimeTypeFor(filePath));
+    } catch (error) {
+      stream.destroy();
+      throw error;
+    }
     return true;
+  } catch (error) {
+    if (
+      pin &&
+      ["ENOENT", "ENOTDIR"].includes(
+        (error as NodeJS.ErrnoException).code ?? "",
+      )
+    )
+      return false;
+    throw error;
+  } finally {
+    if (fd !== undefined) closeSync(fd);
   }
-
-  res.setHeader("Content-Length", String(stat.size));
-
-  if (req.method === "HEAD") {
-    // text("") recalculates Content-Length in some adapters; an empty stream
-    // preserves the metadata of the GET representation without reading the file.
-    res
-      .status(200)
-      .stream(Readable.from([]), forcedContentType ?? mimeTypeFor(filePath));
-    return true;
-  }
-
-  res.stream(
-    createReadStream(filePath),
-    forcedContentType ?? mimeTypeFor(filePath),
-  );
-  return true;
 }
 
 function isNotModifiedSince(

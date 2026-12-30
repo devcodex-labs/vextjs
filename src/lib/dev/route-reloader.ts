@@ -9,9 +9,15 @@ import { registerDocEndpoints } from "../openapi/doc-endpoints.js";
 import type { OpenAPIConfig } from "../openapi/types.js";
 import { createRequestHookMiddleware } from "../middlewares/request-hook.js";
 import type { VextInternalHooks } from "../../types/hooks.js";
-import { writeDevRouteManifest } from "./route-manifest.js";
+import {
+  buildDevRouteManifestPayload,
+  writeDevRouteManifest,
+  type DevRouteManifestPayload,
+} from "./route-manifest.js";
 import { withProjectOwner } from "../project/owner.js";
 import { VEXT_FRONTEND_DEV_EVENT_PATH } from "../../frontend/runtime/dev-events.js";
+import { completeDevMiddlewareRender } from "../../frontend/runtime/dev-render-intent.js";
+import type { VextMiddleware } from "../../types/middleware.js";
 import { registerFrontendSeoEndpoints } from "../../frontend/runtime/seo-endpoints.js";
 import { resolveFrontendConfig } from "../../frontend/tooling/config-resolver.js";
 import type { VextFrontendUserConfig } from "../../frontend/contract/types.js";
@@ -187,6 +193,7 @@ export type RoutesLoader = (
     freshImports?: boolean;
     rootDir?: string;
     frontendMode?: "development" | "production";
+    completeFrontendRender?: boolean;
   },
   collector?: RouteMetadataCollector | null,
 ) => Promise<void>;
@@ -212,6 +219,8 @@ export type NotFoundHandlerFactory = (
  * 保持与生产环境 bootstrap 完全一致的中间件栈。
  */
 export interface BuiltinMiddlewareCreators {
+  completeFrontendRender?: boolean;
+  isPrerenderPublic?: (file: string) => boolean;
   /** 请求 locale/传播头，不依赖 requestId enabled。 */
   createRequestMetadataMiddleware?: (
     config: Record<string, unknown>,
@@ -311,6 +320,7 @@ export interface BuiltinMiddlewareCreators {
  * 路由重载选项
  */
 export interface ReloadRoutesOptions {
+  commitRouteManifest?: (candidate: DevRouteManifestPayload) => Promise<void>;
   /** VextApp 实例 */
   app: RouteReloaderApp;
 
@@ -568,7 +578,13 @@ async function reloadRoutesOwned(
   // （plugins 属于不可重载阶段，每次 cold restart 才会重新加载）。
   //
   for (const mw of globalMiddlewares) {
-    freshAdapter.registerMiddleware(mw);
+    freshAdapter.registerMiddleware(
+      builtinMiddlewares?.completeFrontendRender
+        ? (completeDevMiddlewareRender(
+            mw as unknown as VextMiddleware,
+          ) as unknown as RouteReloaderMiddleware)
+        : mw,
+    );
   }
 
   if (builtinMiddlewares?.createCsrfMiddleware) {
@@ -633,6 +649,7 @@ async function reloadRoutesOwned(
         freshImports: true,
         rootDir: projectRoot,
         frontendMode: "development",
+        completeFrontendRender: builtinMiddlewares?.completeFrontendRender,
       },
       collector,
     );
@@ -650,6 +667,7 @@ async function reloadRoutesOwned(
     registerFrontendSeoEndpoints(app as any, frontendRuntimeConfig, {
       adapter: freshAdapter as any,
       existingRoutes: collector.getRegisteredRoutes(),
+      isPrerenderPublic: builtinMiddlewares?.isPrerenderPublic,
       publicStaticRouteIds: app.config.auth
         ? collector.getPublicStaticRouteIds()
         : undefined,
@@ -766,7 +784,13 @@ async function reloadRoutesOwned(
 
     // handler 与缓存准备均成功才提交；提交失败不返回可供 swap 的结果。
     // 此清单是构建输入，运行态就绪仍以 SoftReloader 的实际 swap 回执为准。
-    await writeDevRouteManifest(projectRoot, routes, { srcDir, outDir });
+    if (options.commitRouteManifest) {
+      await options.commitRouteManifest(
+        buildDevRouteManifestPayload(projectRoot, routes, { srcDir, outDir }),
+      );
+    } else {
+      await writeDevRouteManifest(projectRoot, routes, { srcDir, outDir });
+    }
     return {
       handler,
       adapter: freshAdapter,

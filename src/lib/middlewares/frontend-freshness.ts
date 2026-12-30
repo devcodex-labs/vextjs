@@ -15,11 +15,19 @@ import {
 } from "../../frontend/runtime/freshness.js";
 import { resolveFrontendConfig } from "../../frontend/tooling/config-resolver.js";
 import { resolveFrontendLocale } from "../../frontend/runtime/locale-resolution.js";
+import {
+  captureDevRender,
+  finishDevRender,
+  isCurrentDevReplay,
+} from "../../frontend/runtime/dev-render-intent.js";
 import type { RouteOptions } from "../../types/app.js";
 import type { VextHeaders } from "../../types/headers.js";
 import type { VextMiddleware } from "../../types/middleware.js";
 import type { VextRequest } from "../../types/request.js";
-import type { VextResponse } from "../../types/response.js";
+import type {
+  VextFrontendRenderCapture,
+  VextResponse,
+} from "../../types/response.js";
 
 export interface CreateFrontendFreshnessMiddlewareOptions {
   rootDir: string;
@@ -65,13 +73,23 @@ export function buildFrontendFreshnessMiddleware(
       locale.locale,
     );
     const read = await store.read(key);
-    if (read.state === "fresh" && read.entry) {
+    if (
+      read.state === "fresh" &&
+      read.entry &&
+      isCurrentDevReplay(res, read.entry.response.payload)
+    ) {
       replay(res, read.entry, freshness, "hit");
+      await finishDevRender(res);
       return;
     }
 
-    if (read.state === "stale" && read.entry) {
+    if (
+      read.state === "stale" &&
+      read.entry &&
+      isCurrentDevReplay(res, read.entry.response.payload)
+    ) {
       replay(res, read.entry, freshness, "stale");
+      await finishDevRender(res);
       void store
         .singleFlight(key, async () => {
           const captured = await captureRouteRender(
@@ -109,6 +127,7 @@ export function buildFrontendFreshnessMiddleware(
     });
     if (result.value) {
       replay(res, result.value, freshness, result.leader ? "miss" : "hit");
+      await finishDevRender(res);
       return;
     }
 
@@ -203,12 +222,7 @@ async function captureRouteRender(
 ): Promise<VextFrontendFreshnessResponse | undefined> {
   const originalRender = res.render.bind(res);
   let captured: VextFrontendFreshnessResponse | undefined;
-  res.render = (page, props, renderOptions): void => {
-    const result = res._captureFrontendRender?.(page, props, renderOptions);
-    if (!result) {
-      originalRender(page, props, renderOptions);
-      return;
-    }
+  const consume = (result: VextFrontendRenderCapture): void => {
     const payload = (
       result.payload as
         | {
@@ -238,8 +252,15 @@ async function captureRouteRender(
     }
     captured = result;
   };
+  res.render = (page, props, renderOptions): void => {
+    if (captureDevRender(res, page, props, renderOptions, consume)) return;
+    const result = res._captureFrontendRender?.(page, props, renderOptions);
+    if (result) consume(result);
+    else originalRender(page, props, renderOptions);
+  };
   try {
     await next();
+    await finishDevRender(res);
   } finally {
     res.render = originalRender;
   }

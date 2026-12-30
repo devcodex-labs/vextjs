@@ -48,6 +48,7 @@ export interface ClassifierOptions {
   /** 已解析的项目相对目录；显式传入时替代默认 src/frontend、public。 */
   frontendDirectories?: readonly string[];
   frontendFiles?: readonly string[];
+  frontendDependencies?: ReadonlySet<string>;
   /** 已解析的读取根；rootDir仅由parent自身设置，不接受worker覆盖。 */
   rootDir?: string;
   backendDirectories?: readonly BackendWatchDirectory[];
@@ -251,6 +252,9 @@ export function classifyChange(
   // ── 6. src/ 下的源码文件 → soft ───────────────────────
   if (SOURCE_PATTERN.test(normalized)) {
     return { action: "soft", reason: "source code change" };
+  }
+  if (options?.frontendDependencies?.has(normalized)) {
+    return { action: "client", reason: "resolved frontend dependency" };
   }
 
   // ── 7. 其他文件 → ignore ──────────────────────────────

@@ -12,6 +12,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.5.0] - 2026-12-30
+
+- Compile pages and layouts on demand in development with the generated entry
+  and default build settings. API-only requests need no ordinary page build,
+  and repeat visits reuse the prepared output.
+- Update affected pages on save, catch up after reconnecting and account for
+  shared assets in development page budgets. Production builds still emit
+  complete frontend output.
+- See the [2.5.0 release notes](./changelogs/v2.5.0.md).
+
 ## [2.4.0] - 2026-12-29
 
 - Enable a native `app.redis` client from a single merged Redis target.
@@ -172,7 +182,8 @@ change list, migration checklist, reliability fixes, and release qualification.
 - [Contributing Guide](./CONTRIBUTING.md)
 - [Detailed Changelogs](./changelogs/)
 
-[Unreleased]: https://github.com/devcodex-labs/vextjs/compare/v2.4.0...HEAD
+[Unreleased]: https://github.com/devcodex-labs/vextjs/compare/v2.5.0...HEAD
+[2.5.0]: https://github.com/devcodex-labs/vextjs/compare/v2.4.0...v2.5.0
 [2.4.0]: https://github.com/devcodex-labs/vextjs/compare/v2.3.0...v2.4.0
 [2.2.4]: https://github.com/devcodex-labs/vextjs/compare/v2.2.3...v2.2.4
 [2.2.3]: https://github.com/devcodex-labs/vextjs/compare/v2.2.2...v2.2.3

@@ -16,6 +16,7 @@ import type {
 } from "../../types/response.js";
 import type { VextRequest } from "../../types/request.js";
 import type { VextHeaders } from "../../types/headers.js";
+import { assertValidHeader } from "../../lib/headers.js";
 import type { VextMiddleware } from "../../types/middleware.js";
 import type { RouteOptions } from "../../types/app.js";
 import { evictModules } from "../../lib/dev/cache-invalidator.js";
@@ -45,9 +46,22 @@ import { resolveSeoHead } from "./seo.js";
 import {
   resolveFrontendLocale,
   applyLocaleHeaders,
+  type FrontendLocaleResolution,
 } from "./locale-resolution.js";
+import {
+  deferDevRender,
+  discardDevRender,
+  finishDevRender,
+  hasDevRenderIntent,
+  registerDevRenderCapture,
+  registerDevReplayGuard,
+} from "./dev-render-intent.js";
+import { shouldRenderHtmlError } from "../../lib/middlewares/error-handler.js";
 
 const require = createRequire(import.meta.url);
+const devManifestVersions = new WeakMap<VextFrontendRenderManifest, string>();
+const devTemplateVersions = new WeakMap<VextFrontendRenderManifest, string>();
+const devPayloadVersions = new WeakMap<VextRenderPayload, string>();
 
 export interface CreateFrontendRendererOptions {
   rootDir: string;
@@ -55,7 +69,24 @@ export interface CreateFrontendRendererOptions {
   config: VextFrontendUserConfig | ResolvedVextFrontendConfig | undefined;
 }
 
+/** Dev supplies a committed snapshot for the actual target, or its preparation. */
+export interface DevFrontendRenderSource {
+  isPublicFile?(relative: string): boolean;
+  isPrerenderWithdrawn?(pathname: string): boolean;
+  readonly metadata: FrontendRendererAssets;
+  peek?(
+    page: string,
+    layout?: VextRenderOptions["layout"],
+  ): FrontendRendererAssets | undefined;
+  resolve(
+    page: string,
+    layout?: VextRenderOptions["layout"],
+    beforePrepare?: () => void,
+  ): FrontendRendererAssets | Promise<FrontendRendererAssets>;
+}
+
 export interface VextRenderPayload {
+  devTemplateVersion?: string;
   /** Actual initial rendering outcome; empty SSR is still server rendering. */
   mountMode?: "server" | "client";
   page: string;
@@ -76,6 +107,8 @@ export interface VextRenderPayload {
 export interface VextRenderCacheEntry {
   __vextResponseKind: "render";
   payload: VextRenderPayload;
+  /** Private cache provenance, separate from the stable browser protocol. */
+  devVersion?: string;
 }
 
 export interface VextRenderedHtml {
@@ -106,6 +139,7 @@ export interface VextFrontendRenderer {
     currentStatus: number | undefined,
     res: Parameters<VextMiddleware>[1],
     req?: VextRequest,
+    onShellSettled?: (error?: unknown) => void,
   ): void;
   renderPage(
     page: string,
@@ -166,6 +200,9 @@ export interface VextFrontendRenderer {
 }
 
 export interface FrontendRendererAssets {
+  devVersion?: string;
+  devTemplateVersion?: string;
+  publicFiles?: ReadonlySet<string>;
   manifest: VextFrontendRenderManifest;
   mediaManifest?: VextFrontendMediaManifest;
   template: string;
@@ -205,13 +242,26 @@ export function createFrontendRenderer(
 export function createFrontendRendererWithAssets(
   options: CreateFrontendRendererOptions,
   readAssets: () => FrontendRendererAssets,
+  errorSnapshot?: RenderErrorSnapshot,
 ): VextFrontendRenderer {
-  return createRenderer(options, readAssets);
+  return createRenderer(
+    options,
+    () => {
+      const assets = readAssets();
+      if (assets.devVersion)
+        devManifestVersions.set(assets.manifest, assets.devVersion);
+      if (assets.devTemplateVersion)
+        devTemplateVersions.set(assets.manifest, assets.devTemplateVersion);
+      return assets;
+    },
+    errorSnapshot,
+  );
 }
 
 function createRenderer(
   options: CreateFrontendRendererOptions,
   readAssets?: () => FrontendRendererAssets,
+  errorSnapshot?: RenderErrorSnapshot,
 ): VextFrontendRenderer {
   const config = isResolvedFrontendConfig(options.config)
     ? options.config
@@ -300,7 +350,15 @@ function createRenderer(
 
   return {
     enabled: true,
-    streamPage: (page, props, renderOptions, currentStatus, res, req) => {
+    streamPage: (
+      page,
+      props,
+      renderOptions,
+      currentStatus,
+      res,
+      req,
+      onShellSettled,
+    ) => {
       if (!shouldStreamRender(config, renderOptions, req)) {
         const rendered = renderPageDocument({
           mode: options.mode,
@@ -320,9 +378,11 @@ function createRenderer(
           rendered.headers,
         );
         sendRenderedHtml(res, rendered);
+        onShellSettled?.();
         return;
       }
       streamRenderedPage({
+        onShellSettled,
         mode: options.mode,
         config,
         assets: loadAssets(),
@@ -386,6 +446,7 @@ function createRenderer(
         options: renderOptions,
         currentStatus,
         requestId,
+        errorSnapshot,
         req,
       }),
     renderErrorEnvelope: (
@@ -405,6 +466,7 @@ function createRenderer(
         options: renderOptions,
         currentStatus,
         requestId,
+        errorSnapshot,
         req,
       });
       return renderedErrorToEnvelope(rendered);
@@ -481,38 +543,141 @@ function isResolvedFrontendConfig(
 
 export function createFrontendRenderMiddleware(
   options: CreateFrontendRendererOptions,
+  development?: DevFrontendRenderSource,
+  globalErrorOverlay = false,
 ): VextMiddleware {
-  const renderer = createFrontendRenderer(options);
+  const renderer = development
+    ? createFrontendRendererWithAssets(options, () => development.metadata)
+    : createFrontendRenderer(options);
   if (!renderer.enabled) {
     return async (_req, _res, next) => next();
   }
 
   return async (req, res, next) => {
+    if (
+      (req.method === "GET" || req.method === "HEAD") &&
+      development?.isPrerenderWithdrawn?.(req.path)
+    ) {
+      res.setHeader("Cache-Control", "no-store");
+      res.text("Not Found", 404);
+      return;
+    }
     const pageEnvelopeRequest = isPageEnvelopeRequest(req);
+    let canPrepareError = true;
+    const config = development
+      ? isResolvedFrontendConfig(options.config)
+        ? options.config
+        : resolveFrontendConfig(options.config, options)
+      : undefined;
     const originalRedirect = res.redirect.bind(res);
-
-    res._renderCached = (payload, status, headers): void => {
-      if (pageEnvelopeRequest) {
-        const rendered = renderer.renderCachedEnvelope(
-          payload,
-          status,
-          headers,
-          req,
+    if (development?.peek)
+      registerDevReplayGuard(res, (value) => {
+        if (!isRecord(value) || value.__vextResponseKind !== "render")
+          return true;
+        try {
+          const entry = assertRenderCacheEntry(value);
+          const assets = development.peek!(
+            entry.payload.page,
+            entry.payload.options.layout,
+          );
+          return Boolean(
+            assets?.devVersion &&
+            assets.devVersion === value.devVersion &&
+            assets.manifest.buildId === entry.payload.buildId,
+          );
+        } catch {
+          return false;
+        }
+      });
+    const renderTarget = (
+      page: string,
+      renderOptions: VextRenderOptions | undefined,
+      send: (
+        current: VextFrontendRenderer,
+        waited: boolean,
+        buffered?: boolean,
+        externalHeaders?: ReadonlySet<string>,
+      ) => void | Promise<void>,
+      capture = false,
+      onDeferred?: () => RenderErrorSnapshot | void,
+      deferReady = false,
+      beforePrepare?: () => void,
+    ): void => {
+      if (!development) {
+        void send(renderer, false);
+        return;
+      }
+      if (hasDevRenderIntent(res) || (!capture && res._isSent())) return;
+      const result = development.resolve(
+        page,
+        renderOptions?.layout,
+        beforePrepare,
+      );
+      const use = (
+        assets: FrontendRendererAssets,
+        error?: RenderErrorSnapshot | void,
+      ) =>
+        createFrontendRendererWithAssets(
+          options,
+          () => assets,
+          error || undefined,
         );
-        sendRenderedPageEnvelope(res, rendered);
+      if (result instanceof Promise || deferReady) {
+        const error = onDeferred?.();
+        const buffered = !capture && !deferReady;
+        deferDevRender(
+          req,
+          res,
+          Promise.resolve(result),
+          (assets, external) =>
+            send(use(assets, error), true, buffered, external),
+          capture,
+          buffered,
+        );
       } else {
-        const rendered = renderer.renderCached(payload, status, headers, req);
-        sendRenderedHtml(res, rendered);
+        void send(use(result), false);
       }
     };
 
-    res._captureFrontendRender = (page, props, renderOptions) => {
+    res._renderCached = (payload, status, headers): void => {
+      const replay = (
+        current: VextFrontendRenderer,
+        _waited?: boolean,
+        _buffered?: boolean,
+        external?: ReadonlySet<string>,
+      ) => {
+        if (pageEnvelopeRequest) {
+          const rendered = current.renderCachedEnvelope(
+            payload,
+            status,
+            headers,
+            req,
+          );
+          sendRenderedPageEnvelope(res, rendered, external);
+        } else {
+          const rendered = current.renderCached(payload, status, headers, req);
+          sendRenderedHtml(res, rendered, external);
+        }
+      };
+      if (development) {
+        const entry = assertRenderCacheEntry(payload).payload;
+        renderTarget(entry.page, entry.options, replay);
+      } else replay(renderer);
+    };
+
+    const capture = (
+      current: VextFrontendRenderer,
+      page: string,
+      props: Record<string, unknown> | undefined,
+      renderOptions: VextRenderOptions | undefined,
+      status: number,
+    ) => {
       if (pageEnvelopeRequest) {
-        const rendered = renderer.renderPageEnvelope(
+        const rendered = current.renderPageEnvelope(
           page,
           props,
           renderOptions,
-          res.statusCode,
+          status,
           req,
         );
         if (!rendered.payload) {
@@ -526,11 +691,11 @@ export function createFrontendRenderMiddleware(
           headers: rendered.headers,
         };
       }
-      const rendered = renderer.renderPage(
+      const rendered = current.renderPage(
         page,
         props,
         renderOptions,
-        res.statusCode,
+        status,
         req,
       );
       return {
@@ -539,58 +704,220 @@ export function createFrontendRenderMiddleware(
         headers: rendered.headers,
       };
     };
+    res._captureFrontendRender = (page, props, renderOptions) =>
+      capture(renderer, page, props, renderOptions, res.statusCode);
+    if (development)
+      registerDevRenderCapture(res, (page, props, renderOptions, consume) => {
+        let snapshot = { props, renderOptions };
+        const status = res.statusCode;
+        renderTarget(
+          page,
+          renderOptions,
+          (current) =>
+            consume(
+              capture(
+                current,
+                page,
+                snapshot.props,
+                snapshot.renderOptions,
+                status,
+              ),
+            ),
+          true,
+          () => {
+            snapshot = cloneDevRenderArguments(props, renderOptions);
+          },
+        );
+      });
 
     res.render = (page, props, renderOptions): void => {
-      if (pageEnvelopeRequest) {
-        const rendered = renderer.renderPageEnvelope(
-          page,
-          props,
-          renderOptions,
-          res.statusCode,
-          req,
-        );
-        res._onSend?.(
-          createRenderCacheEntry(rendered.payload!),
-          rendered.status,
-          rendered.headers,
-        );
-        sendRenderedPageEnvelope(res, rendered);
-        return;
-      }
-      renderer.streamPage(page, props, renderOptions, res.statusCode, res, req);
+      const status = res.statusCode;
+      if (development && (hasDevRenderIntent(res) || res._isSent())) return;
+      let snapshot = { props, renderOptions };
+      renderTarget(
+        page,
+        renderOptions,
+        (current, waited, buffered, external) => {
+          if (pageEnvelopeRequest) {
+            const rendered = current.renderPageEnvelope(
+              page,
+              snapshot.props,
+              snapshot.renderOptions,
+              status,
+              req,
+            );
+            res._onSend?.(
+              createRenderCacheEntry(rendered.payload!),
+              rendered.status,
+              rendered.headers,
+            );
+            sendRenderedPageEnvelope(res, rendered, external);
+            return;
+          }
+          if (buffered) {
+            const rendered = current.renderPage(
+              page,
+              snapshot.props,
+              snapshot.renderOptions,
+              status,
+              req,
+            );
+            res._onSend?.(
+              createRenderCacheEntry(rendered.payload),
+              rendered.status,
+              rendered.headers,
+            );
+            sendRenderedHtml(res, rendered, external);
+            return;
+          }
+          if (waited)
+            return new Promise<void>((resolve, reject) => {
+              const settled = (error?: unknown) => {
+                req.signal.removeEventListener("abort", abort);
+                if (error === undefined) resolve();
+                else reject(error);
+              };
+              const abort = () => settled();
+              req.signal.addEventListener("abort", abort, { once: true });
+              try {
+                current.streamPage(
+                  page,
+                  snapshot.props,
+                  snapshot.renderOptions,
+                  status,
+                  res,
+                  req,
+                  settled,
+                );
+              } catch (error) {
+                req.signal.removeEventListener("abort", abort);
+                throw error;
+              }
+            });
+          current.streamPage(
+            page,
+            snapshot.props,
+            snapshot.renderOptions,
+            status,
+            res,
+            req,
+          );
+        },
+        false,
+        () => {
+          snapshot = cloneDevRenderArguments(props, renderOptions);
+        },
+        Boolean(
+          config &&
+          !pageEnvelopeRequest &&
+          shouldStreamRender(config, renderOptions, req),
+        ),
+        pageEnvelopeRequest && development && config && renderOptions?.headers
+          ? () => {
+              const locale = resolveFrontendLocale(
+                config.i18n,
+                development.metadata.manifest.i18n.locales.map(
+                  (entry) => entry.locale,
+                ),
+                req,
+                renderOptions.locale,
+              );
+              const noStore = Boolean(
+                req.auth?.isAuthenticated || req.session || locale.noStore,
+              );
+              const headers = pageDocumentHeaders(
+                options.mode,
+                renderOptions.headers,
+                locale,
+                noStore || (renderOptions.status ?? status) >= 400,
+              );
+              for (const [name, value] of Object.entries(
+                pageEnvelopeHeaders(headers, noStore),
+              ))
+                assertValidHeader(name, value);
+            }
+          : undefined,
+      );
     };
 
     res.renderError = (errorOrStatus, pageOrOptions, renderOptions): void => {
-      if (pageEnvelopeRequest) {
-        const rendered = renderer.renderErrorEnvelope(
+      const status = res.statusCode;
+      let pageArgument = pageOrOptions;
+      let optionsArgument = renderOptions;
+      const send = (
+        current: VextFrontendRenderer,
+        _waited?: boolean,
+        _buffered?: boolean,
+        external?: ReadonlySet<string>,
+      ) => {
+        if (pageEnvelopeRequest) {
+          const rendered = current.renderErrorEnvelope(
+            errorOrStatus,
+            pageArgument,
+            optionsArgument,
+            status,
+            req.requestId,
+            req,
+          );
+          sendRenderedPageEnvelope(res, rendered, external);
+          return;
+        }
+        const rendered = current.renderError(
           errorOrStatus,
-          pageOrOptions,
-          renderOptions,
-          res.statusCode,
+          pageArgument,
+          optionsArgument,
+          status,
           req.requestId,
           req,
         );
-        sendRenderedPageEnvelope(res, rendered);
-        return;
+        res._onSend?.(
+          createRenderCacheEntry(rendered.payload),
+          rendered.status,
+          rendered.headers,
+        );
+        sendRenderedHtml(res, rendered, external);
+      };
+      if (development && config) {
+        const args = normalizeRenderErrorArguments(
+          pageOrOptions,
+          renderOptions,
+        );
+        const errorPage = selectErrorPage(
+          development.metadata.manifest,
+          config,
+          resolveErrorStatus(errorOrStatus, status),
+          args.explicitPage ?? args.options.page,
+        );
+        if (errorPage) {
+          if (canPrepareError) {
+            renderTarget(errorPage, args.options, send, false, () => {
+              pageArgument = args.explicitPage;
+              optionsArgument = snapshotDevValue(args.options);
+              return snapshotDevValue(
+                snapshotRenderError(
+                  errorOrStatus,
+                  status,
+                  optionsArgument,
+                  req.requestId,
+                ),
+              );
+            });
+          } else {
+            const ready = development.peek?.(errorPage, args.options.layout);
+            if (!ready)
+              throw new Error("[vext dev] Custom error page is unavailable.");
+            send(createFrontendRendererWithAssets(options, () => ready));
+          }
+          return;
+        }
       }
-      const rendered = renderer.renderError(
-        errorOrStatus,
-        pageOrOptions,
-        renderOptions,
-        res.statusCode,
-        req.requestId,
-        req,
-      );
-      res._onSend?.(
-        createRenderCacheEntry(rendered.payload),
-        rendered.status,
-        rendered.headers,
-      );
-      sendRenderedHtml(res, rendered);
+      send(renderer);
     };
 
     if (pageEnvelopeRequest) {
       res.redirect = (location, status = 302): void => {
+        if (development && hasDevRenderIntent(res) && !req.signal.aborted)
+          return;
         const rendered = renderer.renderRedirectEnvelope(location, status, req);
         sendRenderedPageEnvelope(res, rendered);
       };
@@ -598,8 +925,58 @@ export function createFrontendRenderMiddleware(
       res.redirect = originalRedirect;
     }
 
-    await next();
+    if (!development) return next();
+    try {
+      await next();
+      await finishDevRender(res);
+    } catch (error) {
+      discardDevRender(res);
+      canPrepareError = false;
+      if (
+        config &&
+        !res._isSent() &&
+        !req.signal.aborted &&
+        shouldRenderHtmlError(req) &&
+        !(globalErrorOverlay && req.headers.accept?.includes("text/html"))
+      ) {
+        const cause = error instanceof Error ? error : new Error(String(error));
+        const page = selectErrorPage(
+          development.metadata.manifest,
+          config,
+          resolveErrorStatus(cause, res.statusCode),
+          undefined,
+        );
+        if (page) {
+          try {
+            const assets = development.resolve(page);
+            if (assets instanceof Promise) {
+              deferDevRender(req, res, assets, () => {});
+              await finishDevRender(res);
+            }
+          } catch {
+            // The existing error handler can fall back when this target fails.
+          }
+        }
+      }
+      throw error;
+    }
   };
+}
+
+function cloneDevRenderArguments(
+  props: Record<string, unknown> | undefined,
+  renderOptions: VextRenderOptions | undefined,
+) {
+  return snapshotDevValue({ props, renderOptions });
+}
+
+function snapshotDevValue<T>(value: T): T {
+  try {
+    return structuredClone(value);
+  } catch {
+    // Buffered SSR can also accept application objects that are not cloneable.
+    return value;
+  }
 }
 
 export function isPageEnvelopeRequest(
@@ -623,6 +1000,7 @@ function shouldStreamRender(
 }
 
 function streamRenderedPage(input: {
+  onShellSettled?: (error?: unknown) => void;
   mode: VextFrontendMode;
   config: ResolvedVextFrontendConfig;
   assets: FrontendRendererAssets;
@@ -706,12 +1084,21 @@ function streamRenderedPage(input: {
   let settled = false;
   let timeout: NodeJS.Timeout | undefined;
   let controller: VextRenderedStream | undefined;
+  const signal = input.onShellSettled ? input.req?.signal : undefined;
+  const abort = () => {
+    cleanup();
+    output.destroy();
+    controller?.abort();
+    input.onShellSettled?.();
+  };
   const cleanup = (): void => {
     if (settled) return;
     settled = true;
     if (timeout) clearTimeout(timeout);
+    signal?.removeEventListener("abort", abort);
   };
   const failBeforeShell = (error: unknown): void => {
+    if (settled) return;
     if (shellSent) {
       output.destroy(
         error instanceof Error
@@ -722,6 +1109,12 @@ function streamRenderedPage(input: {
       return;
     }
     cleanup();
+    if (input.onShellSettled) {
+      output.destroy();
+      controller?.abort();
+      input.onShellSettled(error ?? new Error("[vextjs] streamed SSR failed."));
+      return;
+    }
     const rendered = renderErrorDocument({
       mode: input.mode,
       config: input.config,
@@ -737,22 +1130,37 @@ function streamRenderedPage(input: {
     sendRenderedHtml(input.res, rendered);
   };
 
+  if (signal?.aborted) {
+    abort();
+    return;
+  }
+  signal?.addEventListener("abort", abort, { once: true });
   controller = withVextMediaManifest(input.assets.mediaManifest, () =>
     renderPageStream(
       { page: input.page, props: input.props, options: input.options },
       {
         onShellReady: (body) => {
-          if (shellSent) return;
-          shellSent = true;
-          input.res._onSend?.(createRenderCacheEntry(payload), status, headers);
-          input.res.status(status);
-          for (const [name, value] of Object.entries(headers)) {
-            input.res.setHeader(name, value);
+          if (shellSent || settled) return;
+          try {
+            input.res._onSend?.(
+              createRenderCacheEntry(payload),
+              status,
+              headers,
+            );
+            input.res.status(status);
+            for (const [name, value] of Object.entries(headers)) {
+              input.res.setHeader(name, value);
+            }
+            // The response hook can reject a stream before it owns the shell.
+            output.write(prefix);
+            input.res.stream(output, "text/html; charset=utf-8");
+            shellSent = true;
+          } catch (error) {
+            if (!input.onShellSettled) throw error;
+            failBeforeShell(error);
+            return;
           }
-          // Materialize the frozen document shell before handing the stream to
-          // adapters whose Web-stream bridge starts reading asynchronously.
-          output.write(prefix);
-          input.res.stream(output, "text/html; charset=utf-8");
+          input.onShellSettled?.();
           body.once("error", (error) => output.destroy(error));
           body.once("end", () => {
             output.end(suffix);
@@ -771,6 +1179,7 @@ function streamRenderedPage(input: {
   output.once("close", () => {
     controller?.abort();
     cleanup();
+    input.onShellSettled?.();
   });
   const timeoutMs = Math.max(0, input.render.timeoutMs);
   if (timeoutMs > 0) {
@@ -790,6 +1199,9 @@ function createRenderCacheEntry(
   return {
     __vextResponseKind: "render",
     payload,
+    ...(devPayloadVersions.has(payload)
+      ? { devVersion: devPayloadVersions.get(payload) }
+      : {}),
   };
 }
 
@@ -901,6 +1313,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 function sendRenderedHtml(
   res: Parameters<VextMiddleware>[1],
   rendered: VextRenderedHtml,
+  external?: ReadonlySet<string>,
 ): void {
   if (!res._sendHtml) {
     throw new Error(
@@ -910,7 +1323,13 @@ function sendRenderedHtml(
   res._sendHtml(
     rendered.html,
     rendered.status,
-    rendered.headers,
+    external?.size
+      ? Object.fromEntries(
+          Object.entries(rendered.headers).filter(
+            ([name]) => !external.has(name.toLowerCase()),
+          ),
+        )
+      : rendered.headers,
     "render",
     rendered.payload,
   );
@@ -919,12 +1338,15 @@ function sendRenderedHtml(
 function sendRenderedPageEnvelope(
   res: Parameters<VextMiddleware>[1],
   rendered: VextRenderedPageEnvelope,
+  external?: ReadonlySet<string>,
 ): void {
   for (const [name, value] of Object.entries(rendered.headers)) {
-    if (name.toLowerCase() === "content-length") continue;
+    const lowerName = name.toLowerCase();
+    if (lowerName === "content-length" || external?.has(lowerName)) continue;
     res.setHeader(name, value);
   }
-  res.setHeader("Content-Type", `${VEXT_PAGE_MEDIA_TYPE}; charset=utf-8`);
+  if (!external?.has("content-type"))
+    res.setHeader("Content-Type", `${VEXT_PAGE_MEDIA_TYPE}; charset=utf-8`);
   res.rawJson(rendered.envelope, rendered.status);
 }
 
@@ -1060,7 +1482,7 @@ function createRenderPayload(
     render: options.seo,
     head: options.head,
   });
-  return {
+  const payload: VextRenderPayload = {
     page,
     props,
     options: sanitizeRenderOptions(options),
@@ -1075,6 +1497,11 @@ function createRenderPayload(
     contractDigest: identity.cache.contractDigest,
     cache: identity.cache,
   };
+  const devVersion = devManifestVersions.get(manifest);
+  if (devVersion) devPayloadVersions.set(payload, devVersion);
+  const templateVersion = devTemplateVersions.get(manifest);
+  if (templateVersion) payload.devTemplateVersion = templateVersion;
+  return payload;
 }
 
 function createRenderIdentity(
@@ -1133,8 +1560,8 @@ function resolveRouteFreshness(req: VextRequest | undefined) {
   );
 }
 
-function resolveLayoutIds(
-  manifest: VextFrontendRenderManifest,
+export function resolveLayoutIds(
+  manifest: Pick<VextFrontendRenderManifest, "layouts">,
   page: string,
   layoutOption: VextRenderOptions["layout"],
 ): string[] {
@@ -1200,6 +1627,23 @@ function isEnvelopeCache(value: unknown): value is VextPageEnvelopeCacheV1 {
   );
 }
 
+function pageDocumentHeaders(
+  mode: VextFrontendMode,
+  explicit: VextHeaders | undefined,
+  locale: FrontendLocaleResolution,
+  noStore: boolean,
+): VextHeaders {
+  const headers: Record<string, string> = {
+    "Content-Type": "text/html; charset=utf-8",
+    ...explicit,
+  };
+  if (mode === "development" && !hasHeader(headers, "Cache-Control"))
+    headers["Cache-Control"] = "no-store";
+  applyLocaleHeaders(headers, locale);
+  applyPageCachePolicy(headers, noStore);
+  return headers;
+}
+
 function renderPageDocument(input: {
   mode: VextFrontendMode;
   assets: FrontendRendererAssets;
@@ -1226,13 +1670,6 @@ function renderPageDocument(input: {
   };
 
   const status = input.options.status ?? input.currentStatus ?? 200;
-  const headers: Record<string, string> = {
-    "Content-Type": "text/html; charset=utf-8",
-    ...(input.options.headers ?? {}),
-  };
-  if (input.mode === "development" && !hasHeader(headers, "Cache-Control")) {
-    headers["Cache-Control"] = "no-store";
-  }
   const payload = createRenderPayload(
     input.assets.manifest,
     input.page,
@@ -1243,8 +1680,12 @@ function renderPageDocument(input: {
     input.req,
   );
   payload.cache.noStore ||= locale.noStore;
-  applyLocaleHeaders(headers, locale);
-  applyPageCachePolicy(headers, payload.cache.noStore || status >= 400);
+  const headers = pageDocumentHeaders(
+    input.mode,
+    input.options.headers,
+    locale,
+    payload.cache.noStore || status >= 400,
+  );
   const documentPolicy = resolveDocumentPolicy({
     config: { render: input.render },
     options: input.options,
@@ -1317,6 +1758,36 @@ function handleServerRenderFailure(
   throw new Error("[vextjs] SSR render failed.");
 }
 
+interface RenderErrorSnapshot {
+  pageStatus: number;
+  status: number;
+  body: Record<string, unknown>;
+}
+
+function snapshotRenderError(
+  errorOrStatus: Error | number | string | undefined,
+  currentStatus: number | undefined,
+  options: VextRenderErrorOptions,
+  requestId: string | undefined,
+): RenderErrorSnapshot {
+  const pageStatus = resolveErrorStatus(errorOrStatus, currentStatus);
+  const { status, body } = normalizeErrorForResponse(
+    errorOrStatus ?? pageStatus,
+    {
+      requestId,
+      status: pageStatus,
+      code: options.code,
+      message: options.message,
+      details: options.details,
+      expose: options.expose,
+      stringAsCode: typeof errorOrStatus === "string",
+    },
+  );
+  // Project the public error body using the same status and exposure policy
+  // as the immediate render. The Error and its private properties stay local.
+  return { pageStatus, status, body };
+}
+
 function renderErrorDocument(input: {
   mode: VextFrontendMode;
   config: ResolvedVextFrontendConfig;
@@ -1331,27 +1802,26 @@ function renderErrorDocument(input: {
   currentStatus?: number;
   requestId?: string;
   req?: VextRequest;
+  errorSnapshot?: RenderErrorSnapshot;
 }): VextRenderedHtml {
-  const status = resolveErrorStatus(input.errorOrStatus, input.currentStatus);
   const { explicitPage, options } = normalizeRenderErrorArguments(
     input.pageOrOptions,
     input.options,
   );
+  const normalized =
+    input.errorSnapshot ??
+    snapshotRenderError(
+      input.errorOrStatus,
+      input.currentStatus,
+      options,
+      input.requestId,
+    );
   const page = selectErrorPage(
     input.assets.manifest,
     input.config,
-    status,
+    normalized.pageStatus,
     explicitPage ?? options.page,
   );
-  const normalized = normalizeErrorForResponse(input.errorOrStatus ?? status, {
-    requestId: input.requestId,
-    status,
-    code: options.code,
-    message: options.message,
-    details: options.details,
-    expose: options.expose,
-    stringAsCode: typeof input.errorOrStatus === "string",
-  });
   const props = {
     ...(options.props ?? {}),
     error: { status: normalized.status, ...normalized.body },
@@ -1438,7 +1908,7 @@ function isRenderErrorOptions(value: unknown): value is VextRenderErrorOptions {
   return Object.keys(value).some((key) => optionKeys.has(key));
 }
 
-function selectErrorPage(
+export function selectErrorPage(
   manifest: VextFrontendRenderManifest,
   config: ResolvedVextFrontendConfig,
   status: number,

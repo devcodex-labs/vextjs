@@ -6,11 +6,26 @@ import {
 import { createInterface } from "node:readline/promises";
 import { detectProject } from "./utils/detect-project.js";
 import { resolveFrameworkEntry } from "../lib/consumer-resolver.js";
-import { DevTypeChecks, runDevPreflight } from "./utils/dev-preflight.js";
+import {
+  checkDevFrontendDependencies,
+  DevTypeChecks,
+  runDevPreflight,
+} from "./utils/dev-preflight.js";
 import { resolvePreloads } from "./utils/preload.js";
 import { ColdRestarter } from "../lib/dev/cold-restarter.js";
 import { DevOperationQueue } from "../lib/dev/operation-queue.js";
-import type { WorkerOperation } from "../lib/dev/worker-protocol.js";
+import {
+  readFrontendDependencyFrame,
+  readFrontendDependencyKeep,
+  readWorkerFiles,
+  type FrontendDependencyFrame,
+  type WorkerOperation,
+} from "../lib/dev/worker-protocol.js";
+import {
+  frontendInputPath,
+  readFrontendInputFingerprint,
+} from "../lib/dev/frontend-inputs.js";
+import { readDevPreflightFingerprint } from "../lib/dev/watch-snapshot.js";
 import type { ColdRestarterOptions } from "../lib/dev/cold-restarter.js";
 import { VextFileWatcher } from "../lib/dev/file-watcher.js";
 import type { FileChangeEvent } from "../lib/dev/file-watcher.js";
@@ -275,6 +290,9 @@ async function runDevCommand(
       ? new DevTypeChecks(operations.signal)
       : undefined;
   let pendingFileEvent: FileChangeEvent | undefined;
+  let frontendTargetsEnabled = false;
+  let frontendRevision = 0;
+  let unapplied: FileChangeEvent | undefined;
   const cleanupListeners: (() => void)[] = [];
   const startupProfiler = createStartupProfiler({
     enabled:
@@ -298,6 +316,14 @@ async function runDevCommand(
 
   // ── 1. 检测项目结构 ────────────────────────────────────
   const classifierOptions: ClassifierOptions = { rootDir: project.rootDir };
+  let watchedDependencies = new Set<string>();
+  let approvedDependencies = new Map<string, string | null>();
+  let dependencyCheck: Promise<void> | undefined;
+  const dependencyDigest = (file: string) => {
+    const absolute = resolve(project.rootDir, file);
+    if (frontendInputPath(project.rootDir, absolute) !== file) return null;
+    return readFrontendInputFingerprint(absolute);
+  };
   let watcher: VextFileWatcher | undefined;
 
   // ── 2. 打印欢迎信息 ────────────────────────────────────
@@ -383,6 +409,7 @@ async function runDevCommand(
       const drained = operations.close();
       const results = await Promise.allSettled([restarter.kill(), drained]);
       await checks?.drain();
+      await dependencyCheck?.catch(() => {});
       const failures = results
         .filter((result) => result.status === "rejected")
         .map((result) => result.reason);
@@ -407,11 +434,20 @@ async function runDevCommand(
 
   const runPreflight = async (reason: string): Promise<boolean> => {
     operations.signal.throwIfAborted();
+    const dependencies = options.strictPreflight
+      ? new Map(
+          [...watchedDependencies].map((file) => [
+            file,
+            dependencyDigest(file),
+          ]),
+        )
+      : undefined;
     const result = await owner.run(() =>
       runDevPreflight({
         rootDir: project.rootDir,
         language: project.language,
         reason,
+        verifyInputStability: options.strictPreflight,
         tsDiagnosticsMode: options.strictPreflight
           ? "blocking"
           : pendingFileEvent
@@ -426,7 +462,16 @@ async function runDevCommand(
 
     operations.signal.throwIfAborted();
 
-    if (result.ok) {
+    if (
+      result.ok &&
+      (!dependencies ||
+        [...dependencies].every(
+          ([file, digest]) => dependencyDigest(file) === digest,
+        ))
+    ) {
+      if (dependencies) approvedDependencies = dependencies;
+      if (result.approvedInput)
+        restarterEnv.VEXT_DEV_APPROVED_INPUT = result.approvedInput;
       return true;
     }
 
@@ -446,9 +491,101 @@ async function runDevCommand(
     await refreshPreloads();
     operations.signal.throwIfAborted();
     pendingReadyStartedAt = performance.now();
+    frontendTargetsEnabled = false;
+    watchedDependencies = new Set();
+    approvedDependencies = new Map();
+    classifierOptions.frontendDependencies = watchedDependencies;
     await restarter.restart(reason);
     operations.signal.throwIfAborted();
     runtimeRecoveryRequired = false;
+    unapplied = undefined;
+  };
+
+  const handleDependencies = async ({
+    requestId,
+    inputs,
+  }: FrontendDependencyFrame): Promise<void> => {
+    const pid = restarter.getChildPid();
+    let approved = false;
+    try {
+      if (!frontendTargetsEnabled || !pid || operations.signal.aborted) return;
+      const paths = new Set(watchedDependencies);
+      for (const { path: file } of inputs) {
+        if (
+          frontendInputPath(project.rootDir, resolve(project.rootDir, file)) !==
+          file
+        )
+          return;
+        paths.add(file);
+      }
+      if (paths.size > 5000) return;
+      if (paths.size !== watchedDependencies.size) {
+        watchedDependencies = paths;
+        classifierOptions.frontendDependencies = paths;
+        watcher?.updateClassifierOptions(classifierOptions);
+      }
+      const changed = () =>
+        inputs.flatMap(({ path, digest }) => {
+          const current = dependencyDigest(path);
+          return current === digest
+            ? []
+            : [
+                {
+                  path,
+                  type:
+                    current === null
+                      ? ("delete" as const)
+                      : digest === null
+                        ? ("add" as const)
+                        : ("modify" as const),
+                },
+              ];
+        });
+      let drift = changed();
+      if (
+        !drift.length &&
+        options.strictPreflight &&
+        project.language === "ts" &&
+        inputs.some(
+          ({ path, digest }) => approvedDependencies.get(path) !== digest,
+        )
+      ) {
+        const generation = frontendRevision;
+        const before = await readDevPreflightFingerprint(project.rootDir);
+        approved = await checkDevFrontendDependencies(project.rootDir);
+        drift = changed();
+        approved &&=
+          !drift.length &&
+          generation === frontendRevision &&
+          before === (await readDevPreflightFingerprint(project.rootDir));
+        if (approved && restarter.getChildPid() === pid) {
+          for (const { path, digest } of inputs)
+            approvedDependencies.set(path, digest);
+        }
+      } else {
+        approved = !drift.length;
+      }
+      if (drift.length && restarter.getChildPid() === pid) {
+        const actions = drift.map(
+          ({ path }) => classifyChange(path, classifierOptions).action,
+        );
+        watcher?.emit("change", {
+          files: drift,
+          action: actions.includes("cold")
+            ? "cold"
+            : actions.includes("soft")
+              ? "soft"
+              : "client",
+        });
+      }
+    } finally {
+      if (pid && restarter.getChildPid() === pid && !operations.signal.aborted)
+        await restarter.sendToChild({
+          type: "frontend-dependencies-result",
+          requestId,
+          approved,
+        });
+    }
   };
 
   const recoverRuntimeAfterMutation = async (reason: string): Promise<void> => {
@@ -486,7 +623,12 @@ async function runDevCommand(
     operations.signal.throwIfAborted();
     let result;
     try {
-      result = await restarter.requestOperation(operation);
+      result = await restarter.requestOperation({
+        ...operation,
+        ...(frontendTargetsEnabled && restarterEnv.VEXT_DEV_APPROVED_INPUT
+          ? { approvedInput: restarterEnv.VEXT_DEV_APPROVED_INPUT }
+          : {}),
+      });
     } catch (error) {
       if (!operations.signal.aborted) {
         runtimeRecoveryRequired = true;
@@ -522,6 +664,47 @@ async function runDevCommand(
   // 监听子进程事件
   restarter.setEvents({
     onChildMessage: (msg: unknown) => {
+      const retained = readFrontendDependencyKeep(msg);
+      if (retained) {
+        if (
+          !frontendTargetsEnabled ||
+          retained.some((file) => !watchedDependencies.has(file)) ||
+          retained.length === watchedDependencies.size
+        )
+          return;
+        watchedDependencies = new Set(retained);
+        for (const file of approvedDependencies.keys()) {
+          if (!watchedDependencies.has(file)) approvedDependencies.delete(file);
+        }
+        classifierOptions.frontendDependencies = watchedDependencies;
+        watcher?.updateClassifierOptions(classifierOptions);
+        return;
+      }
+      const dependencies = readFrontendDependencyFrame(msg);
+      if (dependencies) {
+        const task = (dependencyCheck ?? Promise.resolve())
+          .then(() => handleDependencies(dependencies))
+          .catch((error: unknown) => {
+            if (!operations.signal.aborted)
+              console.error(
+                "[vext dev] frontend dependency approval failed:",
+                error,
+              );
+          });
+        dependencyCheck = task;
+        void task.finally(() => {
+          if (dependencyCheck === task) dependencyCheck = undefined;
+        });
+        return;
+      }
+      if (
+        typeof msg === "object" &&
+        msg !== null &&
+        (msg as Record<string, unknown>).type === "frontend-targets"
+      ) {
+        frontendTargetsEnabled = true;
+        return;
+      }
       if (
         typeof msg === "object" &&
         msg !== null &&
@@ -701,6 +884,35 @@ async function runDevCommand(
   });
 
   const handleFileChanges = async (event: FileChangeEvent): Promise<void> => {
+    const generation = frontendTargetsEnabled
+      ? frontendRevision || undefined
+      : undefined;
+    if (frontendTargetsEnabled && unapplied) {
+      const earlier = unapplied;
+      const merged = new Map(earlier.files.map((file) => [file.path, file]));
+      for (const file of event.files) {
+        const previous = merged.get(file.path);
+        merged.set(
+          file.path,
+          previous && previous.type !== "modify" && file.type === "modify"
+            ? { ...file, type: "add" }
+            : file,
+        );
+      }
+      event = {
+        action:
+          earlier.action === "cold" ||
+          event.action === "cold" ||
+          !readWorkerFiles([...merged.values()])
+            ? "cold"
+            : earlier.action === "soft" || event.action === "soft"
+              ? "soft"
+              : "client",
+        files: readWorkerFiles([...merged.values()]) ?? [
+          { path: "src/", type: "modify" },
+        ],
+      };
+    }
     printFileChanges(event.files, lifecycleLevel, classifierOptions);
     if (options.clear) console.clear();
     const reason = event.files.map((file) => file.path).join(", ");
@@ -714,7 +926,13 @@ async function runDevCommand(
         : event.action === "client"
           ? "client rebuild preflight"
           : "soft reload preflight";
-    if (!(await runPreflight(preflightReason))) return;
+    if (
+      !(await runPreflight(preflightReason)) ||
+      (generation && generation !== frontendRevision)
+    ) {
+      if (frontendTargetsEnabled) unapplied = event;
+      return;
+    }
     if (
       event.action === "cold" ||
       (options.noHot && event.action !== "client") ||
@@ -732,16 +950,28 @@ async function runDevCommand(
       (file) => classifyChange(file.path, classifierOptions).action === "soft",
     );
     try {
+      if (frontendTargetsEnabled && serverFiles.length) {
+        await runWorkerOperation({
+          operation: "reload",
+          files: serverFiles,
+          ...(generation ? { generation, frontendFiles: clientFiles } : {}),
+        });
+        unapplied = undefined;
+        return;
+      }
       if (clientFiles.length)
         await runWorkerOperation({
           operation: "frontend-rebuild",
           files: clientFiles,
+          ...(generation ? { generation } : {}),
         });
       if (serverFiles.length)
         await runWorkerOperation({ operation: "reload", files: serverFiles });
+      unapplied = undefined;
     } catch (error) {
       // 混合变更若只处理了一部分，下次有效操作必须以完整启动恢复一致状态。
-      if (clientFiles.length && serverFiles.length)
+      if (frontendTargetsEnabled) unapplied = event;
+      else if (clientFiles.length && serverFiles.length)
         runtimeRecoveryRequired = true;
       throw error;
     }
@@ -828,6 +1058,23 @@ async function runDevCommand(
   };
   watcher.on("change", (event: FileChangeEvent) => {
     checks?.invalidate();
+    if (frontendTargetsEnabled && restarter.isChildAlive()) {
+      const files = readWorkerFiles(event.files) ?? [
+        { path: "src/", type: "modify" },
+      ];
+      const generation = ++frontendRevision;
+      void restarter
+        .sendToChild({ type: "frontend-invalidate", generation, files })
+        .catch((error: unknown) => {
+          if (!operations.signal.aborted) {
+            runtimeRecoveryRequired = true;
+            console.error(
+              "[vext dev] frontend invalidation could not be delivered:",
+              error,
+            );
+          }
+        });
+    }
     return enqueueFileChanges(event);
   });
 

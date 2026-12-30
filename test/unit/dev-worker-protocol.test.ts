@@ -3,10 +3,48 @@ import {
   readWorkerOperationRequest,
   readWorkerOperationResponse,
   readWorkerFiles,
+  readWorkerInvalidation,
 } from "../../src/lib/dev/worker-protocol.js";
 
 const requestId = "e643c1a9-681c-4a64-b5ec-076f0491d63b";
 describe("dev worker IPC contract", () => {
+  it("binds a mixed save and its approval to one generation", () => {
+    const files = [{ path: "src/routes/a.ts", type: "modify" }];
+    const frontendFiles = [
+      { path: "src/frontend/pages/a.tsx", type: "modify" },
+    ];
+    const mixed = {
+      type: "dev-operation",
+      requestId,
+      operation: "reload",
+      generation: 42,
+      approvedInput: "4".repeat(64),
+      files,
+      frontendFiles,
+    };
+    const invalidation = {
+      generation: mixed.generation,
+      files: [...files, ...frontendFiles],
+    };
+    expect(readWorkerOperationRequest(mixed)).toEqual(mixed);
+    expect(
+      readWorkerOperationRequest({ ...mixed, generation: undefined }),
+    ).toBeNull();
+    expect(
+      readWorkerOperationRequest({ ...mixed, approvedInput: "unknown" }),
+    ).toBeNull();
+    expect(
+      readWorkerInvalidation({ type: "frontend-invalidate", ...invalidation }),
+    ).toEqual(invalidation);
+    expect(
+      readWorkerInvalidation({
+        type: "frontend-invalidate",
+        ...invalidation,
+        generation: 0,
+      }),
+    ).toBeNull();
+  });
+
   it("copies finite requests and rejects path escapes and oversized frames", () => {
     const request = {
       type: "dev-operation",

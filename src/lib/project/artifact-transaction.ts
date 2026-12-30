@@ -65,7 +65,10 @@ export interface ArtifactScopeUpdate extends ArtifactScopeTarget {
 export interface ArtifactGroupTransaction {
   isFresh(target: ArtifactScopeTarget, inputDigest: string): boolean;
   /** 全部范围共享一次 journal 和 manifest 提交。 */
-  commit(updates: readonly ArtifactScopeUpdate[]): Promise<void>;
+  commit(
+    updates: readonly ArtifactScopeUpdate[],
+    assertPublishable?: () => void,
+  ): Promise<void>;
 }
 
 function pruneDeletedDirectories(
@@ -260,7 +263,7 @@ export async function withArtifactGroupTransaction<T>(
           )
         );
       },
-      async commit(updates) {
+      async commit(updates, assertPublishable) {
         await owner.assertActive();
         assertTransactionActive();
         if (updates.length > targets.size)
@@ -299,7 +302,10 @@ export async function withArtifactGroupTransaction<T>(
           changes.push(...prepared.changes);
           changed ||= prepared.changed;
         }
-        if (!changed) return;
+        if (!changed) {
+          assertPublishable?.();
+          return;
+        }
         const nextManifest: ArtifactManifest = {
           ...manifest,
           scopes: [...nextScopes.values()].sort((a, b) =>
@@ -313,6 +319,7 @@ export async function withArtifactGroupTransaction<T>(
           before: original,
           after: updated,
         });
+        assertPublishable?.();
         commitArtifactFiles(root, changes);
         for (const outputDir of targets.values())
           pruneDeletedDirectories(

@@ -2550,6 +2550,61 @@ describe("frontend render middleware", () => {
     expect(res.onSendPayload?.payload.page).toBe("index");
   });
 
+  it("preserves cold render late header writes for a custom response bridge", async () => {
+    const rootDir = await tempRoot();
+    await createMinimalFrontend(rootDir);
+    const config = { enabled: true, apiClient: false };
+    const build = await buildFrontendClient({
+      rootDir,
+      mode: "production",
+      config,
+    });
+    const assets = {
+      manifest: JSON.parse(await readFile(build.renderManifestPath!, "utf8")),
+      template:
+        "<!doctype html><html><head>{vext.styles}</head><body>{vext.root}{vext.data}{vext.entry}</body></html>",
+      serverRenderer: { renderPage: () => ({ html: "<p>custom bridge</p>" }) },
+      serverRendererPath: build.serverRendererPath!,
+    };
+    const middleware = createFrontendRenderMiddleware(
+      { rootDir, mode: "development", config },
+      {
+        metadata: assets,
+        resolve: () => Promise.resolve(assets),
+      },
+    );
+    for (const pageEnvelope of [false, true]) {
+      const req = createMockRequest(
+        "/dashboard",
+        pageEnvelope
+          ? {
+              accept: "application/vnd.vext.page+json;v=1",
+              "vext-navigation": "1",
+            }
+          : { accept: "text/html" },
+      );
+      req.signal = new AbortController().signal;
+      const res = Object.assign(createRenderMockResponse(), {
+        _isSent: () => false,
+      });
+      await middleware(req, res as any, async () => {
+        (res as any).render(
+          "index",
+          {},
+          { ssr: false, headers: { "X-Order": "render", "X-Custom": "value" } },
+        );
+        res.setHeader("X-Order", "handler");
+      });
+      const headers = pageEnvelope
+        ? res.rawJsonSent?.headers
+        : { ...res.headers, ...res.sent?.headers };
+      expect(headers).toMatchObject({
+        "X-Order": "handler",
+        "X-Custom": "value",
+      });
+    }
+  });
+
   it("negotiates a page envelope on the same document route", async () => {
     const rootDir = await tempRoot();
     await createMinimalFrontend(rootDir);

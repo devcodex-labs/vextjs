@@ -21,6 +21,10 @@ import { hash } from "node:crypto";
 import type { VextMiddleware } from "../../types/middleware.js";
 import type { RouteCacheOptions } from "../../types/app.js";
 import type { VextRequest } from "../../types/request.js";
+import {
+  finishDevRender,
+  isCurrentDevReplay,
+} from "../../frontend/runtime/dev-render-intent.js";
 import type { VextInternalHooks } from "../../types/hooks.js";
 import type { VextHeaders } from "../../types/headers.js";
 import { findHeaderName, hasHeader, setHeader } from "../headers.js";
@@ -314,6 +318,10 @@ export function buildRouteCacheMiddleware(
       result.metadata.state === "hit" ||
       result.metadata.state === "deduped"
     ) {
+      if (!isCurrentDevReplay(res, result.body)) {
+        if (!ranOrigin) await skipCache(req, res, next, hooks);
+        return;
+      }
       hooks?.emitSafeSync("cache:hit", {
         req,
         route: req.route,
@@ -330,6 +338,7 @@ export function buildRouteCacheMiddleware(
       }
       if (isRenderCacheHit(result.body)) {
         sendCachedRender(res, result.body, result.status, headers);
+        await finishDevRender(res);
         return;
       }
       if (isLegacyHtmlCacheHit(result.body, headers)) {
@@ -458,6 +467,7 @@ function captureOrigin(
     };
 
     next()
+      .then(() => finishDevRender(res))
       .then(() => {
         if (!settled) {
           settled = true;

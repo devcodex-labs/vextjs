@@ -207,7 +207,7 @@ export function createErrorHandler(
   };
 }
 
-function shouldRenderHtmlError(
+export function shouldRenderHtmlError(
   req: Parameters<VextErrorMiddleware>[1],
 ): boolean {
   if (!acceptsRenderedPage(req.headers.accept)) return false;

@@ -61,11 +61,21 @@ export async function writeDevRouteManifest(
   routes: RouteMetadata[],
   layout: DevRouteSourceLayout,
 ): Promise<void> {
+  await writeDevRouteManifestPayload(
+    rootDir,
+    buildDevRouteManifestPayload(rootDir, routes, layout),
+  );
+}
+
+export async function writeDevRouteManifestPayload(
+  rootDir: string,
+  payload: DevRouteManifestPayload,
+): Promise<void> {
   const filePath = join(rootDir, ".vext", "manifest", "routes.json");
   await publishGeneratedFiles(rootDir, [
     {
       filePath,
-      content: `${JSON.stringify(buildDevRouteManifestPayload(rootDir, routes, layout), null, 2)}\n`,
+      content: `${JSON.stringify(payload, null, 2)}\n`,
       producer: "route-manifest",
     },
   ]);

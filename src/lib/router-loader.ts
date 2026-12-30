@@ -32,6 +32,11 @@ import { compileRouteAuthPolicy } from "./route-auth-policy.js";
 import { createRouteMultipartMiddleware } from "./middlewares/body-parser.js";
 import { createRouteTimeoutMiddleware } from "./middlewares/route-timeout.js";
 import { waitForResponseSend } from "./response-hooks.js";
+import {
+  completeDevMiddlewareRender,
+  discardDevRender,
+  finishDevRender,
+} from "../frontend/runtime/dev-render-intent.js";
 import { prepareRouteResponseSerializers } from "./response-serializer.js";
 import { projectManagedSecurity } from "./openapi/managed-security.js";
 import type { RouteMetadataCollector } from "./openapi/collector.js";
@@ -129,6 +134,7 @@ export interface LoadRoutesOptions {
 
   /** Runtime mode used to locate the generated frontend build identity. */
   frontendMode?: "development" | "production";
+  completeFrontendRender?: boolean;
 
   /** Resolve source paths for startup diagnostics. */
   resolveDiagnosticSource?: DiagnosticSource;
@@ -170,6 +176,7 @@ function createHandlerLifecycleMiddleware(
         .then(() => undefined);
     };
     const emitError = (error: unknown): void | Promise<void> => {
+      discardDevRender(res);
       if (!hooks.has("handler:error")) throw error;
       return hooks
         .emitSafe("handler:error", {
@@ -183,12 +190,16 @@ function createHandlerLifecycleMiddleware(
           throw error;
         });
     };
+    const complete = (): void | Promise<void> => {
+      const render = finishDevRender(res);
+      return render ? render.then(emitAfter).catch(emitError) : emitAfter();
+    };
     const invoke = (): void | Promise<void> => {
       try {
         const result = handler(req, res);
         return isPromise(result)
-          ? result.then(() => emitAfter(), emitError)
-          : emitAfter();
+          ? result.then(complete, emitError)
+          : complete();
       } catch (error) {
         return emitError(error);
       }
@@ -517,6 +528,10 @@ function prepareRouteRegistrations(
       } else {
         routeMiddlewares.push(...resolveMiddlewares(refs, registry));
       }
+    }
+    if (options.completeFrontendRender) {
+      for (const [index, middleware] of routeMiddlewares.entries())
+        routeMiddlewares[index] = completeDevMiddlewareRender(middleware);
     }
 
     // ── 2.5 auth guard + auth/cache 安全警告 ─────────────

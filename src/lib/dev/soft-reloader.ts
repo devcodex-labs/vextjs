@@ -2,6 +2,7 @@ import path from "node:path";
 import { sendMessageToParent } from "../ipc-message.js";
 
 import { reportedBuildSummary, type DevCompiler } from "./compiler.js";
+import type { DevRouteManifestPayload } from "./route-manifest.js";
 import type { HotSwappableHandler } from "./hot-swappable-handler.js";
 import { invalidateAndEvict } from "./cache-invalidator.js";
 import { reloadServices } from "./service-reloader.js";
@@ -92,6 +93,7 @@ export type MiddlewareLoader = (
  * 所有外部依赖通过构造选项注入，便于单元测试和解耦。
  */
 export interface SoftReloaderOptions {
+  commitRouteManifest?: (candidate: DevRouteManifestPayload) => Promise<void>;
   /** DevCompiler 实例（编译 + 路径映射） */
   compiler: DevCompiler;
 
@@ -253,6 +255,7 @@ export interface SoftReloadResult {
  * ```
  */
 export class SoftReloader {
+  private readonly commitRouteManifest?: SoftReloaderOptions["commitRouteManifest"];
   private readonly compiler: DevCompiler;
   private readonly hotHandler: HotSwappableHandler;
   private readonly app: RouteReloaderApp;
@@ -314,6 +317,7 @@ export class SoftReloader {
   }
 
   constructor(options: SoftReloaderOptions) {
+    this.commitRouteManifest = options.commitRouteManifest;
     this.compiler = options.compiler;
     this.hotHandler = options.hotHandler;
     this.app = options.app;
@@ -684,6 +688,7 @@ export class SoftReloader {
         createNotFoundHandler: this.createNotFoundHandlerFn,
         builtinMiddlewares: this.builtinMiddlewares,
         openapiConfig: this.openapiConfig,
+        commitRouteManifest: this.commitRouteManifest,
       });
       routeEnd = performance.now();
 

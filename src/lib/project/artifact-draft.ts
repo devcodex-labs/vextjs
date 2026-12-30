@@ -19,7 +19,10 @@ import type {
 
 /** 本代生成物；逻辑路径保持不变，缺失候选绝不回退到上一代磁盘输出。 */
 export class ArtifactDraft {
-  private readonly candidates = new Map<string, ArtifactCandidate>();
+  private readonly candidates = new Map<
+    string,
+    ArtifactCandidate & { contents: Buffer }
+  >();
   private readonly targets: { target: ArtifactScopeTarget; path: string }[];
   private active = true;
 
@@ -70,7 +73,10 @@ export class ArtifactDraft {
   }
 
   owns(file: string): boolean {
-    const absolute = physicalPath(file);
+    return this.ownsPhysicalPath(physicalPath(file));
+  }
+
+  private ownsPhysicalPath(absolute: string): boolean {
     return this.targets.some((target) =>
       isPathInside(physicalPath(target.path), absolute),
     );
@@ -88,19 +94,16 @@ export class ArtifactDraft {
       artifactRelativePath(this.rootDir, file.path, true),
       true,
     );
-    if (!this.owns(absolute))
+    const physical = physicalPath(absolute);
+    if (!this.ownsPhysicalPath(physical))
       throw new ArtifactError(
         "VEXT_OUTPUT_UNVERIFIED",
         `Artifact is outside the declared draft: ${file.path}`,
       );
-    const key = artifactFileKey(physicalPath(absolute));
+    const key = artifactFileKey(physical);
     const bytes = Buffer.from(file.contents);
     const previous = this.candidates.get(key);
-    if (
-      previous &&
-      !options.replace &&
-      !Buffer.from(previous.contents).equals(bytes)
-    )
+    if (previous && !options.replace && !previous.contents.equals(bytes))
       throw new ArtifactError(
         "VEXT_OUTPUT_CONFLICT",
         `Two producers generated different bytes for ${file.path}`,

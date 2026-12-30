@@ -1,6 +1,7 @@
 import { readFile } from "node:fs/promises";
 import path from "node:path";
-import { brotliCompressSync, gzipSync } from "node:zlib";
+import { promisify } from "node:util";
+import { brotliCompress, brotliCompressSync, gzip, gzipSync } from "node:zlib";
 import type {
   ResolvedVextFrontendConfig,
   VextFrontendAssetGroup,
@@ -18,13 +19,55 @@ export interface BuildFrontendSizeReportOptions {
   routes?: VextFrontendRouteInitialAssets[];
 }
 
+export interface AssetCompression {
+  raw: number;
+  gzip: number;
+  brotli: number;
+}
+
+export type MeasureAssetCompression = (
+  read: () => Buffer | Promise<Buffer>,
+  digest?: string,
+) => Promise<AssetCompression>;
+
+export const measureAssetCompression: MeasureAssetCompression = async (
+  read,
+) => {
+  const content = await read();
+  return {
+    raw: content.byteLength,
+    gzip: gzipSync(content).byteLength,
+    brotli: brotliCompressSync(content).byteLength,
+  };
+};
+
+const compressDevBrotli = promisify(brotliCompress);
+const compressDevGzip = promisify(gzip);
+
+/** First render shares the HTTP process. Budget checks still finish before publication. */
+export const measureDevAssetCompression: MeasureAssetCompression = async (
+  read,
+) => {
+  const content = await read();
+  const [gzipResult, brotliResult] = await Promise.all([
+    compressDevGzip(content),
+    compressDevBrotli(content),
+  ]);
+  return {
+    raw: content.byteLength,
+    gzip: gzipResult.length,
+    brotli: brotliResult.length,
+  };
+};
+
 export async function buildFrontendSizeReport(
   options: BuildFrontendSizeReportOptions,
   readAsset: (file: string) => Buffer | Promise<Buffer> = readFile,
+  measure: MeasureAssetCompression = measureAssetCompression,
 ): Promise<VextFrontendSizeReport> {
   const assets = await Promise.all(
     options.deployManifest.assets.map((asset) =>
-      buildAssetMetric(options.config, asset, readAsset),
+      buildAssetMetric(options.config, asset, readAsset, measure),
     ),
   );
   const initialJs = assets.filter(
@@ -184,13 +227,17 @@ async function buildAssetMetric(
   config: ResolvedVextFrontendConfig,
   asset: VextFrontendDeployManifestAsset,
   readAsset: (file: string) => Buffer | Promise<Buffer>,
+  measure: MeasureAssetCompression,
 ): Promise<VextFrontendSizeMetric> {
-  const content = await readAsset(path.join(config.outDir, asset.file));
+  const { gzip, brotli } = await measure(
+    () => readAsset(path.join(config.outDir, asset.file)),
+    asset.sha256,
+  );
   return {
     path: asset.path,
     bytes: asset.bytes,
-    gzipBytes: gzipSync(content).byteLength,
-    brotliBytes: brotliCompressSync(content).byteLength,
+    gzipBytes: gzip,
+    brotliBytes: brotli,
     source: asset.source,
     group: classifyAssetGroup(asset),
     entry: asset.entry,

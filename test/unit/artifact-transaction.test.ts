@@ -72,6 +72,29 @@ function read(name: string): string {
 }
 
 describe("owned artifact transactions", () => {
+  it("keeps verified CRLF output and rejects an unowned rewrite that matches the next candidate", async () => {
+    const file = path.join(outDir, "index.js");
+    const original = "line one\nline two\n";
+    await transaction((scope) =>
+      scope.commit([candidate("index.js", original)]),
+    );
+    const crlf = original.replaceAll("\n", "\r\n");
+    fs.writeFileSync(file, crlf);
+    await transaction((scope) =>
+      scope.commit([candidate("index.js", original)]),
+    );
+    expect(read("index.js")).toBe(crlf);
+
+    const unrelatedEdit = "replacement\n";
+    fs.writeFileSync(file, unrelatedEdit);
+    await expect(
+      transaction((scope) =>
+        scope.commit([candidate("index.js", unrelatedEdit)]),
+      ),
+    ).rejects.toMatchObject({ code: "VEXT_OUTPUT_CONFLICT" });
+    expect(read("index.js")).toBe(unrelatedEdit);
+  });
+
   it("commits multiple output roles together and performs zero writes for unchanged scopes", async () => {
     const generated = {
       outDir: path.join(root, ".vext/generated/frontend"),
@@ -104,6 +127,19 @@ describe("owned artifact transactions", () => {
           const rename = vi.spyOn(fs, "renameSync");
           await value.commit(updates);
           expect(rename).not.toHaveBeenCalled();
+
+          const assertPublishable = vi.fn(() => {
+            throw new Error("input changed while waiting for the owner");
+          });
+          await expect(
+            value.commit(
+              [{ ...built, files: [candidate("index.js", "stale")] }],
+              assertPublishable,
+            ),
+          ).rejects.toThrow("input changed while waiting for the owner");
+          expect(assertPublishable).toHaveBeenCalledOnce();
+          expect(rename).not.toHaveBeenCalled();
+          expect(read("index.js")).toBe("compiled");
         },
       ),
     );

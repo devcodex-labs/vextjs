@@ -6,6 +6,8 @@ import type { VextHeaderValue, VextHeaders } from "../../types/headers.js";
 import type { CookieSerializeOptions } from "../../types/cookies.js";
 import {
   beginResponseSend,
+  setResponseHeader,
+  appendResponseCookie,
   finishResponseSend,
   finishResponseSendAfterStreamSettlement,
 } from "../../lib/response-hooks.js";
@@ -15,11 +17,7 @@ import {
   replaceHeaders,
   setHeader as setBufferedHeader,
 } from "../../lib/headers.js";
-import {
-  appendSetCookie,
-  serializeClearCookie,
-  serializeCookie,
-} from "../../lib/cookies.js";
+import { serializeClearCookie, serializeCookie } from "../../lib/cookies.js";
 import {
   renderErrorUnavailable,
   renderUnavailable,
@@ -653,17 +651,25 @@ class NativeVextResponse implements VextResponse {
    * 设置响应头（链式调用）
    */
   setHeader(name: string, value: VextHeaderValue): this {
-    setBufferedHeader(this._headers, name, value);
+    setResponseHeader(this, this._headers, name, value);
     return this;
   }
 
   cookie(name: string, value: string, options?: CookieSerializeOptions): this {
-    appendSetCookie(this._headers, serializeCookie(name, value, options));
+    appendResponseCookie(
+      this,
+      this._headers,
+      serializeCookie(name, value, options),
+    );
     return this;
   }
 
   clearCookie(name: string, options?: CookieSerializeOptions): this {
-    appendSetCookie(this._headers, serializeClearCookie(name, options));
+    appendResponseCookie(
+      this,
+      this._headers,
+      serializeClearCookie(name, options),
+    );
     return this;
   }
 

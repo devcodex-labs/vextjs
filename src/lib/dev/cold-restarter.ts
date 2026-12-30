@@ -617,7 +617,7 @@ export class ColdRestarter {
           );
         return;
       }
-      if (this.events.onChildMessage) {
+      if (this.child === child && this.events.onChildMessage) {
         this.events.onChildMessage(msg);
       }
     });

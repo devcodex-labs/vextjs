@@ -49,20 +49,24 @@ export interface WriteClientContractResult {
 /** 只读取路由输入并生成候选，统一前端构建在其他阶段成功后提交这些字节。 */
 export async function createClientContractArtifacts(
   options: WriteClientContractOptions,
+  candidate?: RoutesManifestPayload,
 ): Promise<{
   result: WriteClientContractResult;
   files: ArtifactCandidate[];
   contract: VextClientContract;
   staticAuth: RoutesManifestPayload["staticAuth"];
+  routes: NonNullable<RoutesManifestPayload["routes"]>;
 }> {
   const routeManifestPath =
     options.routeManifestPath ??
     path.join(options.rootDir, ".vext", "manifest", "routes.json");
-  const payload = existsSync(routeManifestPath)
-    ? (JSON.parse(
-        await readFile(routeManifestPath, "utf-8"),
-      ) as RoutesManifestPayload)
-    : ({ routes: [] } satisfies RoutesManifestPayload);
+  const payload =
+    candidate ??
+    (existsSync(routeManifestPath)
+      ? (JSON.parse(
+          await readFile(routeManifestPath, "utf-8"),
+        ) as RoutesManifestPayload)
+      : ({ routes: [] } satisfies RoutesManifestPayload));
   const contract = buildClientContract(payload);
   const contractPath = path.join(options.outDir, "client-contract.json");
   const routeContractPath = path.join(options.outDir, "route-contract.json");
@@ -88,6 +92,7 @@ export async function createClientContractArtifacts(
     ],
     contract,
     staticAuth: payload.staticAuth,
+    routes: payload.routes ?? [],
     result: {
       contractPath,
       routeContractPath,

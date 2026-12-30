@@ -1,6 +1,6 @@
 import path from "node:path";
 import { readFile } from "node:fs/promises";
-import * as esbuild from "esbuild";
+import type * as esbuild from "esbuild";
 import {
   transform,
   type CSSModuleExport,
@@ -142,7 +142,8 @@ export class SharedFrontendImports {
             this.config.build.assets.inlineLimit > 0 &&
             content.byteLength <= this.config.build.assets.inlineLimit
           ) {
-            const transformed = await esbuild.transform(content, {
+            const { transform } = await import("esbuild");
+            const transformed = await transform(content, {
               sourcefile: args.path,
               loader: "dataurl",
               format: "cjs",

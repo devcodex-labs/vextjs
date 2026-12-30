@@ -14,6 +14,7 @@ import { joinPublicUrl, selectRuntimeOrigin } from "./seo.js";
 export interface RegisterFrontendSeoEndpointsOptions {
   adapter?: Pick<VextAdapter, "registerRoute">;
   publicStaticRouteIds?: ReadonlySet<string>;
+  isPrerenderPublic?: (file: string) => boolean;
   existingRoutes?: ReadonlyArray<{
     method: string;
     path: string;
@@ -74,6 +75,7 @@ export function registerFrontendSeoEndpoints(
               ...selected,
               signal,
               publicStaticRouteIds: options.publicStaticRouteIds,
+              isPrerenderPublic: options.isPrerenderPublic,
             }),
           sitemap.timeoutMs,
           controller,

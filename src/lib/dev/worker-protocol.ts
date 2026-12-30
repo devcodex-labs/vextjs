@@ -3,6 +3,9 @@ import type { FileChangeInfo } from "./file-watcher.js";
 export interface WorkerOperation {
   operation: "reload" | "frontend-rebuild";
   files: FileChangeInfo[];
+  frontendFiles?: FileChangeInfo[];
+  generation?: number;
+  approvedInput?: string;
 }
 
 export interface WorkerOperationRequest extends WorkerOperation {
@@ -20,6 +23,11 @@ export type WorkerOperationResponse = WorkerOperationResult & {
 };
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+export interface FrontendDependencyFrame {
+  requestId: string;
+  inputs: { path: string; digest: string | null }[];
+}
 
 function record(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
@@ -67,6 +75,66 @@ export function readWorkerFiles(value: unknown): FileChangeInfo[] | null {
   return files;
 }
 
+export function readFrontendDependencyFrame(
+  value: unknown,
+): FrontendDependencyFrame | null {
+  if (
+    !record(value) ||
+    value.type !== "frontend-dependencies" ||
+    !hasOnlyKeys(value, ["type", "requestId", "inputs"]) ||
+    typeof value.requestId !== "string" ||
+    !UUID.test(value.requestId) ||
+    !Array.isArray(value.inputs) ||
+    value.inputs.length > 5000
+  )
+    return null;
+  const inputs: FrontendDependencyFrame["inputs"] = [];
+  for (const input of value.inputs) {
+    if (
+      !record(input) ||
+      !hasOnlyKeys(input, ["path", "digest"]) ||
+      typeof input.path !== "string" ||
+      (input.digest !== null &&
+        (typeof input.digest !== "string" ||
+          !/^[0-9a-f]{64}$/u.test(input.digest)))
+    )
+      return null;
+    inputs.push({ path: input.path, digest: input.digest });
+  }
+  if (!readWorkerFiles(inputs.map(({ path }) => ({ path, type: "modify" }))))
+    return null;
+  return { requestId: value.requestId, inputs };
+}
+
+export function readFrontendDependencyDecision(
+  value: unknown,
+  requestId: string,
+): boolean | undefined {
+  if (
+    record(value) &&
+    value.type === "frontend-dependencies-result" &&
+    value.requestId === requestId &&
+    hasOnlyKeys(value, ["type", "requestId", "approved"]) &&
+    typeof value.approved === "boolean"
+  )
+    return value.approved;
+}
+
+export function readFrontendDependencyKeep(value: unknown): string[] | null {
+  if (
+    !record(value) ||
+    value.type !== "frontend-dependencies-keep" ||
+    !hasOnlyKeys(value, ["type", "paths"]) ||
+    !Array.isArray(value.paths) ||
+    value.paths.length > 5000
+  )
+    return null;
+  const files = readWorkerFiles(
+    value.paths.map((path) => ({ path, type: "modify" })),
+  );
+  return files && files.map(({ path }) => path);
+}
+
 export function readWorkerOperationRequest(
   value: unknown,
 ): WorkerOperationRequest | null {
@@ -75,19 +143,74 @@ export function readWorkerOperationRequest(
     value.type !== "dev-operation" ||
     typeof value.requestId !== "string" ||
     !UUID.test(value.requestId) ||
-    !hasOnlyKeys(value, ["type", "requestId", "operation", "files"]) ||
+    !hasOnlyKeys(value, [
+      "type",
+      "requestId",
+      "operation",
+      "files",
+      "frontendFiles",
+      "generation",
+      "approvedInput",
+    ]) ||
     (value.operation !== "reload" && value.operation !== "frontend-rebuild")
   )
     return null;
   const files = readWorkerFiles(value.files);
   if (!files || (value.operation === "reload" && files.length === 0))
     return null;
+  const generation = value.generation;
+  if (generation !== undefined && !validGeneration(generation)) return null;
+  const approvedInput = value.approvedInput;
+  if (
+    approvedInput !== undefined &&
+    (typeof approvedInput !== "string" ||
+      !/^[0-9a-f]{64}$/u.test(approvedInput))
+  )
+    return null;
+  const frontendFiles =
+    value.frontendFiles === undefined
+      ? undefined
+      : readWorkerFiles(value.frontendFiles);
+  if (
+    frontendFiles === null ||
+    (frontendFiles &&
+      (value.operation !== "reload" ||
+        generation === undefined ||
+        files.length + frontendFiles.length > 5000 ||
+        [...files, ...frontendFiles].reduce(
+          (bytes, file) => bytes + Buffer.byteLength(file.path) + 64,
+          0,
+        ) >
+          1024 * 1024))
+  )
+    return null;
   return {
     type: "dev-operation",
     requestId: value.requestId,
     operation: value.operation,
     files,
+    ...(generation === undefined ? {} : { generation }),
+    ...(approvedInput === undefined ? {} : { approvedInput }),
+    ...(frontendFiles === undefined ? {} : { frontendFiles }),
   };
+}
+
+function validGeneration(value: unknown): value is number {
+  return typeof value === "number" && Number.isSafeInteger(value) && value > 0;
+}
+
+export function readWorkerInvalidation(
+  value: unknown,
+): { generation: number; files: FileChangeInfo[] } | null {
+  if (
+    !record(value) ||
+    value.type !== "frontend-invalidate" ||
+    !hasOnlyKeys(value, ["type", "generation", "files"]) ||
+    !validGeneration(value.generation)
+  )
+    return null;
+  const files = readWorkerFiles(value.files);
+  return files?.length ? { generation: value.generation, files } : null;
 }
 
 export function readWorkerOperationResponse(

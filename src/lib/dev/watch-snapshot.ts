@@ -19,6 +19,7 @@ import {
 import { isPathInside } from "../path-boundary.js";
 import { resolveProjectRolePath } from "../project/layout.js";
 import { isTemporaryModuleFileName } from "../project/source-roles.js";
+import { frontendInputPath } from "./frontend-inputs.js";
 import {
   classifyChange,
   DEFAULT_FRONTEND_DIRECTORIES,
@@ -158,20 +159,26 @@ export function createWatchScope(
   const frontendDirectories =
     options?.frontendDirectories ?? DEFAULT_FRONTEND_DIRECTORIES;
   const frontendFiles = options?.frontendFiles ?? [];
+  const dependencies = [...(options?.frontendDependencies ?? [])]
+    .map((file) => resolve(root, file))
+    .filter((file) => frontendInputPath(root, file));
   return {
     root,
     options,
     directories: watchDirectories(root, options),
-    files: new Set(
-      frontendFiles
+    files: new Set([
+      ...frontendFiles
         .map((file) =>
           resolveProjectRolePath(root, root, file, "dev watch file"),
         )
         .filter((file) => isPathInside(root, file)),
-    ),
-    clientPaths: [...frontendDirectories, ...frontendFiles].map((file) =>
-      resolve(root, file),
-    ),
+      ...dependencies,
+    ]),
+    clientPaths: [
+      ...frontendDirectories,
+      ...frontendFiles,
+      ...dependencies,
+    ].map((file) => resolve(root, file)),
     clientRules: JSON.stringify([
       frontendDirectories,
       frontendFiles,
@@ -255,6 +262,7 @@ export async function readWatchSnapshot(
 
 export async function readWatchScopeSnapshot(
   scope: WatchScope,
+  include: (file: string) => boolean = () => true,
 ): Promise<WatchSnapshot> {
   const { root } = scope;
   const snapshot = new Map<string, string>();
@@ -278,17 +286,46 @@ export async function readWatchScopeSnapshot(
       if (entry.isDirectory()) {
         const child = watchChildDirectory(scope, directory, entry.name);
         if (child) await walk(child);
-      } else if (entry.isFile() && watchesFile(scope, directory, entry.name)) {
+      } else if (
+        entry.isFile() &&
+        watchesFile(scope, directory, entry.name) &&
+        include(join(directory.path, entry.name))
+      ) {
         storeFile(root, snapshot, join(directory.path, entry.name));
       }
     }
   };
   for (const directory of scope.directories) await walk(directory);
   for (const entry of rootEntries)
-    if (isRootWatchFile(entry.name))
+    if (isRootWatchFile(entry.name) && include(join(root, entry.name)))
       storeFile(root, snapshot, join(root, entry.name));
-  for (const file of scope.files) storeFile(root, snapshot, file);
+  for (const file of scope.files) {
+    const key = relative(root, file).replaceAll("\\", "/");
+    if (
+      include(file) &&
+      (!scope.options?.frontendDependencies?.has(key) ||
+        frontendInputPath(root, file))
+    )
+      storeFile(root, snapshot, file);
+  }
   return snapshot;
+}
+
+/** Check approval against the source layout even when the watcher has not emitted yet. */
+export async function readDevPreflightFingerprint(
+  root: string,
+): Promise<string> {
+  const scope = createWatchScope(root);
+  const snapshot = await readWatchScopeSnapshot(scope, (file) =>
+    /\.(?:[cm]?[jt]s|[jt]sx|json)$/u.test(file),
+  );
+  const digest = createHash("sha256");
+  for (const [file, stamp] of [...snapshot].sort(([a], [b]) =>
+    a.localeCompare(b),
+  )) {
+    digest.update(JSON.stringify([file, stamp]));
+  }
+  return digest.digest("hex");
 }
 
 function watchDirectoryAt(
@@ -413,6 +450,11 @@ export function readWatchLayoutBaseline(
   const seed = (file: string, checkFileLink = false) => {
     const key = relative(scope.root, file).replaceAll("\\", "/");
     if (
+      scope.options?.frontendDependencies?.has(key) &&
+      !frontendInputPath(scope.root, file)
+    )
+      return;
+    if (
       !snapshot.has(key) &&
       !previouslyCovered.some((contains) => contains(file, checkFileLink))
     ) {
@@ -487,7 +529,14 @@ export function readWatchTargets(
       },
     ],
   ]);
-  for (const directory of watchDirectories(root, options)) {
+  const exactParents = [...(options?.frontendDependencies ?? [])]
+    .map((file) => dirname(resolve(root, file)))
+    .filter((parent) => parent === root || frontendInputPath(root, parent))
+    .map((path) => ({ path, recursive: false, allFiles: false }));
+  for (const directory of [
+    ...watchDirectories(root, options),
+    ...exactParents,
+  ]) {
     let target = directory.path;
     let stat = optionalStat(target);
     while (!stat?.isDirectory()) {

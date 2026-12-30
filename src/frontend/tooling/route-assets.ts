@@ -1,7 +1,11 @@
-import * as esbuild from "esbuild";
+import type * as esbuild from "esbuild";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
-import { brotliCompressSync, gzipSync } from "node:zlib";
+import { physicalPath } from "../../lib/path-boundary.js";
+import {
+  measureAssetCompression,
+  type MeasureAssetCompression,
+} from "./size-report.js";
 import type {
   ResolvedVextFrontendConfig,
   VextFrontendManifest,
@@ -17,11 +21,17 @@ export interface BuildFrontendRouteAssetsOptions {
   manifest: VextFrontendManifest;
   metafile: esbuild.Metafile | undefined;
   registry: FrontendRenderRegistryResult;
+  dev?: {
+    targetEntry: string;
+    imports: ReadonlyMap<string, readonly string[]>;
+    borrowedSources: ReadonlyMap<string, string>;
+  };
 }
 
 export async function buildFrontendRouteAssets(
   options: BuildFrontendRouteAssetsOptions,
   readAsset: (file: string) => Buffer | Promise<Buffer> = readFile,
+  measure: MeasureAssetCompression = measureAssetCompression,
 ): Promise<VextFrontendRouteAssetsManifest> {
   const outputs = options.metafile?.outputs ?? {};
   const outputEntries = Object.entries(outputs);
@@ -55,6 +65,7 @@ export async function buildFrontendRouteAssets(
       buildRouteAssetsForPage({
         ...options,
         readAsset,
+        measure,
         outputEntries,
         assetByPath,
         browserEntryScripts,
@@ -69,6 +80,7 @@ export async function buildFrontendRouteAssets(
 async function buildRouteAssetsForPage(
   input: BuildFrontendRouteAssetsOptions & {
     readAsset: (file: string) => Buffer | Promise<Buffer>;
+    measure: MeasureAssetCompression;
     outputEntries: Array<[string, esbuild.Metafile["outputs"][string]]>;
     assetByPath: Map<string, VextFrontendManifestAsset>;
     browserEntryScripts: string[];
@@ -76,11 +88,12 @@ async function buildRouteAssetsForPage(
     page: FrontendRenderRegistryResult["pages"][number];
   },
 ): Promise<VextFrontendRouteInitialAssets> {
+  const layouts = input.dev
+    ? input.registry.layouts
+    : resolveLayoutChain(input.registry.layouts, input.page.id);
   const sourceFiles = [
     input.page.file,
-    ...resolveLayoutChain(input.registry.layouts, input.page.id).map(
-      (layout) => layout.file,
-    ),
+    ...layouts.map((layout) => layout.file),
     ...resolveDefaultLocaleFiles(input),
   ].filter((file): file is string => Boolean(file));
   const outputFiles = collectOutputsForSources(
@@ -97,7 +110,7 @@ async function buildRouteAssetsForPage(
     .map((file) => outputToManifestAsset(input.config, input.assetByPath, file))
     .filter((asset): asset is VextFrontendManifestAsset => Boolean(asset))
     .filter((asset) => asset.path.endsWith(".js"));
-  const routeScripts = routeClosureScripts
+  let routeScripts = routeClosureScripts
     .filter((asset) => !isBrowserEntrypoint(input.config, asset))
     .map((asset) => asset.path)
     .sort();
@@ -125,22 +138,51 @@ async function buildRouteAssetsForPage(
     )
     .map((asset) => asset.path)
     .sort();
-  const initialScripts = unique([
+  let initialScripts = unique([
     ...input.browserEntryScripts,
     ...browserEntryClosureScripts,
     ...routeClosureScripts.map((asset) => asset.path),
   ]);
+  if (input.dev) {
+    const { targetEntry, imports, borrowedSources } = input.dev;
+    const browserEntry = input.manifest.entrypoints[0];
+    const stack = [
+      targetEntry,
+      ...outputFiles.map((file) => outputToPublicPath(input.config, file)),
+      ...sourceFiles.flatMap((file) => {
+        const borrowed = borrowedSources.get(
+          physicalPath(path.resolve(input.rootDir, file)),
+        );
+        return borrowed ? [borrowed] : [];
+      }),
+    ];
+    if (browserEntry) stack.push(browserEntry);
+    const visited = new Set<string>();
+    while (stack.length) {
+      const asset = stack.pop()!;
+      if (visited.has(asset) || !input.assetByPath.has(asset)) continue;
+      visited.add(asset);
+      stack.push(...(imports.get(asset) ?? []));
+    }
+    initialScripts = [...visited].filter((asset) => asset.endsWith(".js"));
+    routeScripts = [
+      targetEntry,
+      ...initialScripts
+        .filter((asset) => asset !== browserEntry && asset !== targetEntry)
+        .sort(),
+    ];
+  }
   const jsSizes = await sumCompressedAssets(
     input.config,
     initialScripts,
     input.readAsset,
+    input.assetByPath,
+    input.measure,
   );
   return {
     page: input.page.id,
     routePath: input.page.routePath,
-    layouts: resolveLayoutChain(input.registry.layouts, input.page.id).map(
-      (layout) => layout.id,
-    ),
+    layouts: layouts.map((layout) => layout.id),
     locale:
       input.config.i18n.defaultLocale === "inherit"
         ? undefined
@@ -185,9 +227,17 @@ function collectOutputsForSources(
  * error fallbacks are emitted as entries too, but are not downloaded before a
  * navigation or render failure asks the browser for them.
  */
-function collectStaticOutputClosure(
+export function collectStaticOutputClosure(
   metafile: esbuild.Metafile | undefined,
   outputFiles: string[],
+): string[] {
+  return collectOutputClosure(metafile, outputFiles, false);
+}
+
+export function collectOutputClosure(
+  metafile: esbuild.Metafile | undefined,
+  outputFiles: string[],
+  includeDynamic: boolean,
 ): string[] {
   if (!metafile) return [];
   const visited = new Set<string>();
@@ -197,14 +247,36 @@ function collectStaticOutputClosure(
     if (!file || visited.has(file)) continue;
     visited.add(file);
     const output = metafile.outputs[file];
+    if (includeDynamic && output?.cssBundle) stack.push(output.cssBundle);
     for (const item of output?.imports ?? []) {
-      if (item.kind === "dynamic-import") continue;
+      if (!includeDynamic && item.kind === "dynamic-import") continue;
       if (metafile.outputs[item.path] && !visited.has(item.path)) {
         stack.push(item.path);
       }
     }
   }
   return [...visited];
+}
+
+export function collectBrowserStaticImports(
+  config: ResolvedVextFrontendConfig,
+  metafile: esbuild.Metafile,
+  files: Iterable<string>,
+): Map<string, readonly string[]> {
+  const edges = new Map<string, readonly string[]>();
+  for (const file of files) {
+    const output = metafile.outputs[file];
+    if (!output) continue;
+    edges.set(
+      outputToPublicPath(config, file),
+      output.imports
+        .filter(({ kind }) => kind !== "dynamic-import")
+        .map(({ path: target, external }) =>
+          external ? target : outputToPublicPath(config, target),
+        ),
+    );
+  }
+  return edges;
 }
 
 function outputToManifestAsset(
@@ -219,15 +291,20 @@ async function sumCompressedAssets(
   config: ResolvedVextFrontendConfig,
   assetPaths: string[],
   readAsset: (file: string) => Buffer | Promise<Buffer>,
+  assets: ReadonlyMap<string, VextFrontendManifestAsset>,
+  measure: MeasureAssetCompression,
 ): Promise<{ raw: number; gzip: number; brotli: number }> {
   let raw = 0;
   let gzip = 0;
   let brotli = 0;
   for (const assetPath of unique(assetPaths)) {
-    const content = await readAsset(publicAssetPathToFile(config, assetPath));
-    raw += content.byteLength;
-    gzip += gzipSync(content).byteLength;
-    brotli += brotliCompressSync(content).byteLength;
+    const size = await measure(
+      () => readAsset(publicAssetPathToFile(config, assetPath)),
+      assets.get(assetPath)?.sha256,
+    );
+    raw += size.raw;
+    gzip += size.gzip;
+    brotli += size.brotli;
   }
   return { raw, gzip, brotli };
 }

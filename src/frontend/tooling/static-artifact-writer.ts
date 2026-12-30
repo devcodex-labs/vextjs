@@ -153,7 +153,7 @@ async function createStaticRouteArtifacts(input: {
   }
 }
 
-function resolveStaticPage(
+export function resolveStaticPage(
   route: VextClientRouteContract,
   manifest: VextFrontendRenderManifest,
 ): string {

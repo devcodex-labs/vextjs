@@ -9,6 +9,7 @@ import {
 } from "../../tooling/typegen/index.js";
 import { runLocalTsc, type LocalTscResult } from "./local-tsc.js";
 import { logTypegenWarnings } from "./typegen-warnings.js";
+import { readDevPreflightFingerprint } from "../../lib/dev/watch-snapshot.js";
 
 export type TsDiagnosticsMode = "blocking" | "async" | "skip";
 
@@ -19,6 +20,7 @@ export interface DevPreflightOptions {
   tsDiagnosticsMode?: TsDiagnosticsMode;
   checks?: DevTypeChecks;
   logTypegenDetails?: boolean;
+  verifyInputStability?: boolean;
 }
 
 export interface DevPreflightResult {
@@ -27,6 +29,7 @@ export interface DevPreflightResult {
   tsOk: boolean;
   tsDiagnosticsPending?: boolean;
   tsDiagnosticsTask?: Promise<TsDiagnosticsResult>;
+  approvedInput?: string;
 }
 
 interface TsDiagnosticsResult {
@@ -172,13 +175,22 @@ export async function runDevPreflight(
     };
   }
 
+  const approvedInput = options.verifyInputStability
+    ? await readDevPreflightFingerprint(rootDir)
+    : undefined;
   const tsDiagnostics = await runTypeScriptDiagnostics(rootDir, factoryFiles);
   logTypeScriptDiagnostics(reason, tsDiagnostics, "blocking");
+  const stable =
+    !approvedInput ||
+    !tsDiagnostics.ok ||
+    approvedInput === (await readDevPreflightFingerprint(rootDir));
+  if (!stable) console.error(`[vext dev] inputs changed during ${reason}.`);
 
   return {
-    ok: typegenResult.ok && tsDiagnostics.ok,
+    ok: typegenResult.ok && tsDiagnostics.ok && stable,
     typegenOk: typegenResult.ok,
     tsOk: tsDiagnostics.ok,
+    ...(stable && tsDiagnostics.ok && approvedInput ? { approvedInput } : {}),
   };
 }
 
@@ -219,6 +231,19 @@ function logTypeScriptDiagnostics(
   if (diagnostics.formatted) {
     console.error(diagnostics.formatted);
   }
+}
+
+/** First materialization can discover an input outside the preflight watch layout. */
+export async function checkDevFrontendDependencies(
+  rootDir: string,
+): Promise<boolean> {
+  const diagnostics = await runTypeScriptDiagnostics(rootDir, []);
+  logTypeScriptDiagnostics(
+    "frontend dependency preflight",
+    diagnostics,
+    "blocking",
+  );
+  return diagnostics.ok;
 }
 
 function logTypegenResult(

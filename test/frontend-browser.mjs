@@ -15,6 +15,7 @@ import net from "node:net";
 import { chromium } from "playwright-core";
 import { bootstrap } from "../dist/lib/bootstrap.js";
 import { probeFrontendRouteAuth } from "./frontend-route-auth-browser.mjs";
+import { probeDevFrontendTargets } from "./frontend-dev-browser.mjs";
 
 const repository = fileURLToPath(new URL("../", import.meta.url));
 const root = await mkdtemp(path.join(tmpdir(), "vext-browser-consumer-"));
@@ -423,6 +424,13 @@ export default function Page(props) {
     case: "managed Session auth, HTML and navigation isolation, Vext Docs, and public prerender lifecycle",
     status: "PASS",
   });
+  observations.push(await probeDevFrontendTargets(browser, repository));
+  observations.push(
+    await probeDevFrontendTargets(browser, repository, "native", "reverse"),
+  );
+  observations.push(
+    await probeDevFrontendTargets(browser, repository, "native", "budget"),
+  );
   await writeFile(
     path.join(output, "results.json"),
     JSON.stringify(

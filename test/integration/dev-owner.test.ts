@@ -1,4 +1,4 @@
-import { spawn, type ChildProcess } from "node:child_process";
+import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { once } from "node:events";
 import { existsSync } from "node:fs";
 import {
@@ -31,8 +31,12 @@ async function port(requested = 0): Promise<number> {
   return address.port;
 }
 
-async function waitFor(assertion: () => Promise<void>, label: string) {
-  const deadline = Date.now() + 15_000;
+async function waitFor(
+  assertion: () => Promise<void>,
+  label: string,
+  timeout = 15_000,
+) {
+  const deadline = Date.now() + timeout;
   let last: unknown;
   while (Date.now() < deadline) {
     try {
@@ -46,9 +50,15 @@ async function waitFor(assertion: () => Promise<void>, label: string) {
   throw new Error(`${label}: ${String(last)}`);
 }
 
-function run(cli: string, root: string, args: string[]) {
+function run(
+  cli: string,
+  root: string,
+  args: string[],
+  env: NodeJS.ProcessEnv = process.env,
+) {
   const child = spawn(process.execPath, [cli, ...args], {
     cwd: root,
+    env,
     stdio: ["ignore", "pipe", "pipe"],
     windowsHide: true,
   });
@@ -73,6 +83,845 @@ async function stop(child: ChildProcess, completed: Promise<unknown>) {
 }
 
 describe("built CLI project ownership", () => {
+  it("withdraws only affected prerenders during rejected dev edits", async () => {
+    const root = await mkdtemp(path.join(tmpdir(), "vext-static-pending-"));
+    const selected = await port();
+    const base = `http://127.0.0.1:${selected}`;
+    const write = async (name: string, value: string) => {
+      const file = path.join(root, name);
+      await mkdir(path.dirname(file), { recursive: true });
+      await writeFile(file, value);
+    };
+    let server: ReturnType<typeof run> | undefined;
+    try {
+      await write("package.json", '{"name":"pending-static","type":"module"}');
+      await mkdir(path.join(root, "node_modules"));
+      for (const name of [
+        "vextjs",
+        "react",
+        "react-dom",
+        "react-refresh",
+        "typescript",
+      ]) {
+        await symlink(
+          name === "vextjs"
+            ? process.cwd()
+            : path.resolve("node_modules", name),
+          path.join(root, "node_modules", name),
+          "junction",
+        );
+      }
+      await write(
+        "tsconfig.json",
+        JSON.stringify({
+          compilerOptions: { skipLibCheck: true, strict: true, types: [] },
+          include: ["src/check.ts"],
+        }),
+      );
+      const goodTypes = "export const value: number = 1;";
+      await write("src/check.ts", goodTypes);
+      await write(
+        "src/config/default.js",
+        `export default {
+        adapter:"native",host:"127.0.0.1",port:${selected},middlewares:["identity"],
+        session:{enabled:true},auth:{middleware:"identity",routes:["/alpha"]},
+        frontend:{enabled:true,seo:{publicOrigin:"https://example.test",sitemap:{}}}
+      };`,
+      );
+      await write(
+        "src/middlewares/identity.js",
+        'import {auth,defineMiddleware} from "vextjs"; export default defineMiddleware(auth({source:"session", verify(subject){return {subject}}}));',
+      );
+      await write(
+        "src/frontend/pages/_document.html",
+        "<!doctype html><html><head>{vext.styles}</head><body>{vext.root}{vext.data}{vext.entry}</body></html>",
+      );
+      const page = (name: string) =>
+        `export default function Page(){return <p>${name}</p>}`;
+      await write("src/frontend/pages/alpha.jsx", page("Alpha example"));
+      await write("src/frontend/pages/normal.jsx", page("Normal example"));
+      const routes = (name: string, locked = false) =>
+        `import {defineRoutes} from "vextjs";
+        export default defineRoutes(app=>{app.get("/",${
+          locked
+            ? `{auth:true,frontend:{page:"${name}"}}`
+            : `{auth:false,frontend:{page:"${name}",mode:"static"}}`
+        },
+          (_req,res)=>res.render("${name}"));});`;
+      await write("src/routes/alpha.js", routes("alpha"));
+      await write("src/routes/normal.js", routes("normal"));
+      server = run(path.resolve("dist/cli/index.js"), root, [
+        "dev",
+        "--port-conflict",
+        "error",
+        "--poll",
+        "--poll-interval",
+        "75",
+        "--debounce",
+        "150",
+        "--strict-preflight",
+      ]);
+      await waitFor(
+        async () => expect(server!.output()).toMatch(/\[vext dev\] ready/u),
+        "ready",
+        35_000,
+      );
+      const manifest = JSON.parse(
+        await readFile(
+          path.join(root, ".vext/client/static-manifest.json"),
+          "utf8",
+        ),
+      );
+      const artifact = (page: string) =>
+        manifest.artifacts.find((item: { page: string }) => item.page === page);
+      const alpha = artifact("alpha");
+      const normal = artifact("normal");
+      const request = async (name: string) => {
+        const response = await fetch(base + "/" + name, {
+          headers: { accept: "application/json" },
+          signal: AbortSignal.timeout(10_000),
+        });
+        return { status: response.status, text: await response.text() };
+      };
+      const status = async (names: string[]) =>
+        Promise.all(names.map(async (name) => (await request(name)).status));
+      const alphaPaths = ["alpha", alpha.html, alpha.data];
+      const normalPaths = ["normal", normal.html, normal.data];
+      expect(await status(alphaPaths)).toEqual([200, 200, 200]);
+      expect(await status(normalPaths)).toEqual([200, 200, 200]);
+      expect((await request("sitemap.xml")).text).toContain("/alpha</loc>");
+      const checkWithdrawn = async (reason: string) => {
+        expect.soft(await status(alphaPaths), reason).toEqual([404, 404, 404]);
+        expect.soft(await status(normalPaths), reason).toEqual([200, 200, 200]);
+        expect
+          .soft((await request("sitemap.xml")).text, reason)
+          .not.toContain("/alpha</loc>");
+      };
+      await Promise.all([
+        write("src/check.ts", 'export const value: number = "bad";'),
+        rm(path.join(root, "src/frontend/pages/alpha.jsx")),
+      ]);
+      await waitFor(
+        async () => expect(server!.output()).toContain("TS2322"),
+        "strict preflight denial",
+      );
+      await checkWithdrawn("source deleted during strict preflight denial");
+      await Promise.all([
+        write("src/check.ts", goodTypes),
+        write("src/frontend/pages/alpha.jsx", page("Alpha restored")),
+      ]);
+      await waitFor(async () => {
+        const response = await request(alpha.html);
+        expect(response.status).toBe(200);
+        expect(response.text).toContain("Alpha restored");
+      }, "published repair");
+      await Promise.all([
+        write("src/routes/alpha.js", routes("alpha", true)),
+        write("src/frontend/pages/normal.jsx", "export default <invalid;"),
+      ]);
+      await waitFor(
+        async () =>
+          expect(server!.output()).toMatch(
+            /frontend rebuild failed|file change could not be applied/u,
+          ),
+        "frontend build denial",
+      );
+      await checkWithdrawn("route withdrawn during frontend build denial");
+      await write("src/frontend/pages/normal.jsx", page("Normal restored"));
+      await waitFor(
+        async () => expect(await status(alphaPaths)).toEqual([401, 404, 404]),
+        "protected route committed",
+      );
+      expect(await status(normalPaths)).toEqual([200, 200, 200]);
+      expect((await request("sitemap.xml")).text).toContain("/normal</loc>");
+      server.child.kill("SIGTERM");
+      expect(await server.completed).toBe(0);
+    } catch (error) {
+      throw new Error(server?.output() || "Fixture setup failed.", {
+        cause: error,
+      });
+    } finally {
+      if (server) await stop(server.child, server.completed);
+      await rm(root, { recursive: true, force: true });
+    }
+  }, 90_000);
+
+  it.each(["native", "hono", "fastify", "koa", "express"])(
+    "contains cold and warm render response failures with %s",
+    async (adapter) => {
+      const root = await mkdtemp(path.join(tmpdir(), "vext-dev-render-"));
+      const selected = await port();
+      const base = `http://127.0.0.1:${selected}`;
+      const write = async (name: string, value: string) => {
+        const file = path.join(root, name);
+        await mkdir(path.dirname(file), { recursive: true });
+        await writeFile(file, value);
+      };
+      let server: ReturnType<typeof run> | undefined;
+      try {
+        await write(
+          "package.json",
+          '{"name":"render-lifecycle","type":"module"}',
+        );
+        await mkdir(path.join(root, "node_modules"));
+        for (const name of ["vextjs", "react", "react-dom", "react-refresh"]) {
+          await symlink(
+            name === "vextjs"
+              ? process.cwd()
+              : path.resolve("node_modules", name),
+            path.join(root, "node_modules", name),
+            "junction",
+          );
+        }
+        await write(
+          "src/config/default.js",
+          `let writes = new Map();
+          export default {
+            adapter:${JSON.stringify(adapter)}, host:"127.0.0.1", port:${selected},
+            dev:{errorOverlay:{enabled:false}}, frontend:{enabled:true,render:{streaming:"auto"}}, middlewares:["short","after-next","after-headers"],
+            session:{enabled:true, store:{
+              get(id){return writes.get(id)??null},
+              set(id,value){if(value.probe==="reject") throw new Error("fixture commit failed"); writes.set(id,value)},
+              delete(id){writes.delete(id)}
+            }}
+          };`,
+        );
+        await write(
+          "src/frontend/pages/_document.html",
+          "<!doctype html><html><head>{vext.styles}</head><body>{vext.root}{vext.data}{vext.entry}</body></html>",
+        );
+        const page = `export default function Page({value,fail,nested,error}){
+          if(fail) throw new Error("fixture shell failed");
+          return <main>{value}{nested && <span>{nested.label}</span>}{error && <span>{error.message}</span>}</main>;
+        }`;
+        for (const name of [
+          "index",
+          "slow",
+          "short",
+          "error/default",
+          "buffered-html",
+          "buffered-json",
+          "error/probe-html",
+          "error/probe-json",
+        ])
+          await write(
+            `src/frontend/pages/${name}.jsx`,
+            page.replace("{value}", `{value??"${name}"}`),
+          );
+        await write(
+          "src/frontend/pages/late.jsx",
+          `import { Suspense } from "react";
+          export default function Page({disconnect}){
+            let ready=false;
+            const wait=new Promise(resolve=>setTimeout(()=>{ready=true;resolve()},disconnect?1500:250));
+            function Later(){if(!ready)throw wait;throw new Error("fixture after shell")}
+            return <main>visible-shell<Suspense fallback={<p>waiting</p>}><Later/></Suspense></main>;
+          }`,
+        );
+        await write(
+          "src/middlewares/short.js",
+          'import {defineMiddleware} from "vextjs"; export default defineMiddleware((_req,res)=>res.render("short",{value:"short-circuit"}));',
+        );
+        await write(
+          "src/middlewares/after-next.js",
+          'import {defineMiddleware} from "vextjs"; export default defineMiddleware(async (_req,res,next)=>{await next(); res.setHeader("X-After-Next","set"); res.render("short",{value:"after-next"})});',
+        );
+        await write(
+          "src/middlewares/after-headers.js",
+          'import {defineMiddleware} from "vextjs"; export default defineMiddleware(async (_req,res,next)=>{await next(); res.setHeader("x-after","middleware")});',
+        );
+        await write(
+          "src/routes/index.js",
+          `import {defineRoutes} from "vextjs";
+          let posts=0;
+          export default defineRoutes(app=>{
+            const hookCounts = new Map();
+            app.hooks.on("response:before", ({ headers, requestId }) => {
+              if (!Object.keys(headers).some(name => name.toLowerCase() === "x-header-order")) return;
+              const count = (hookCounts.get(requestId) ?? 0) + 1;
+              hookCounts.set(requestId, count);
+              const order = Object.entries(headers).find(([name])=>name.toLowerCase()==="x-header-order")?.[1];
+              return { headers: {"X-Header-Order": "hook", "X-After": "hook", "X-Hook-Input": order, "X-Invalid-Probe": "hook-good", "X-Hook-Count": String(count)} };
+            });
+            app.get("/saved", async(req,res)=>{
+              req.session.probe="saved-session";
+              await req.session.save();
+              const props={value:"saved-first"};
+              res.render("index",props);
+              props.value="changed-after-render";
+              res.text("duplicate");
+            });
+            app.get("/dirty", (req,res)=>{
+              req.session.probe="dirty-session";
+              res.render("index",{value:"dirty-must-not-stream"});
+            });
+            app.get("/cookie", (req,res)=>res.rawJson({value:req.session.probe}));
+            app.get("/commit-error", (req,res)=>{
+              req.session.probe="reject";
+              res.render("index",{value:"must-not-commit"}, {ssr:false});
+            });
+            app.get("/shell-error",{session:false}, (_req,res)=>res.render("index",{fail:true}));
+            app.get("/late",{session:false}, (_req,res)=>res.render("late"));
+            app.get("/disconnect",{session:false}, (_req,res)=>res.render("late",{disconnect:true}));
+            app.get("/timeout",{timeout:1,session:false}, (_req,res)=>res.render("slow",{value:"late-shell"}));
+            app.get("/caught",{session:false}, (_req,res)=>{
+              try {res.render("does-not-exist")} catch(error) {res.text("caught missing page",418)}
+            });
+            app.post("/once",{session:false},(_req,res)=>{posts++;res.render("index",{value:"post-once"});throw new Error("discard intent")});
+            app.get("/health",{session:false},(_req,res)=>res.rawJson({posts,pid:process.pid}));
+            ${["html", "json"]
+              .map(
+                (mode) => `
+              app.get("/headers-${mode}",{session:false,middlewares:["after-headers"]},(_req,res)=>{
+                res.setHeader("X-Before","before");
+                res.setHeader("X-Invalid-Probe","before-invalid");
+                const args={headers:{"X-Header-Order":"render","X-Before":"render","X-After":"render"},ssr:false};
+                res.render("buffered-${mode}",{value:"header-probe"},args);
+                res.setHeader("x-header-order","handler");
+                try { res.setHeader("X-Invalid-Probe","invalid\\nheader"); } catch {}
+                res.text("duplicate");
+              });
+              app.get("/error-${mode}",{session:false,middlewares:["after-headers"]},(req,res)=>{
+                const args={page:"error/probe-${mode}",props:{value:"error-before",nested:{label:"nested-before"}},headers:{"X-Header-Order":"error","X-After":"render"}};
+                const error = Object.assign(new Error("mutable-message-before"), {status:409});
+                if (req.query.numeric === "1") res.renderError(409,{...args,message:"numeric-before"});
+                else res.renderError(error,args);
+                error.message="mutable-message-after";
+                error.status=418;
+                args.page="error/default";
+                args.message="error-after";
+                args.props.value="error-after";
+                args.props.nested.label="nested-after";
+                args.headers["X-Header-Order"]="mutated";
+                res.setHeader("x-header-order","handler");
+              });
+            `,
+              )
+              .join("\n")}
+            app.get("/short",{session:false,middlewares:["short"]}, (_req,res)=>res.text("should-not-run"));
+            app.get("/after",{session:false,middlewares:["after-next"]}, ()=>{});
+          });`,
+        );
+        server = run(path.resolve("dist/cli/index.js"), root, [
+          "dev",
+          "--port-conflict",
+          "error",
+        ]);
+        await waitFor(
+          async () =>
+            expect(server!.output()).toMatch(/\[vext dev\] ready(?: on | \()/u),
+          "ready",
+          35_000,
+        );
+        const request = (route: string, init?: RequestInit) =>
+          fetch(base + route, { signal: AbortSignal.timeout(16_000), ...init });
+        const check = async (
+          route: string,
+          status: number,
+          body: string,
+          init?: RequestInit,
+        ) => {
+          const response = await request(route, init);
+          const text = await response.text();
+          expect(
+            response.status,
+            `${adapter} ${route} ${text.slice(0, 250)}\n${server!.output()}`,
+          ).toBe(status);
+          expect(text).toContain(body);
+          return { response, text };
+        };
+        const initial = await (await request("/health")).json();
+        for (const mode of ["html", "json"]) {
+          const headers: Record<string, string> =
+            mode === "html"
+              ? { accept: "text/html" }
+              : {
+                  accept: "application/vnd.vext.page+json;v=1",
+                  "vext-navigation": "1",
+                };
+          for (const temperature of ["cold", "warm"]) {
+            for (const [route, status, body] of [
+              ["/headers-" + mode, 200, "header-probe"],
+              ["/error-" + mode, 409, "error-before"],
+            ] as const) {
+              const observed = await request(route, { headers });
+              const text = await observed.text();
+              const context = [adapter, mode, temperature, route].join(" ");
+              expect.soft(observed.status, context).toBe(status);
+              expect
+                .soft(text, context)
+                .toContain(
+                  status === 409 && mode === "json"
+                    ? "mutable-message-before"
+                    : body,
+                );
+              expect.soft(text, context).not.toContain("error-after");
+              expect.soft(text, context).not.toContain("duplicate");
+              expect
+                .soft(observed.headers.get("x-header-order"), context)
+                .toBe("handler");
+              expect
+                .soft(observed.headers.get("x-after"), context)
+                .toBe("middleware");
+              expect
+                .soft(observed.headers.get("x-hook-count"), context)
+                .toBe("1");
+              expect
+                .soft(observed.headers.get("x-hook-input"), context)
+                .toBe(status === 200 ? "render" : "error");
+              if (status === 409) {
+                expect.soft(text, context).toContain("mutable-message-before");
+                expect
+                  .soft(text, context)
+                  .not.toContain("mutable-message-after");
+                expect
+                  .soft(text, context)
+                  .not.toContain("Error: mutable-message-before");
+              }
+              if (status === 200) {
+                expect
+                  .soft(observed.headers.get("x-invalid-probe"), context)
+                  .toBe("hook-good");
+                expect
+                  .soft(observed.headers.get("x-before"), context)
+                  .toBe("render");
+              }
+              if (status === 409 && mode === "html") {
+                expect
+                  .soft(text, context)
+                  .toContain('data-vext-page="error/probe-html"');
+                expect.soft(text, context).toContain("nested-before");
+                expect.soft(text, context).not.toContain("nested-after");
+              }
+            }
+          }
+          const numeric = await check(
+            "/error-" + mode + "?numeric=1",
+            409,
+            "numeric-before",
+            { headers },
+          );
+          expect(numeric.response.headers.get("x-header-order")).toBe(
+            "handler",
+          );
+        }
+        await check("/timeout", 504, "Request Timeout");
+        const saved = await check("/saved", 200, "saved-first");
+        expect(saved.text).not.toContain("changed-after-render");
+        expect(saved.text).not.toContain("duplicate");
+        expect(saved.response.headers.get("cache-control")).toContain(
+          "no-store",
+        );
+        const cookie = saved.response.headers.get("set-cookie")?.split(";")[0];
+        expect(cookie).toBeTruthy();
+        await check("/cookie", 200, "saved-session", {
+          headers: { cookie: cookie! },
+        });
+        await check("/dirty", 500, "Internal Server Error");
+        await check("/commit-error", 500, "Internal Server Error");
+        await check("/shell-error", 500, "error/default", {
+          headers: { accept: "text/html" },
+        });
+        const late = await request("/late");
+        expect(late.status).toBe(200);
+        const body = late.body!.getReader();
+        let shell = "";
+        try {
+          while (!shell.includes("visible-shell")) {
+            const part = await body.read();
+            if (part.done) break;
+            shell += Buffer.from(part.value).toString();
+          }
+          expect(shell).toContain("visible-shell");
+          await expect(
+            (async () => {
+              while (!(await body.read()).done) {
+                /* observe the broken stream */
+              }
+            })(),
+          ).rejects.toThrow();
+        } finally {
+          body.releaseLock();
+        }
+        await check("/caught", 418, "caught missing page");
+        await check("/short", 200, "short-circuit");
+        expect(
+          (await check("/after", 200, "after-next")).response.headers.get(
+            "x-after-next",
+          ),
+        ).toBe("set");
+        const disconnect = new AbortController();
+        const abandoned = await request("/disconnect", {
+          signal: disconnect.signal,
+        });
+        expect(abandoned.status).toBe(200);
+        disconnect.abort();
+        await check("/once", 500, "Internal Server Error", { method: "POST" });
+        expect(await (await request("/health")).json()).toEqual({
+          ...initial,
+          posts: 1,
+        });
+        server.child.kill("SIGTERM");
+        expect(await server.completed, server.output()).toBe(0);
+      } catch (error) {
+        throw new Error(server?.output() || "Application setup failed.", {
+          cause: error,
+        });
+      } finally {
+        if (server) await stop(server.child, server.completed);
+        await rm(root, { recursive: true, force: true });
+      }
+    },
+    75_000,
+  );
+
+  it.each(["native", "polling"])(
+    "observes exact lazy dependencies with %s watching",
+    async (mode) => {
+      const root = await mkdtemp(path.join(tmpdir(), "vext-dev-inputs-"));
+      const selected = await port();
+      const base = `http://127.0.0.1:${selected}`;
+      const write = async (name: string, value: string) => {
+        const file = path.join(root, name);
+        await mkdir(path.dirname(file), { recursive: true });
+        await writeFile(file, value);
+      };
+      let server: ReturnType<typeof run> | undefined;
+      try {
+        await write(
+          "package.json",
+          '{"name":"observed-inputs","type":"module"}',
+        );
+        await mkdir(path.join(root, "node_modules"));
+        for (const name of ["vextjs", "react", "react-dom", "react-refresh"]) {
+          await symlink(
+            name === "vextjs"
+              ? process.cwd()
+              : path.resolve("node_modules", name),
+            path.join(root, "node_modules", name),
+            "junction",
+          );
+        }
+        await write(
+          "src/config/default.js",
+          `export default {
+          adapter:"native", host:"127.0.0.1", port:${selected},
+          frontend:{ enabled:true, alias:{"@outside":"../../cells"} }
+        };`,
+        );
+        await write(
+          "src/routes/index.js",
+          `import {defineRoutes} from "vextjs";
+          import {common} from "../shared.js";
+          export default defineRoutes(app=>{
+            app.get("/", (_req,res)=>res.render("index"));
+            app.get("/b", (_req,res)=>res.render("b"));
+            app.get("/api", (_req,res)=>res.rawJson({common,pid:process.pid}));
+          });`,
+        );
+        await write("src/shared.js", 'export const common="initial-common";');
+        await write("cells/live.js", 'export const label="initial-cell";');
+        await write(
+          "src/frontend/pages/_document.html",
+          "<!doctype html><html><head>{vext.styles}</head><body>{vext.root}{vext.data}{vext.entry}</body></html>",
+        );
+        await write(
+          "src/frontend/pages/index.jsx",
+          `import { label } from "@outside/live";
+          import { common } from "../../shared.js";
+          export default function Page(){return <main>{label+" "+common}</main>}`,
+        );
+        await write(
+          "src/frontend/pages/b.jsx",
+          `import { label } from "@outside/fix/entry";
+          export default function Page(){return <main>{label}</main>}`,
+        );
+        server = run(
+          path.resolve("dist/cli/index.js"),
+          root,
+          [
+            "dev",
+            "--port-conflict",
+            "error",
+            ...(mode === "polling" ? ["--poll", "--poll-interval", "75"] : []),
+            "--debounce",
+            "120",
+          ],
+          { ...process.env, VEXT_DEV_POLL: mode === "native" ? "0" : "1" },
+        );
+        await waitFor(
+          async () =>
+            expect(server!.output()).toMatch(/\[vext dev\] ready(?: on | \()/u),
+          "ready",
+          35_000,
+        );
+        const request = (route: string) =>
+          fetch(base + route, { signal: AbortSignal.timeout(20_000) });
+        const html = async () => {
+          const response = await request("/");
+          expect(response.status).toBe(200);
+          return response.text();
+        };
+        const api = async () => (await request("/api")).json();
+        const pid = (await api()).pid;
+        expect(await html()).toContain("initial-cell initial-common");
+        await write("cells/swap.tmp", 'export const label="atomic-cell";');
+        await rename(
+          path.join(root, "cells/swap.tmp"),
+          path.join(root, "cells/live.js"),
+        );
+        await waitFor(
+          async () => expect(await html()).toContain("atomic-cell"),
+          "external atomic save",
+        );
+        await write("cells/live.ts", 'export const label="alias-preferred";');
+        await waitFor(
+          async () => expect(await html()).toContain("alias-preferred"),
+          "higher-priority alias",
+        );
+        await rm(path.join(root, "cells/live.ts"));
+        await waitFor(
+          async () => expect(await html()).toContain("atomic-cell"),
+          "alias fallback",
+        );
+        await write("src/shared.js", 'export const common="next-common";');
+        await waitFor(async () => {
+          expect(await html()).toContain("atomic-cell next-common");
+          expect(await api()).toEqual({ common: "next-common", pid });
+        }, "shared backend and frontend change");
+        const before = server.output().length;
+        await write(
+          "src/frontend/pages/unvisited.jsx",
+          "export default <invalid;",
+        );
+        await waitFor(
+          async () =>
+            expect(server!.output().slice(before)).toContain(
+              "frontend rebuilt",
+            ),
+          "unvisited page registration",
+        );
+        expect(await html()).toContain("atomic-cell next-common");
+        const failed = await request("/b");
+        expect(failed.status).toBe(500);
+        await failed.text();
+        await write(
+          "cells/fix/entry.js",
+          'export const label="repaired-missing-import";',
+        );
+        await waitFor(
+          async () => expect(server!.output()).toContain("cells/fix/entry.js"),
+          "missing dependency observed",
+        );
+        await waitFor(async () => {
+          const repaired = await request("/b");
+          expect(repaired.status).toBe(200);
+          expect(await repaired.text()).toContain("repaired-missing-import");
+        }, "approval and first successful render after a missing input");
+        await mkdir(path.join(root, "cells/moved"));
+        await rename(
+          path.join(root, "cells/fix/entry.js"),
+          path.join(root, "cells/moved/entry.js"),
+        );
+        await write(
+          "src/frontend/pages/b.jsx",
+          `import { label } from "@outside/moved/entry";
+          export default function Page(){return <main>{label}</main>}`,
+        );
+        await waitFor(async () => {
+          const moved = await request("/b");
+          expect(moved.status).toBe(200);
+          expect(await moved.text()).toContain("repaired-missing-import");
+        }, "cross-directory move");
+        await write(
+          "cells/moved/entry.js",
+          'export const label="changed-after-move";',
+        );
+        await waitFor(async () => {
+          const moved = await request("/b");
+          expect(moved.status).toBe(200);
+          expect(await moved.text()).toContain("changed-after-move");
+        }, "watching new dependency location");
+        expect(await api()).toEqual({ common: "next-common", pid });
+        server.child.kill("SIGTERM");
+        expect(await server.completed, server.output()).toBe(0);
+      } catch (error) {
+        throw new Error(server?.output() || "Application setup failed.", {
+          cause: error,
+        });
+      } finally {
+        if (server) await stop(server.child, server.completed);
+        await rm(root, { recursive: true, force: true });
+      }
+    },
+    85_000,
+  );
+
+  it.each(["ts", "js"])(
+    "prepares only requested pages in the default %s scaffold",
+    async (language) => {
+      const directory = await mkdtemp(path.join(tmpdir(), "vext-dev-pages-"));
+      const root = path.join(directory, "app");
+      const cli = path.resolve("dist/cli/index.js");
+      const selected = await port();
+      const base = `http://127.0.0.1:${selected}`;
+      const extension = language === "ts" ? "ts" : "js";
+      let server: ReturnType<typeof run> | undefined;
+      try {
+        const created = spawnSync(
+          process.execPath,
+          [
+            cli,
+            "create",
+            "app",
+            "--skip-install",
+            ...(language === "js" ? ["--js"] : []),
+          ],
+          { cwd: directory, encoding: "utf8", timeout: 15_000 },
+        );
+        expect(created.status, created.stdout + created.stderr).toBe(0);
+        await mkdir(path.join(root, "node_modules"));
+        for (const name of [
+          "vextjs",
+          "typescript",
+          "react",
+          "react-dom",
+          "react-refresh",
+          "@types",
+        ]) {
+          await symlink(
+            name === "vextjs"
+              ? process.cwd()
+              : path.resolve("node_modules", name),
+            path.join(root, "node_modules", name),
+            "junction",
+          );
+        }
+        const write = (file: string, text: string) =>
+          writeFile(path.join(root, file), text);
+        await write(
+          `src/routes/cells.${extension}`,
+          `
+          import { defineRoutes } from "vextjs";
+          export default defineRoutes(app => {
+            app.get("/b", (req, res) => res.render("visited", { marker: req.headers["x-probe"] }));
+          });
+        `,
+        );
+        const pageExt = language === "ts" ? "tsx" : "jsx";
+        await write(
+          `src/frontend/pages/visited.${pageExt}`,
+          `export default function B({ marker }${language === "ts" ? ": { marker?: string }" : ""}){return <p>visited-probe-b {marker}</p>}`,
+        );
+        await write(
+          `src/frontend/pages/unvisited.${pageExt}`,
+          "export default function C(){return <p>unvisited-probe-c</p>}",
+        );
+        server = run(cli, root, [
+          "dev",
+          "--host",
+          "127.0.0.1",
+          "--port",
+          String(selected),
+          "--port-conflict",
+          "error",
+        ]);
+        await waitFor(
+          async () => {
+            expect(server!.output()).toMatch(/\[vext dev\] ready(?: on | \()/);
+          },
+          "initial Ready",
+          30_000,
+        );
+        const request = async (
+          pathname: string,
+          marker?: string,
+          cancellation?: AbortSignal,
+        ) => {
+          const timeout = AbortSignal.timeout(20_000);
+          const result = await fetch(base + pathname, {
+            signal: cancellation
+              ? AbortSignal.any([timeout, cancellation])
+              : timeout,
+            ...(marker ? { headers: { "x-probe": marker } } : {}),
+          });
+          const body = await result.text();
+          expect(result.status, body.slice(0, 1200)).toBe(200);
+          return body;
+        };
+        const manifest = async () =>
+          JSON.parse(
+            await readFile(
+              path.join(root, ".vext/client/render-manifest.json"),
+              "utf8",
+            ),
+          ) as { routeAssets?: { routes: { page: string }[] } };
+        const targets = async () =>
+          (await manifest()).routeAssets?.routes
+            .map((route) => route.page)
+            .sort();
+        await request("/api/health");
+        expect(await targets()).toEqual([]);
+
+        expect(await request("/")).toContain("Vext");
+        expect(await targets()).toEqual(["index"]);
+        const cancellations = Array.from(
+          { length: language === "js" ? 20 : 1 },
+          () => new AbortController(),
+        );
+        const visitors = Promise.allSettled(
+          cancellations.map((controller, index) =>
+            request("/cells/b", `visitor-${index}-marker`, controller.signal),
+          ),
+        );
+        const cancel =
+          language === "js"
+            ? setTimeout(() => {
+                for (const controller of cancellations.slice(0, 3))
+                  controller.abort();
+              }, 100)
+            : undefined;
+        const responses = await Promise.all([visitors, request("/api/health")])
+          .then(([results]) => results)
+          .finally(() => clearTimeout(cancel));
+        for (const [index, response] of responses.entries()) {
+          if (language === "js" && index < 3) {
+            expect(response.status).toBe("rejected");
+            if (response.status === "rejected")
+              expect(response.reason.name).toBe("AbortError");
+          } else {
+            expect(response.status).toBe("fulfilled");
+            if (response.status === "fulfilled") {
+              expect(response.value).toContain("visited-probe-b");
+              expect(response.value).toContain(`visitor-${index}-marker`);
+            }
+          }
+        }
+        expect(
+          server.output().match(/prepared frontend target visited /gu),
+        ).toHaveLength(1);
+        expect(await targets()).toEqual(["index", "visited"]);
+        const published = await readFile(
+          path.join(root, ".vext/client/render-manifest.json"),
+          "utf8",
+        );
+        expect(await request("/?again=1")).toContain("Vext");
+        expect(
+          await readFile(
+            path.join(root, ".vext/client/render-manifest.json"),
+            "utf8",
+          ),
+        ).toBe(published);
+        server.child.kill("SIGTERM");
+        expect(await server.completed).toBe(0);
+      } finally {
+        if (server) await stop(server.child, server.completed);
+        await rm(directory, { recursive: true, force: true });
+      }
+    },
+    45_000,
+  );
+
   it("flushes a startup diagnostic to a delayed stderr reader", async () => {
     const root = await mkdtemp(path.join(tmpdir(), "vext-cli-startup-error-"));
     let child: ChildProcess | undefined;
@@ -555,6 +1404,7 @@ ${noSourceMaps ? "  process.setSourceMapsEnabled(false);\n" : ""}  check();
           "node_modules",
           "src/config",
           "src/frontend/pages",
+          "src/plugins",
           "src/routes",
         ])
           await mkdir(file(dir), { recursive: true });
@@ -572,6 +1422,16 @@ ${noSourceMaps ? "  process.setSourceMapsEnabled(false);\n" : ""}  check();
           );
         }
         await writeFile(file("src/frontend/main.ts"), "document.title='SSE';");
+        await writeFile(
+          file("src/plugins/close-proof.js"),
+          `import {definePlugin} from "vextjs";
+          import {appendFile} from "node:fs/promises";
+          export default definePlugin({name:"close-proof", setup(app){
+            app.hooks.on("app:close", async ({phase}) => {
+              if (phase === "after") await appendFile(${JSON.stringify(file("closed-workers.txt"))}, process.pid + "\\n");
+            });
+          }});`,
+        );
         await writeFile(
           file("src/frontend/pages/_document.html"),
           "<html><body>{vext.root}{vext.data}{vext.entry}</body></html>",
@@ -650,8 +1510,21 @@ ${noSourceMaps ? "  process.setSourceMapsEnabled(false);\n" : ""}  check();
 
         const beforeShutdown = await subscribe();
         const shutdownResult = Promise.allSettled([beforeShutdown.text()]);
+        const slow = await new Promise<import("node:http").IncomingMessage>(
+          (resolve, reject) => {
+            get(base + "/__vext/dev/events", { agent: false }, (response) => {
+              response.pause();
+              resolve(response);
+            }).once("error", reject);
+          },
+        );
+        expect(slow.statusCode).toBe(200);
         server.child.kill("SIGTERM");
-        expect(await server.completed, server.output()).toBe(0);
+        try {
+          expect(await server.completed, server.output()).toBe(0);
+        } finally {
+          slow.destroy();
+        }
         expect(
           [...(await restartResult), ...(await shutdownResult)],
           server.output(),
@@ -659,6 +1532,12 @@ ${noSourceMaps ? "  process.setSourceMapsEnabled(false);\n" : ""}  check();
           { status: "fulfilled", value: "retry: 500\n\n" },
           { status: "fulfilled", value: "retry: 500\n\n" },
         ]);
+        expect(
+          (await readFile(file("closed-workers.txt"), "utf8"))
+            .trim()
+            .split("\n")
+            .map(Number),
+        ).toEqual([first.pid, (after as { pid: number }).pid]);
         await expect(
           fetch(base + "/health", { signal: AbortSignal.timeout(2000) }),
         ).rejects.toThrow();
@@ -1026,6 +1905,14 @@ ${noSourceMaps ? "  process.setSourceMapsEnabled(false);\n" : ""}  check();
           expect((await health()).pid).not.toBe(first.pid);
           await shutdown(server);
           return;
+        }
+        if (!ts) {
+          // The timed edit assertions below exercise a previously visited page.
+          const firstPage = await fetch(base + "/app/", {
+            signal: AbortSignal.timeout(20_000),
+          });
+          expect(firstPage.status).toBe(200);
+          expect(await firstPage.text()).toContain("first-view");
         }
         await save(1);
         await waitFor(

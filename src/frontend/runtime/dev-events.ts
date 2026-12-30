@@ -1,6 +1,18 @@
 import { PassThrough } from "node:stream";
 import type { VextMiddleware } from "../../types/middleware.js";
 
+export interface DevBrowserTargetVersion {
+  page: string;
+  layouts: string[];
+  assets: string[];
+  templateVersion?: string;
+  removed?: boolean;
+}
+
+function targetKey({ page, layouts }: DevBrowserTargetVersion): string {
+  return JSON.stringify([page, layouts]);
+}
+
 export interface VextFrontendDevEvent {
   type: "frontend:built" | "frontend:error" | "render:reload";
   action?: "fast-refresh" | "style" | "reload" | "prompt" | "auto" | "off";
@@ -10,6 +22,9 @@ export interface VextFrontendDevEvent {
   files?: string[];
   message?: string;
   replay?: boolean;
+  targets?: DevBrowserTargetVersion[];
+  sequence?: number;
+  snapshot?: boolean;
 }
 
 export interface VextFrontendDevEventBus {
@@ -29,10 +44,16 @@ function formatDevEventFrame(event: VextFrontendDevEvent): string {
   return `event: vext\ndata: ${JSON.stringify(event)}\n\n`;
 }
 
-export function createFrontendDevEventBus(): VextFrontendDevEventBus {
+export function createFrontendDevEventBus(
+  currentTargets?: () => DevBrowserTargetVersion[],
+  currentBuild?: () => string,
+): VextFrontendDevEventBus {
   const clients = new Set<PassThrough>();
   let closed = false;
   let replayableEvent: VextFrontendDevEvent | undefined;
+  let sequence = 0;
+  const targetErrors = new Map<string, VextFrontendDevEvent>();
+  const publishTimers = new Set<ReturnType<typeof setTimeout>>();
   const replayDelaysMs = [25, 150, 500];
   const publishRetryDelaysMs = [50, 200];
 
@@ -73,6 +94,26 @@ export function createFrontendDevEventBus(): VextFrontendDevEventBus {
       .stream(stream, "text/event-stream; charset=utf-8");
 
     stream.write("retry: 500\n\n");
+    const targets = currentTargets?.();
+    if (!closed && targets) {
+      stream.write(
+        formatDevEventFrame({
+          type: "frontend:built",
+          targets,
+          replay: true,
+          sequence,
+          snapshot: true,
+          buildId: currentBuild?.(),
+        }),
+      );
+      for (const target of targets) {
+        const error = targetErrors.get(targetKey(target));
+        if (error)
+          stream.write(
+            formatDevEventFrame({ ...error, replay: true, sequence }),
+          );
+      }
+    }
     // A request already in the HTTP pipeline can arrive during shutdown.
     if (closed) stream.end();
   };
@@ -86,12 +127,14 @@ export function createFrontendDevEventBus(): VextFrontendDevEventBus {
       return;
     }
     for (const delayMs of publishRetryDelaysMs) {
-      setTimeout(() => {
+      const timer = setTimeout(() => {
+        publishTimers.delete(timer);
         const retryFrame = formatDevEventFrame({ ...event, replay: true });
         for (const client of clients) {
           client.write(retryFrame);
         }
       }, delayMs);
+      publishTimers.add(timer);
     }
   };
 
@@ -99,7 +142,22 @@ export function createFrontendDevEventBus(): VextFrontendDevEventBus {
     middleware,
     publish(event) {
       if (closed) return;
-      if (shouldReplayEvent(event)) {
+      const targets = event.targets;
+      if (targets && currentTargets) {
+        event = { ...event, sequence: ++sequence };
+        const active = new Set(currentTargets().map(targetKey));
+        for (const key of targetErrors.keys()) {
+          if (!active.has(key)) targetErrors.delete(key);
+        }
+        for (const target of targets) {
+          const key = targetKey(target);
+          if (event.type === "frontend:error" && active.has(key)) {
+            targetErrors.set(key, { ...event, targets: [target] });
+          } else {
+            targetErrors.delete(key);
+          }
+        }
+      } else if (shouldReplayEvent(event)) {
         replayableEvent = event;
       }
       publishFrame(event);
@@ -107,6 +165,9 @@ export function createFrontendDevEventBus(): VextFrontendDevEventBus {
     close() {
       closed = true;
       replayableEvent = undefined;
+      targetErrors.clear();
+      for (const timer of publishTimers) clearTimeout(timer);
+      publishTimers.clear();
       for (const client of clients) {
         client.end();
       }

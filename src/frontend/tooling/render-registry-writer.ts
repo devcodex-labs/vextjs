@@ -26,6 +26,7 @@ export interface WriteFrontendRenderRegistryOptions {
 export interface FrontendRenderRegistryResult {
   generatedDir: string;
   browserEntryPath: string;
+  targetEntryPath?: string;
   serverEntryPath: string;
   runtimePath: string;
   registryPath: string;
@@ -38,14 +39,14 @@ export interface FrontendRenderRegistryResult {
   warnings: string[];
 }
 
-export async function createFrontendRenderRegistryArtifacts(
-  options: WriteFrontendRenderRegistryOptions,
-): Promise<{
-  result: FrontendRenderRegistryResult;
-  files: ArtifactCandidate[];
-}> {
-  const generatedDir = resolveGeneratedDir(options.rootDir, options.config);
+export type FrontendRegistryEntries = Pick<
+  FrontendRenderRegistryResult,
+  "pages" | "layouts" | "errorPages" | "locales"
+>;
 
+export async function scanFrontendRegistry(
+  options: Pick<WriteFrontendRenderRegistryOptions, "rootDir" | "config">,
+): Promise<FrontendRegistryEntries> {
   const [pages, layouts, errorPages, locales] = await Promise.all([
     scanPages(options.rootDir, options.config),
     scanLayouts(options.rootDir, options.config),
@@ -54,10 +55,29 @@ export async function createFrontendRenderRegistryArtifacts(
       ? scanLocales(options.rootDir, options.config)
       : Promise.resolve([]),
   ]);
+  return { pages, layouts, errorPages, locales };
+}
+
+export async function createFrontendRenderRegistryArtifacts(
+  options: WriteFrontendRenderRegistryOptions,
+  entries?: FrontendRegistryEntries,
+  outputDirectory = resolveGeneratedDir(options.rootDir, options.config),
+  devTarget = false,
+  reuseStyles = false,
+): Promise<{
+  result: FrontendRenderRegistryResult;
+  files: ArtifactCandidate[];
+}> {
+  const generatedDir = outputDirectory;
+
+  const registryInput = entries ?? (await scanFrontendRegistry(options));
 
   const registryPath = path.join(generatedDir, "page-registry.ts");
   const runtimePath = path.join(generatedDir, "vext-runtime.tsx");
   const browserEntryPath = path.join(generatedDir, "browser-entry.tsx");
+  const targetEntryPath = devTarget
+    ? path.join(generatedDir, "target-entry.ts")
+    : undefined;
   const vendorEntryPath =
     options.config.build.vendorChunks.enabled &&
     options.config.build.vendorChunks.packages.length > 0
@@ -67,14 +87,16 @@ export async function createFrontendRenderRegistryArtifacts(
         )
       : undefined;
   const serverEntryPath = path.join(generatedDir, "server-renderer.ts");
-  const jscssArtifacts = await createJscssArtifacts({
-    rootDir: options.rootDir,
-    generatedDir,
-    config: options.config,
-    signal: options.signal,
-  });
+  const jscssArtifacts = reuseStyles
+    ? { artifacts: [], result: { files: [], cssText: "", cssPath: undefined } }
+    : await createJscssArtifacts({
+        rootDir: options.rootDir,
+        generatedDir,
+        config: options.config,
+        signal: options.signal,
+        captureInputs: devTarget,
+      });
   const jscss = jscssArtifacts.result;
-  const registryInput = { pages, layouts, errorPages, locales };
 
   const files: ArtifactCandidate[] = [
     ...jscssArtifacts.artifacts,
@@ -89,6 +111,7 @@ export async function createFrontendRenderRegistryArtifacts(
         options.rootDir,
         registryInput,
         jscss.cssPath,
+        devTarget,
       ),
     },
     {
@@ -102,6 +125,17 @@ export async function createFrontendRenderRegistryArtifacts(
       ),
     },
   ];
+  if (targetEntryPath) {
+    files.push({
+      path: targetEntryPath,
+      contents: `${renderModuleLoaders(generatedDir, options.rootDir, registryInput)}
+export const vextDevTarget = {
+  pageModules, layoutModules, errorPageModules, localeModules,
+  layouts: ${JSON.stringify(registryInput.layouts)},
+};
+`,
+    });
+  }
   if (vendorEntryPath) {
     files.push({
       path: vendorEntryPath,
@@ -116,15 +150,13 @@ export async function createFrontendRenderRegistryArtifacts(
     result: {
       generatedDir,
       browserEntryPath,
+      targetEntryPath,
       serverEntryPath,
       vendorEntryPath,
       runtimePath,
       registryPath,
       jscss,
-      pages,
-      layouts,
-      errorPages,
-      locales,
+      ...registryInput,
       warnings: [
         ...(options.config.adapter?.resolveBuildOptions
           ? [
@@ -405,6 +437,7 @@ function renderBrowserEntryModule(
     locales: VextFrontendLocaleRegistryEntry[];
   },
   jscssCssPath: string | undefined,
+  devTarget = false,
 ): string {
   const useDevEvents = mode === "development" && config.dev.hot;
   const useFastRefresh =
@@ -425,7 +458,16 @@ function renderBrowserEntryModule(
         )};`,
     )
     .join("\n");
-  const moduleLoaders = renderModuleLoaders(generatedDir, rootDir, input);
+  const moduleLoaders = devTarget
+    ? `const pageModules = {}, layoutModules = {}, errorPageModules = {}, localeModules = {};
+async function loadVextDevTarget(assets) {
+  const entry = assets?.find((asset) => /(?:^|\\/)target-entry-[^/]+\\.js(?:[?#]|$)/.test(asset));
+  if (!entry) throw new Error("[vext dev] Missing browser target entry.");
+  const url = new URL(entry, location.origin);
+  if (url.origin !== location.origin) throw new Error("[vext dev] Cross-origin browser target.");
+  return (await import(url.href)).vextDevTarget;
+}`
+    : renderModuleLoaders(generatedDir, rootDir, input);
   const devImport = useFastRefresh
     ? 'import * as RefreshRuntime from "react-refresh/runtime";\n'
     : "";
@@ -462,13 +504,15 @@ async function mountVextBrowser(root) {
   const payload = dataScript?.textContent ? JSON.parse(dataScript.textContent) : {};
   const initialEnvelope = createInitialVextEnvelope(payload);
   let rootController;
-  configureVextBrowserRuntime({
+  ${devTarget ? "const developmentNavigation = {};" : ""}
+  const navigation = configureVextBrowserRuntime({
     buildId: payload.buildId ?? "",
     contractDigest: payload.contractDigest ?? payload.buildId ?? "",
     initialEnvelope,
-    async render(envelope) {
+    ${devTarget ? '[Symbol.for("vextjs.dev.navigation")]: developmentNavigation,' : ""}
+    async render(envelope${devTarget ? ", isCurrent" : ""}) {
       if (envelope.result.kind !== "page") return;
-      applyVextNavigationHead(envelope.result.head ?? {});
+      ${devTarget ? "" : "applyVextNavigationHead(envelope.result.head ?? {});"}
       const options = {
         ...(payload.options ?? {}),
         locale: envelope.result.locale ?? payload.options?.locale,
@@ -479,8 +523,17 @@ async function mountVextBrowser(root) {
       const nextTree = createElement(
         VextHydrationBoundary,
         { root },
-        await createVextTree(envelope.result.page, envelope.result.props ?? {}, options),
+        await createVextTree(envelope.result.page, envelope.result.props ?? {}, options${devTarget ? ", await loadVextDevTarget(envelope.result.assets)" : ""}),
       );
+      ${devTarget ? "if (!isCurrent()) return; applyVextNavigationHead(envelope.result.head ?? {});" : ""}
+${
+  devTarget
+    ? `      const styles = new Set(envelope.result.assets.map(asset => new URL(asset, location.origin).href));
+      for (const link of document.querySelectorAll("link[data-vext-style], link[data-vext-route-asset]")) {
+        if (!styles.has(link.href)) link.remove();
+      }`
+    : ""
+}
       rootController.render(nextTree);
       root.dataset.vextPage = envelope.result.page;
       if (${JSON.stringify(config.i18n.htmlLang)} && options.locale) document.documentElement.lang = options.locale;
@@ -501,9 +554,97 @@ async function mountVextBrowser(root) {
   const tree = createElement(
     VextHydrationBoundary,
     { root },
-    await createVextTree(payload.page, payload.props ?? {}, payload.options ?? {}),
+    await createVextTree(payload.page, payload.props ?? {}, payload.options ?? {}${devTarget ? ", await loadVextDevTarget(payload.assets)" : ""}),
   );
   markVextHydrationStart(root);
+${
+  devTarget && useDevEvents
+    ? `
+  const targetIdentity = (value) => JSON.stringify([value.page, value.layouts ?? []]);
+  const assetIdentity = (assets) => JSON.stringify([...(assets ?? [])].sort());
+  const versions = new Map([[targetIdentity(payload), assetIdentity(payload.assets)]]);
+  const sequences = new Map();
+  let pendingNavigation;
+  let documentUpdate;
+  let reloadingDocument = false;
+  const navigating = () => ["loading", "submitting"].includes(navigation.getSnapshot().phase);
+  const readCurrent = () => JSON.parse(dataScript?.textContent || "{}");
+  __vextDev.matchesTarget = (event) => {
+    const key = targetIdentity(readCurrent());
+    if (!event.targets.some(target => key === targetIdentity(target))) return false;
+    const previous = sequences.get(key);
+    if (previous && (event.sequence < previous.sequence ||
+      (event.sequence === previous.sequence && previous.error))) return false;
+    sequences.set(key, { sequence: event.sequence, error: true });
+    return true;
+  };
+  __vextDev.updateTargets = async (event) => {
+    if (event.buildId && event.buildId !== payload.buildId) { window.location.reload(); return; }
+    const current = readCurrent();
+    const currentKey = targetIdentity(current);
+    const changed = new Set();
+    let refreshCurrent = false;
+    const targets = [...event.targets];
+    if (event.snapshot) {
+      const active = new Set(targets.map(targetIdentity));
+      for (const key of versions.keys()) {
+        if (active.has(key)) continue;
+        const [page, layouts] = JSON.parse(key);
+        targets.push({ page, layouts, removed: true });
+      }
+    }
+    for (const target of targets) {
+      const key = targetIdentity(target);
+      const previous = sequences.get(key);
+      if (previous && event.sequence <= previous.sequence) continue;
+      sequences.set(key, { sequence: event.sequence, error: false });
+      if (target.removed) {
+        versions.delete(key);
+        changed.add(target.page);
+        if (key === currentKey) refreshCurrent = true;
+        continue;
+      }
+      if (target.templateVersion && (!documentUpdate || event.sequence > documentUpdate.sequence)) {
+        documentUpdate = { version: target.templateVersion, sequence: event.sequence };
+      }
+      const version = assetIdentity(target.assets);
+      if (versions.get(key) !== version) {
+        versions.set(key, version);
+        changed.add(target.page);
+      }
+      if (key !== currentKey) continue;
+      ${config.dev.overlay ? "clearVextDevErrorOverlay();" : ""}
+      refreshCurrent = version !== assetIdentity(current.assets);
+    }
+    if (changed.size) developmentNavigation.invalidatePages?.(changed);
+    const documentOutdated = () => documentUpdate && documentUpdate.version !== payload.devTemplateVersion;
+    if (!refreshCurrent && !documentOutdated()) return;
+    const sequence = sequences.get(currentKey)?.sequence;
+    while (navigating()) {
+      pendingNavigation ??= new Promise(resolve => {
+        const unsubscribe = navigation.subscribe(() => {
+          if (navigating()) return;
+          unsubscribe();
+          pendingNavigation = undefined;
+          resolve();
+        });
+      });
+      await pendingNavigation;
+    }
+    if (reloadingDocument) return;
+    if (documentOutdated()) {
+      reloadingDocument = true;
+      window.location.reload();
+      return;
+    }
+    if (!refreshCurrent || sequences.get(currentKey)?.sequence !== sequence || targetIdentity(readCurrent()) !== currentKey) return;
+    if (event.action === "reload") { window.location.reload(); return; }
+    await navigation.revalidate({ routeId: current.routeId });
+    if (sequences.get(currentKey)?.sequence !== sequence || targetIdentity(readCurrent()) !== currentKey) return;
+    ${useFastRefresh ? "if (event.action !== 'style') RefreshRuntime.performReactRefresh();" : ""}
+  };`
+    : ""
+}
   ${mountCall}
   root.dataset.vextPageCount = String(registry.pages.length);
 }
@@ -676,7 +817,8 @@ export function renderPageStream(request = {}, lifecycle = {}) {
     },
     onShellError(error) {
       lifecycle.onShellError?.(error);
-      stream.destroy(error);
+      // The error callback owns failures before the stream is handed off.
+      stream.destroy();
     },
     onError(error) {
       lifecycle.onError?.(error);
@@ -776,6 +918,7 @@ function showVextRenderRefreshPrompt() {
     root?: ReturnType<typeof hydrateRoot>;
     connected?: boolean;
     source?: EventSource;
+    updateTargets?: (event: unknown) => Promise<void>;
   };${refreshGlobal}
 };
 
@@ -808,6 +951,10 @@ function connectVextDevEvents() {
 
 async function handleVextDevEvent(payload) {
   if (payload.type === "frontend:built") {
+    if (Array.isArray(payload.targets)) {
+      await __vextDev.updateTargets?.(payload);
+      return;
+    }
 ${clearOverlayHandler}
     updateVextStyleLinks(payload.styles ?? [], payload.buildId);
     if (payload.action === "style") return;
@@ -818,6 +965,7 @@ ${refreshHandler}
   }
 
   if (payload.type === "frontend:error") {
+    if (Array.isArray(payload.targets) && !__vextDev.matchesTarget?.(payload)) return;
     console.error("[vext dev] frontend rebuild failed:", payload.message);
 ${frontendErrorOverlayHandler}
     return;
@@ -1074,10 +1222,11 @@ function renderSharedBrowserRendererHelpers(
 ): string {
   return `const clientLoad = ${JSON.stringify(clientLoad)};
 
-async function createVextTree(page, props, options) {
+async function createVextTree(page, props, options, modules = { pageModules, errorPageModules, layoutModules, localeModules, layouts: registry.layouts }) {
+  const { pageModules, errorPageModules, layoutModules, localeModules, layouts } = modules;
   const Page = await readComponent(pageModules[page] ?? errorPageModules[page], page);
   let tree = createElement(Page, props);
-  for (const layout of resolveLayoutChain(page, options.layout).reverse()) {
+  for (const layout of resolveLayoutChain(page, options.layout, layouts).reverse()) {
     const Layout = await readComponent(layoutModules[layout.id], layout.id);
     const data =
       options.layoutData?.[layout.id] ??
@@ -1087,7 +1236,7 @@ async function createVextTree(page, props, options) {
   }
   return createElement(
     VextRenderProvider,
-    { context: await resolveI18nContext(options) },
+    { context: await resolveI18nContext(options, localeModules) },
     tree,
   );
 }
@@ -1101,17 +1250,17 @@ async function readComponent(loader, id) {
   return component;
 }
 
-function resolveLayoutChain(page, layoutOption) {
+function resolveLayoutChain(page, layoutOption, layouts) {
   if (layoutOption === false) return [];
   if (typeof layoutOption === "string") {
-    return registry.layouts.filter((layout) => layout.id === layoutOption);
+    return layouts.filter((layout) => layout.id === layoutOption);
   }
   if (Array.isArray(layoutOption)) {
     const requested = new Set(layoutOption);
-    return registry.layouts.filter((layout) => requested.has(layout.id));
+    return layouts.filter((layout) => requested.has(layout.id));
   }
   const pageDirectory = page.includes("/") ? page.slice(0, page.lastIndexOf("/")) : "";
-  return registry.layouts
+  return layouts
     .filter((layout) => {
       const directory = layout.directory ?? "";
       return (
@@ -1123,13 +1272,13 @@ function resolveLayoutChain(page, layoutOption) {
     .sort((a, b) => (a.directory ?? "").length - (b.directory ?? "").length);
 }
 
-async function resolveI18nContext(options) {
+async function resolveI18nContext(options, localeModules) {
   const defaultLocale = ${JSON.stringify(defaultLocale)};
   const locale = (options.locale !== "inherit" ? options.locale : undefined) ?? (defaultLocale !== "inherit" ? defaultLocale : undefined) ?? Object.keys(localeModules)[0] ?? "";
   if (clientLoad === "all") {
     const allMessages = {};
     for (const [itemLocale, loader] of Object.entries(localeModules)) {
-      const loaded = await readLocaleMessages(itemLocale);
+      const loaded = await readLocaleMessages(localeModules, itemLocale);
       allMessages[itemLocale] = loaded.messages;
     }
     const messages =
@@ -1139,13 +1288,13 @@ async function resolveI18nContext(options) {
       {};
     return { locale, messages, allMessages };
   }
-  const loaded = await readLocaleMessages(locale, defaultLocale);
+  const loaded = await readLocaleMessages(localeModules, locale, defaultLocale);
   const messages = options.messages ?? loaded.messages;
   const allMessages = loaded.locale ? { [loaded.locale]: messages } : {};
   return { locale: loaded.locale || locale, messages, allMessages };
 }
 
-async function readLocaleMessages(locale, fallbackLocale) {
+async function readLocaleMessages(localeModules, locale, fallbackLocale) {
   const sources =
     localeModules[locale] ??
     (fallbackLocale ? localeModules[fallbackLocale] : undefined);

@@ -3,9 +3,16 @@ import type {
   VextResponseKind,
 } from "../types/hooks.js";
 import type { VextResponse } from "../types/response.js";
-import type { VextHeaders } from "../types/headers.js";
+import type { VextHeaders, VextHeaderValue } from "../types/headers.js";
 import { isInternalHooks } from "./hooks.js";
-import { cloneHeaders, getHeader, mergeHeaders, setHeader } from "./headers.js";
+import {
+  appendHeader,
+  cloneHeaders,
+  findHeaderName,
+  getHeader,
+  mergeHeaders,
+  setHeader,
+} from "./headers.js";
 import { fireRequestCloseHandlers } from "./request-close.js";
 
 export interface ResponseSendState {
@@ -46,6 +53,125 @@ const privateResponseCache = new WeakMap<
   VextResponse,
   PrivateResponseCacheHeaders
 >();
+
+type DeferredHeader = {
+  headers: VextHeaders;
+  name: string;
+  previous: VextHeaderValue | undefined;
+  appendedCookies?: string[];
+};
+const deferredHeaderWrites = new WeakMap<
+  VextResponse,
+  Map<string, DeferredHeader>
+>();
+const lateSendHeaders = new WeakMap<
+  VextResponse,
+  (headers: VextHeaders) => void
+>();
+
+export function setResponseHeader(
+  res: VextResponse,
+  headers: VextHeaders,
+  name: string,
+  value: VextHeaderValue,
+): void {
+  writeResponseHeader(res, headers, name, value, false);
+}
+
+export function appendResponseCookie(
+  res: VextResponse,
+  headers: VextHeaders,
+  cookie: string,
+): void {
+  writeResponseHeader(res, headers, "Set-Cookie", cookie, true);
+}
+
+function writeResponseHeader(
+  res: VextResponse,
+  headers: VextHeaders,
+  name: string,
+  value: VextHeaderValue,
+  appendCookie: boolean,
+): void {
+  const changes = deferredHeaderWrites.get(res);
+  const key = name.toLowerCase();
+  const write = changes?.get(key);
+  const existing =
+    changes && !write ? findHeaderName(headers, name) : undefined;
+  const previous = existing === undefined ? undefined : headers[existing];
+  if (appendCookie) appendHeader(headers, name, String(value));
+  else setHeader(headers, name, value);
+  if (!changes) return;
+
+  // Record successful writes only. A replacement discards all earlier appends.
+  if (write) {
+    if (appendCookie) write.appendedCookies?.push(String(value));
+    else write.appendedCookies = undefined;
+  } else {
+    changes.set(key, {
+      headers,
+      name: existing ?? name,
+      previous,
+      appendedCookies: appendCookie ? [String(value)] : undefined,
+    });
+  }
+}
+
+/** Run buffered send with the call-point headers, then apply later setters. */
+export function deferResponseHeaders(res: VextResponse) {
+  const changes = new Map<string, DeferredHeader>();
+  const externalHeaders = new Set<string>();
+  deferredHeaderWrites.set(res, changes);
+  const cancel = () => {
+    if (deferredHeaderWrites.get(res) === changes)
+      deferredHeaderWrites.delete(res);
+  };
+  return {
+    cancel,
+    recordExternal(name: string) {
+      const key = name.toLowerCase();
+      if (!changes.has(key)) externalHeaders.add(key);
+    },
+    send<T>(send: (external?: ReadonlySet<string>) => T): T {
+      cancel();
+      // Custom adapters may manage their own immediately writable header buffer.
+      const external = externalHeaders.size ? externalHeaders : undefined;
+      if (!changes.size) return send(external);
+      const late: VextHeaders = {};
+      for (const { headers, name, previous } of changes.values()) {
+        const value = getHeader(headers, name);
+        if (value !== undefined) setHeader(late, name, value);
+        if (previous === undefined) {
+          const current = findHeaderName(headers, name);
+          if (current !== undefined) delete headers[current];
+        } else setHeader(headers, name, previous);
+      }
+      lateSendHeaders.set(res, (headers) => {
+        for (const { name, appendedCookies } of changes.values()) {
+          if (appendedCookies) {
+            for (const cookie of appendedCookies)
+              appendHeader(headers, name, cookie);
+          } else {
+            const value = getHeader(late, name);
+            if (value !== undefined) setHeader(headers, name, value);
+          }
+        }
+      });
+      try {
+        return send(external);
+      } catch (error) {
+        // A failed render can still reach the ordinary error sender.
+        for (const { headers, name } of changes.values()) {
+          const value = getHeader(late, name);
+          if (value !== undefined) setHeader(headers, name, value);
+        }
+        throw error;
+      } finally {
+        lateSendHeaders.delete(res);
+      }
+    },
+  };
+}
 
 /** Seal managed cache responses on the wire and preserve the origin policy for storage. */
 export function protectResponseCacheHeaders(
@@ -96,6 +222,12 @@ export function beginResponseSend(
 
   if (patch?.headers) {
     mergeHeaders(nextHeaders, patch.headers);
+  }
+
+  const late = lateSendHeaders.get(res);
+  if (late) {
+    lateSendHeaders.delete(res);
+    late(nextHeaders);
   }
 
   const privacy = privateResponseCache.get(res);

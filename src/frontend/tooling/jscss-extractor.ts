@@ -1,4 +1,4 @@
-import * as esbuild from "esbuild";
+import type * as esbuild from "esbuild";
 import { existsSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -16,10 +16,12 @@ export interface ExtractJscssOptions {
   generatedDir: string;
   config: ResolvedVextFrontendConfig;
   signal?: AbortSignal;
+  captureInputs?: boolean;
 }
 
 export interface ExtractJscssResult {
   files: string[];
+  inputs?: string[];
   cssPath?: string;
   cssText: string;
 }
@@ -62,7 +64,8 @@ export async function createJscssArtifacts(
   ];
   draft.add(artifacts[0]!);
   try {
-    const built = await esbuild.build({
+    const { build } = await import("esbuild");
+    const built = await build({
       entryPoints: [entryPath],
       outfile: bundlePath,
       bundle: true,
@@ -71,6 +74,7 @@ export async function createJscssArtifacts(
       target: "node20",
       logLevel: "silent",
       write: false,
+      metafile: options.captureInputs ?? false,
       define: createJscssBuildDefines(options.config),
       banner: { js: logicalModuleMetaBanner(bundlePath) },
       plugins: [
@@ -96,13 +100,27 @@ export async function createJscssArtifacts(
     );
     artifacts.push({ path: bundlePath, contents: bundle.contents });
     artifacts.push({ path: cssPath, contents: cssText ? `${cssText}\n` : "" });
-    return { result: { files, cssPath, cssText }, artifacts };
+    return {
+      result: {
+        files,
+        cssPath,
+        cssText,
+        ...(built.metafile
+          ? {
+              inputs: Object.keys(built.metafile.inputs).map((file) =>
+                path.resolve(file),
+              ),
+            }
+          : {}),
+      },
+      artifacts,
+    };
   } finally {
     draft.close();
   }
 }
 
-async function scanJscssFiles(
+export async function scanJscssFiles(
   config: ResolvedVextFrontendConfig,
 ): Promise<string[]> {
   if (!existsSync(config.root)) return [];
