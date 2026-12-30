@@ -904,6 +904,8 @@ The generated requestBody schema will contain:
 
 ### File upload routing (multipart/form-data)
 
+Open **Try it out → Body** in Vext Docs, select `multipart/form-data`, fill in the ordinary fields and select a file. Use `type: string` and `format: binary` for a file. Arrays with binary `items` allow multiple files under the same field name. **Send** blocks the request if a required field is missing. The browser supplies the multipart boundary and ignores a manually entered Content-Type. Restoring upload history restores ordinary fields only. Select the files again.
+
 Use `RouteOptions.multipart.files` to declare the file upload route, and the generator automatically outputs `multipart/form-data` requestBody.
 
 ```typescript

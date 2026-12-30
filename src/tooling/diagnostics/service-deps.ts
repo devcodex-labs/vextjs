@@ -4,6 +4,8 @@ import { SourceViewError } from "../source-view/types.js";
 import { normalizeSourcePath } from "../source-view/policy.js";
 import {
   collectServiceDependencies,
+  dependencyWarning,
+  type DependencyIssue,
   findServiceDependencyCycles,
 } from "../../lib/service-dependencies.js";
 import {
@@ -20,6 +22,7 @@ export interface ServiceDependencyDiagnostic {
   sourceFile: string;
   serviceKey?: string;
   relatedKeys?: string[];
+  reason?: DependencyIssue["reason"];
 }
 
 export interface ServiceDependencyReport {
@@ -46,6 +49,7 @@ export function analyzeIndexedServiceDependencies(
   const graph = new Map<string, Set<string>>();
   const incompleteFiles: string[] = [];
 
+  const diagnostics: ServiceDependencyDiagnostic[] = [];
   const modules = new StaticModuleGraph(index.source.view);
   for (const entry of index.serviceEntries) {
     const sourcePath = normalizeSourcePath(
@@ -61,9 +65,14 @@ export function analyzeIndexedServiceDependencies(
           ".",
       );
     }
+    // The warning is also returned through MCP. Use the sealed view's path.
+    let location = sourcePath;
+    let text = source;
     let resolved: Parameters<typeof collectServiceDependencies>[4];
     try {
       const expression = modules.exported(index.source.rootId, sourcePath);
+      location = expression.module.path;
+      text = expression.module.source;
       resolved = {
         program: expression.module.program,
         definition: expression.node,
@@ -79,17 +88,17 @@ export function analyzeIndexedServiceDependencies(
       resolved,
     );
     graph.set(entry.serviceKey, collected.dependencies);
-    if (collected.incomplete) incompleteFiles.push(entry.filePath);
+    if (collected.incomplete) {
+      incompleteFiles.push(entry.filePath);
+      diagnostics.push({
+        level: "warn",
+        sourceFile: entry.filePath,
+        serviceKey: entry.serviceKey,
+        reason: collected.issue?.reason,
+        message: dependencyWarning(location, text, collected.issue),
+      });
+    }
   }
-
-  const diagnostics: ServiceDependencyDiagnostic[] = [];
-  for (const sourceFile of incompleteFiles)
-    diagnostics.push({
-      level: "warn",
-      sourceFile,
-      message:
-        "Service dependency analysis is incomplete: app injection or service access could not be resolved statically.",
-    });
   detectCycles(graph, diagnostics, index.serviceEntries);
 
   if (diagnostics.length === 0 && index.serviceEntries.length > 0) {

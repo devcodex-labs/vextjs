@@ -130,8 +130,11 @@ export function createTypegenDrafts(
   const serviceDeps = analyzeIndexedServiceDependencies(index);
   const incompletePlugins = index.appExtensionIncompleteFiles ?? [];
   const incomplete = [...serviceDeps.incompleteFiles, ...incompletePlugins];
-  for (const file of serviceDeps.incompleteFiles)
-    warnings.push(`Static projection is incomplete: ${file}`);
+  // The human CLI prints the detailed service diagnostic once. Keep the
+  // ordered projection warnings in the machine-readable result.
+  if (!projectionWarnings)
+    for (const file of serviceDeps.incompleteFiles)
+      warnings.push(`Static projection is incomplete: ${file}`);
   for (const filePath of incompletePlugins) {
     const reasons = index.appExtensionProjectionReasons?.get(filePath);
     if (reasons) {

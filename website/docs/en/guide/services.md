@@ -302,6 +302,8 @@ export default class OrderService {
 ::::warning avoid circular dependencies
 `service-loader` and `vext doctor` share a bounded static dependency graph. A detected cycle between `ServiceA` and `ServiceB` fails startup. The first constructor parameter of the default export is the injected application, regardless of its name. Direct instance assignments, TypeScript parameter properties, and traceable local aliases are supported, including static string access to namespaced services.
 
+The analyzer follows parameter bindings in same-file helpers with a single simple return. For example, `readScene(this.app, name)` adds no service dependency when it returns `app.remoteConfig.storage.scenes[name]`. Returning `app.services.storage.read(name)` records an edge to `storage`. Detected cycles block startup and builds. Unknown callbacks, dynamic service keys and unresolved cross-file calls still produce an incomplete analysis warning. Check the reported location and consider passing only the required configuration or a specific service.
+
 Comments, strings, and unrelated local objects do not create dependencies. Dynamic service names, reassignment, inheritance, and untraceable origins report incomplete analysis. The runtime precheck warns and Doctor retains that incomplete status. A static graph does not prove that every runtime path is cycle-free, and analysis does not execute business code to fill its gaps.
 
 **✅ Recommended** — Defer access until the method runs:

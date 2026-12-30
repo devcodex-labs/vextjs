@@ -448,6 +448,12 @@ async function runDevCommand(
         language: project.language,
         reason,
         verifyInputStability: options.strictPreflight,
+        onServiceIssues(issues) {
+          // Bound the optional presentation hint, never the analysis itself.
+          const encoded = JSON.stringify(issues);
+          restarterEnv.VEXT_DEV_SERVICE_ISSUES =
+            Buffer.byteLength(encoded) <= 8192 ? encoded : "[]";
+        },
         tsDiagnosticsMode: options.strictPreflight
           ? "blocking"
           : pendingFileEvent

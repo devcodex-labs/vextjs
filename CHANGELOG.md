@@ -12,6 +12,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.5.1] - 2026-12-30
+
+- Test multipart file uploads in Vext Docs with file pickers and form fields.
+- Detect Service dependencies through resolvable same-module helpers, including
+  dependency cycles. Report unresolved access once per command with its source
+  location and reason.
+- See the [2.5.1 release notes](./changelogs/v2.5.1.md).
+
 ## [2.5.0] - 2026-12-30
 
 - Compile pages and layouts on demand in development with the generated entry
@@ -182,7 +190,8 @@ change list, migration checklist, reliability fixes, and release qualification.
 - [Contributing Guide](./CONTRIBUTING.md)
 - [Detailed Changelogs](./changelogs/)
 
-[Unreleased]: https://github.com/devcodex-labs/vextjs/compare/v2.5.0...HEAD
+[Unreleased]: https://github.com/devcodex-labs/vextjs/compare/v2.5.1...HEAD
+[2.5.1]: https://github.com/devcodex-labs/vextjs/compare/v2.5.0...v2.5.1
 [2.5.0]: https://github.com/devcodex-labs/vextjs/compare/v2.4.0...v2.5.0
 [2.4.0]: https://github.com/devcodex-labs/vextjs/compare/v2.3.0...v2.4.0
 [2.2.4]: https://github.com/devcodex-labs/vextjs/compare/v2.2.3...v2.2.4

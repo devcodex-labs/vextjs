@@ -16,6 +16,7 @@ import { chromium } from "playwright-core";
 import { bootstrap } from "../dist/lib/bootstrap.js";
 import { probeFrontendRouteAuth } from "./frontend-route-auth-browser.mjs";
 import { probeDevFrontendTargets } from "./frontend-dev-browser.mjs";
+import { writeUploadFixture, probeDocsUpload } from "./docs-upload-browser.mjs";
 
 const repository = fileURLToPath(new URL("../", import.meta.url));
 const root = await mkdtemp(path.join(tmpdir(), "vext-browser-consumer-"));
@@ -149,6 +150,7 @@ export default function Page(props) {
     "src/scheduled/dynamic.mjs",
     `import {defineJob} from "vextjs"; const chooseName=()=>"runtime-name"; export default defineJob({name:chooseName(),cron:"* * * * *",enabled:false,handler(){}});`,
   );
+  await writeUploadFixture(write);
   const build = spawnSync(
     process.execPath,
     [path.join(repository, "dist/cli/index.js"), "build"],
@@ -416,6 +418,7 @@ export default function Page(props) {
     await page.screenshot({ path: path.join(output, "docs-jobs.png") });
     await page.close();
   }
+  observations.push(await probeDocsUpload(browser, base));
   await runtime.serverHandle.close();
   await runtime.internals.shutdown(undefined, { skipExit: true });
   runtime = undefined;

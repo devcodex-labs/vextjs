@@ -3162,6 +3162,57 @@ export const VEXT_DOCS_APP_JS: string = `
     return { element: wrapper, activate };
   };
 
+  const createMultipartEditor = (entry, panel, restored) => {
+    const schema = resolveSchema(entry && entry.schema) || {};
+    const required = new Set(Array.isArray(schema.required) ? schema.required : []);
+    const fields = [];
+    const unsupported = [];
+    const binary = (item) => item && item.type === "string" && item.format === "binary";
+    for (const [name, property] of Object.entries(schema.properties || {})) {
+      const multiple = property && property.type === "array" && binary(property.items);
+      const file = binary(property) || multiple;
+      if (!file && (!property || !["string", "integer", "number", "boolean"].includes(property.type))) {
+        unsupported.push(name);
+        continue;
+      }
+      const input = document.createElement("input");
+      input.type = file ? "file" : "text";
+      input.name = name;
+      input.required = required.has(name);
+      if (multiple) input.multiple = true;
+      if (!file) {
+        const saved = restored && Object.prototype.hasOwnProperty.call(restored, name) ? restored[name] : undefined;
+        input.value = typeof saved === "string" ? saved : String(property.default ?? "");
+        input.placeholder = String(property.example ?? property.type);
+      }
+      panel.appendChild(wrapControl(name + (input.required ? " (required)" : ""), input));
+      fields.push(input);
+    }
+    const note = document.createElement("p");
+    note.textContent = "The browser sets the multipart boundary. Reselect files after restoring history.";
+    if (unsupported.length) note.textContent += " Unsupported fields: " + unsupported.join(", ");
+    panel.appendChild(note);
+    return {
+      snapshot: () => Object.fromEntries(fields.filter(input => input.type !== "file").map(input => [input.name, input.value])),
+      body(validate) {
+        if (!fields.length || Array.from(required).some(name => !fields.some(input => input.name === name))) {
+          throw new Error("Cannot encode this multipart schema. Use a client that supports its required fields.");
+        }
+        const data = new FormData();
+        for (const input of fields) {
+          const file = input.type === "file";
+          if (validate && input.required && (file ? !input.files.length : !input.value.trim())) {
+            throw new Error("Required field: " + input.name);
+          }
+          if (file) {
+            for (const item of input.files) data.append(input.name, item);
+          } else if (input.value !== "") data.append(input.name, input.value);
+        }
+        return data;
+      },
+    };
+  };
+
   const createTryItOut = (method, path, operation) => {
     const methodName = method.toUpperCase();
     const operationKey = methodName + " " + path;
@@ -3245,6 +3296,24 @@ export const VEXT_DOCS_APP_JS: string = `
 
     let bodyInput = null;
     let contentTypeInput = null;
+    let multipart = null;
+    const bodyDrafts = new Map();
+    const bodyEditor = document.createElement("div");
+    bodyEditor.className = "vext-docs-tryout-panel-grid";
+    const renderBody = (draft) => {
+      clear(bodyEditor);
+      const type = contentTypeInput.value;
+      bodyInput = null;
+      multipart = null;
+      if (bodyMediaType(type) === "multipart/form-data") {
+        multipart = createMultipartEditor(operation.requestBody.content[type], bodyEditor, draft);
+      } else {
+        bodyInput = document.createElement("textarea");
+        bodyInput.placeholder = buildBodyPlaceholder(operation, type);
+        bodyInput.value = typeof draft === "string" ? draft : bodyInput.placeholder;
+        bodyEditor.appendChild(wrapControl("Request body", bodyInput));
+      }
+    };
     const bodyPanel = document.createElement("div");
     bodyPanel.className = "vext-docs-tryout-panel-grid";
     if (!["get", "head"].includes(method.toLowerCase())) {
@@ -3257,10 +3326,8 @@ export const VEXT_DOCS_APP_JS: string = `
         contentTypeInput.appendChild(option);
       }
       bodyPanel.appendChild(wrapControl("Content type", contentTypeInput));
-      bodyInput = document.createElement("textarea");
-      bodyInput.placeholder = buildBodyPlaceholder(operation, contentTypeInput.value);
-      bodyInput.value = bodyInput.placeholder;
-      bodyPanel.appendChild(wrapControl("Request body", bodyInput));
+      bodyPanel.appendChild(bodyEditor);
+      renderBody();
     } else {
       const emptyBody = document.createElement("p");
       emptyBody.className = "vext-docs-kv-empty";
@@ -3337,7 +3404,7 @@ export const VEXT_DOCS_APP_JS: string = `
     grid.appendChild(tabs.element);
     grid.appendChild(actions);
 
-    const collectRequest = () => {
+    const collectRequest = (validate = false) => {
       const auth = buildAuthParts(operation);
       const queryParts = collectQueryParts(queryEditor.values(), queryEditor.rawInput.value, auth.query);
       const serverUrl = serverSelect.value === CUSTOM_SERVER_VALUE
@@ -3351,9 +3418,10 @@ export const VEXT_DOCS_APP_JS: string = `
       const headers = { ...auth.headers, ...manualHeaders };
       const contentType = contentTypeInput ? contentTypeInput.value : getRequestBodyContentType(operation);
       if (bodyInput && !supportedBodyType(contentType)) throw new Error("This console does not encode " + contentType + ". Use a client that supports this media type; no request was sent.");
-      const body = bodyInput ? bodyInput.value : "";
+      const body = multipart ? multipart.body(validate) : bodyInput ? bodyInput.value : "";
       let autoContentTypeHeader = false;
-      if (body && !headers["content-type"]) {
+      if (multipart) delete headers["content-type"];
+      else if (body && !headers["content-type"]) {
         headers["content-type"] = contentType;
         autoContentTypeHeader = true;
       }
@@ -3380,7 +3448,7 @@ export const VEXT_DOCS_APP_JS: string = `
       queryRaw: queryEditor.rawInput.value,
       headerRows: headersEditor.snapshot(),
       headerRaw: headersEditor.rawInput.value,
-      body: bodyInput ? bodyInput.value : "",
+      body: multipart ? multipart.snapshot() : bodyInput ? bodyInput.value : "",
       contentType: contentTypeInput ? contentTypeInput.value : "",
     });
 
@@ -3400,7 +3468,10 @@ export const VEXT_DOCS_APP_JS: string = `
       headersEditor.restore(snapshot.headerRows || []);
       headersEditor.rawInput.value = snapshot.headerRaw || "";
       if (contentTypeInput && Array.from(contentTypeInput.options).some(option => option.value === snapshot.contentType)) contentTypeInput.value = snapshot.contentType;
-      if (bodyInput) bodyInput.value = snapshot.body || "";
+      if (contentTypeInput) {
+        previousType = contentTypeInput.value;
+        renderBody(snapshot.body);
+      }
       renderCustomServer();
       renderServerVariables();
       updateConsole();
@@ -3486,17 +3557,15 @@ export const VEXT_DOCS_APP_JS: string = `
     for (const input of pathInputs) bindUpdate(input);
     queryEditor.onChange = updateConsole;
     headersEditor.onChange = updateConsole;
-    if (bodyInput) bindUpdate(bodyInput);
+    bindUpdate(bodyEditor);
     // 监听绑定面板自身，切换操作移除DOM后即可回收，不在document保留旧面板闭包。
     details.addEventListener(AUTH_CHANGE_EVENT, updateConsole);
+    let previousType = contentTypeInput && contentTypeInput.value;
     if (contentTypeInput) {
-      const bodyDrafts = new Map();
-      let previousType = contentTypeInput.value;
       contentTypeInput.addEventListener("change", () => {
-        bodyDrafts.set(previousType, bodyInput.value);
+        bodyDrafts.set(previousType, multipart ? multipart.snapshot() : bodyInput.value);
         previousType = contentTypeInput.value;
-        bodyInput.placeholder = buildBodyPlaceholder(operation, previousType);
-        bodyInput.value = bodyDrafts.has(previousType) ? bodyDrafts.get(previousType) : bodyInput.placeholder;
+        renderBody(bodyDrafts.get(previousType));
         updateConsole();
       });
     }
@@ -3505,12 +3574,16 @@ export const VEXT_DOCS_APP_JS: string = `
       button.disabled = true;
       status.textContent = "Sending...";
       const hookDiagnostics = [];
+      const snapshot = collectSnapshot();
+      const upload = Boolean(multipart);
       try {
         const request = await applyBeforeRequestHook(
-          collectRequest(),
+          collectRequest(true),
           { method: methodName, path, operation },
           hookDiagnostics,
         );
+        // Hooks and manual headers must not override the browser-generated boundary.
+        if (request.body instanceof FormData) delete request.headers["content-type"];
         const init = { method: request.method, headers: request.headers };
         if (request.body) init.body = request.body;
         const startedAt = performance.now();
@@ -3550,8 +3623,8 @@ export const VEXT_DOCS_APP_JS: string = `
           status: response.status,
           elapsed,
           time: new Date().toISOString(),
-          bodySummary: summarizeBody(responseText),
-          input: collectSnapshot(),
+          bodySummary: upload ? "" : summarizeBody(responseText),
+          input: snapshot,
         });
         history.render();
         renderResponseResult();
@@ -3591,8 +3664,8 @@ export const VEXT_DOCS_APP_JS: string = `
           status: "ERR",
           elapsed: 0,
           time: new Date().toISOString(),
-          bodySummary: message,
-          input: collectSnapshot(),
+          bodySummary: upload ? "" : message,
+          input: snapshot,
         });
         history.render();
         renderResponseResult();
@@ -3998,10 +4071,14 @@ export const VEXT_DOCS_APP_JS: string = `
     return note;
   };
 
-  const cloneRequest = (request) => ({
-    ...request,
-    headers: { ...(request.headers || {}) },
-  });
+  const cloneRequest = (request) => {
+    const copy = { ...request, headers: { ...(request.headers || {}) } };
+    if (request.body instanceof FormData) {
+      copy.body = new FormData();
+      for (const [name, value] of request.body) copy.body.append(name, value);
+    }
+    return copy;
+  };
 
   const applyHookRequestPatch = (request, patch) => {
     if (!patch || typeof patch !== "object") return request;
@@ -4009,7 +4086,7 @@ export const VEXT_DOCS_APP_JS: string = `
     if (typeof patch.method === "string") next.method = patch.method.toUpperCase();
     if (typeof patch.target === "string") next.target = patch.target;
     if (typeof patch.displayUrl === "string") next.displayUrl = patch.displayUrl;
-    if (typeof patch.body === "string") next.body = patch.body;
+    if (typeof patch.body === "string" && !(request.body instanceof FormData)) next.body = patch.body;
     if (patch.headers && typeof patch.headers === "object") {
       next.headers = {
         ...next.headers,
@@ -4349,6 +4426,18 @@ export const VEXT_DOCS_APP_JS: string = `
     blocks.browserFetch.textContent = createBrowserFetchSample(request);
     blocks.nodeFetch.textContent = createNodeFetchSample(request);
     blocks.axios.textContent = createAxiosSample(request);
+    if (request.body instanceof FormData) {
+      const lines = ["const form = new FormData();"];
+      let index = 0;
+      for (const [name, value] of request.body) {
+        const part = typeof value === "string" ? JSON.stringify(value) : "files[" + index++ + "]";
+        lines.push("form.append(" + JSON.stringify(name) + ", " + part + ");");
+      }
+      if (index) lines.unshift("// Supply the selected File objects in files[].");
+      for (const block of [blocks.browserFetch, blocks.nodeFetch, blocks.axios]) {
+        block.textContent = lines.join("\\n") + "\\n" + block.textContent;
+      }
+    }
     if (hasTryItOutHookConfig()) {
       const note = "\\n\\n// Note: a browser-side Vext Docs request hook may modify the runtime request.";
       blocks.browserFetch.textContent += note;
@@ -4362,6 +4451,7 @@ export const VEXT_DOCS_APP_JS: string = `
 
   const bodyExpression = (body, contentType) => {
     if (!body) return "";
+    if (body instanceof FormData) return "form";
     if (!isJsonBodyType(contentType)) return JSON.stringify(body);
     try {
       return "JSON.stringify(" + jsonLiteral(JSON.parse(body)) + ")";
@@ -4375,7 +4465,12 @@ export const VEXT_DOCS_APP_JS: string = `
     for (const [key, value] of Object.entries(request.headers || {})) {
       lines.push("-H " + JSON.stringify(key + ": " + value));
     }
-    if (request.body) lines.push("--data-raw " + JSON.stringify(request.body));
+    if (request.body instanceof FormData) {
+      for (const [name, value] of request.body) {
+        const textPart = typeof value === "string";
+        lines.push((textPart ? "--form-string " : "-F ") + JSON.stringify(name + "=" + (textPart ? value : "@/path/to/file")));
+      }
+    } else if (request.body) lines.push("--data-raw " + JSON.stringify(request.body));
     return lines.join(" \\\\\\n  ");
   };
 
@@ -4407,7 +4502,8 @@ export const VEXT_DOCS_APP_JS: string = `
     if (Object.keys(request.headers || {}).length > 0) {
       lines.push("  headers: " + indentMultiline(jsonLiteral(request.headers), 2) + ",");
     }
-    if (request.body) {
+    if (request.body instanceof FormData) lines.push("  data: form,");
+    else if (request.body) {
       try {
         lines.push("  data: " + indentMultiline(jsonLiteral(isJsonBodyType(request.headers["content-type"]) ? JSON.parse(request.body) : request.body), 2) + ",");
       } catch {

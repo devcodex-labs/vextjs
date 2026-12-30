@@ -888,6 +888,8 @@ app.post(
 
 ### 文件上传路由（multipart/form-data）
 
+在 Vext Docs 中打开 **Try it out → Body**，选择 `multipart/form-data`，填写普通字段并选择文件。文件字段使用 `type: string`、`format: binary`。当数组的 `items` 是 binary 字段时，可以选择多个文件，它们用同一字段名发送。缺少必填字段时，**Send** 不会发出请求。浏览器自动生成含 boundary 的请求头，手动填写的 Content-Type 会被忽略。上传历史只恢复普通字段，文件需要重新选择。
+
 使用 `RouteOptions.multipart.files` 声明文件上传路由，生成器自动输出 `multipart/form-data` requestBody。
 
 ```typescript

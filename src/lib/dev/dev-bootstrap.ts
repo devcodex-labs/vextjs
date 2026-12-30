@@ -728,9 +728,21 @@ async function devBootstrapOwned(
         ),
     );
 
+    const reportedServiceIssues = new Set<string>();
+    if (process.env.VEXT_DEV_SERVICE_ISSUES) {
+      try {
+        const keys: unknown = JSON.parse(process.env.VEXT_DEV_SERVICE_ISSUES);
+        if (Array.isArray(keys))
+          for (const key of keys)
+            if (typeof key === "string") reportedServiceIssues.add(key);
+      } catch {
+        /* Invalid presentation hints never prevent startup. */
+      }
+    }
     // ── 步骤 6: 加载服务 ─────────────────────────────────
     await startupProfiler.time("worker.services", () =>
       loadServices(app, path.join(outDir, "services"), {
+        reportedServiceIssues,
         rootDir: projectRoot,
         resolveDiagnosticSource,
       }),

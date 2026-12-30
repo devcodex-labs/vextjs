@@ -255,7 +255,6 @@ describe("typegenCommand", () => {
     const args = ["--root", projectRoot, "--write-manifest"];
     await typegenCommand(args);
     expect(consoleWarn.mock.calls).toEqual([
-      [`[vext typegen] warning: ${warn(paths.service)}`],
       [`[vext typegen] warning: ${warn(paths.mixed)}`],
     ]);
     expect(consoleLog).toHaveBeenCalledWith(
@@ -263,6 +262,15 @@ describe("typegenCommand", () => {
         `${paths.factory} (package-style import factory)`,
       ),
     );
+    const serviceWarnings = [
+      ...consoleLog.mock.calls,
+      ...consoleWarn.mock.calls,
+    ]
+      .flat()
+      .filter((message) => String(message).includes(paths.service));
+    expect(serviceWarnings).toHaveLength(1);
+    expect(serviceWarnings[0]).toContain(paths.service + ":1:");
+    expect(serviceWarnings[0]).toContain("Use a static service path");
     const index = await buildProjectIndex(projectRoot);
     expect(index.appExtensionProjectionReasons?.get(paths.mixed)).toEqual(
       new Set(["unsupported-app-extensions-declaration", "package-factory"]),

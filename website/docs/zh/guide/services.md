@@ -302,6 +302,8 @@ export default class OrderService {
 ::::warning 避免循环依赖
 `service-loader` 和 `vext doctor` 共用有限的静态依赖图；识别出的 `ServiceA` 与 `ServiceB` 相互依赖会在启动时报错。默认导出构造函数的第一个参数是注入来源，参数可命名为 `app`、`application` 等；直接保存到实例属性（含 TypeScript 参数属性）及可追溯的局部别名均可识别。命名空间服务支持静态字符串访问。
 
+同一文件中的辅助函数如果只返回一次简单的属性读取或服务调用，分析器会按参数绑定追踪。例如，`readScene(this.app, name)` 只返回 `app.remoteConfig.storage.scenes[name]` 时不会产生服务依赖。返回 `app.services.storage.read(name)` 则会记录对 `storage` 的依赖，发现环时会阻止启动和构建。未知回调、动态服务名和无法追踪的跨文件调用仍会提示分析不完整。按提示检查文件位置，必要时只传入所需配置或具体服务。
+
 注释、字符串和无关局部对象不产生依赖。动态服务名、重赋值、继承或无法追溯的来源会报告分析不完整；运行时预检输出警告，Doctor 保留不完整状态。静态图不能证明所有运行路径都没有循环，也不会执行业务代码来补全结论。
 
 **✅ 正确做法** — 在方法中延迟访问：

@@ -21,6 +21,7 @@ export interface DevPreflightOptions {
   checks?: DevTypeChecks;
   logTypegenDetails?: boolean;
   verifyInputStability?: boolean;
+  onServiceIssues?: (issues: string[]) => void;
 }
 
 export interface DevPreflightResult {
@@ -141,6 +142,13 @@ export async function runDevPreflight(
     logTypegenDetails,
   );
 
+  options.onServiceIssues?.(
+    typegenResult.diagnostics.flatMap((d) =>
+      d.level === "warn" && d.reason && d.serviceKey
+        ? [d.reason + ":" + d.serviceKey]
+        : [],
+    ),
+  );
   if (!typegenResult.ok) {
     console.error(
       `[vext dev] typegen reported blocking issues during ${reason}.`,

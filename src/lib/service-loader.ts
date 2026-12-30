@@ -17,6 +17,7 @@ import {
 import { wrapServiceInstance } from "./service-hooks.js";
 import {
   collectServiceDependencies,
+  dependencyWarning,
   findServiceDependencyCycles,
 } from "./service-dependencies.js";
 
@@ -73,6 +74,8 @@ export interface LoadServicesOptions {
   checkCircularDeps?: boolean;
   /** Resolve source paths for startup diagnostics. */
   resolveDiagnosticSource?: DiagnosticSource;
+  /** Warnings already printed for this dev startup by the parent preflight. */
+  reportedServiceIssues?: ReadonlySet<string>;
 }
 
 // ── 主函数 ────────────────────────────────────────────────────
@@ -187,6 +190,7 @@ export async function loadServices(
       serviceFileMap,
       serviceConstructors,
       app.logger,
+      options.reportedServiceIssues,
     );
   }
 
@@ -384,6 +388,7 @@ async function checkServiceCircularDeps(
   serviceFiles: Map<string, string>,
   constructors: ReadonlyMap<string, unknown>,
   logger: VextLogger,
+  reported?: ReadonlySet<string>,
 ): Promise<void> {
   const graph = new Map<string, Set<string>>();
   const knownKeys = new Set(serviceFiles.keys());
@@ -391,14 +396,23 @@ async function checkServiceCircularDeps(
   for (const [key, filePath] of serviceFiles) {
     try {
       const source = await readFile(filePath, "utf-8");
-      let result = collectServiceDependencies(source, filePath, key, knownKeys);
-      if (result.incomplete && constructors.has(key)) {
+      const loaded = constructors.get(key);
+      const definition =
+        typeof loaded === "function"
+          ? Function.prototype.toString.call(loaded)
+          : undefined;
+      let result = collectServiceDependencies(
+        source,
+        filePath,
+        key,
+        knownKeys,
+        undefined,
+        definition,
+      );
+      if (result.incomplete && definition && !result.issue) {
         try {
           // 导入已由正常 Loader 完成；使用内建 toString 查看真实构造器，绝不调用用户 toString。
           // 原生/动态/继承等仍无法证明的构造器继续保留 incomplete。
-          const definition = Function.prototype.toString.call(
-            constructors.get(key),
-          );
           const projected = collectServiceDependencies(
             `export default ${definition}`,
             filePath,
@@ -413,9 +427,10 @@ async function checkServiceCircularDeps(
       graph.set(key, result.dependencies);
       if (result.incomplete) {
         incomplete = true;
-        logger.warn(
-          `[service-loader] Service dependency analysis is incomplete: ${filePath}`,
-        );
+        if (!result.issue || !reported?.has(result.issue.reason + ":" + key))
+          logger.warn(
+            `[service-loader] ${dependencyWarning(filePath, source, result.issue)}`,
+          );
       }
     } catch (error) {
       incomplete = true;

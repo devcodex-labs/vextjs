@@ -17,6 +17,7 @@ try {
   rootDir = await mkdtemp(join(tmpdir(), "vext-mcp-stdio-"));
   await mkdir(join(rootDir, "src", "config"), { recursive: true });
   await mkdir(join(rootDir, "src", "jobs"), { recursive: true });
+  await mkdir(join(rootDir, "src", "services"), { recursive: true });
   await writeFile(
     join(rootDir, "package.json"),
     JSON.stringify(
@@ -41,6 +42,10 @@ try {
   await writeFile(
     join(rootDir, "src", "config", "local.ts"),
     "export default { server: { port: 4100 } };\n",
+  );
+  await writeFile(
+    join(rootDir, "src", "services", "lookup.ts"),
+    "export default class Lookup { constructor(private app: any) {} run(name: string) { return this.app.services[name].run(); } }\n",
   );
   const rejectedRoot = spawnSync(
     process.execPath,
@@ -95,6 +100,19 @@ try {
       throw new Error(
         "Inspect result did not include fixture package identity.",
       );
+    const inspectServices = await client.callTool({
+      name: "vext_project_inspect",
+      arguments: { section: "serviceDependencies" },
+    });
+    const serviceDiagnostic =
+      inspectServices.structuredContent?.details?.diagnostics?.find(
+        (item) => item.level === "warn",
+      );
+    assert.match(
+      serviceDiagnostic?.message ?? "",
+      /src\/services\/lookup\.ts:1:\d+.*Cannot resolve the service key/u,
+    );
+    assert.ok(!serviceDiagnostic.message.includes(await realpath(rootDir)));
     const knowledge = await client.callTool({
       name: "vext_knowledge_search",
       arguments: { query: "Job", limit: 5 },
