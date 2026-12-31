@@ -1333,6 +1333,7 @@
         "config:openapi.docs.ui",
         "config:openapi.docs.ui.defaultView",
         "config:openapi.docs.ui.density",
+        "config:openapi.docs.ui.language",
         "config:openapi.docs.ui.theme",
         "config:openapi.docs.ui.title",
         "config:openapi.docs.ui.tryItOut",
@@ -1355,6 +1356,12 @@
         "symbol:vextjs#ModelDocsParseResult",
         "symbol:vextjs#ModelDocsParseStatus",
         "symbol:vextjs#ModelDocsSourceEntry",
+        "symbol:vextjs#ResolvedVextDocsUiConfig",
+        "symbol:vextjs#RouteDocsExample",
+        "symbol:vextjs#RouteDocsInputExample",
+        "symbol:vextjs#RouteDocsRequestConfig",
+        "symbol:vextjs#RouteDocsRequestExample",
+        "symbol:vextjs#VextDocsUiConfig",
         "symbol:vextjs#VextModelDocsSourceConfig"
       ],
       "knowledgeRefs": ["fw.docs.openapi"]

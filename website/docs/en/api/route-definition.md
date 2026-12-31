@@ -785,6 +785,7 @@ interface RouteDocsConfig {
   deprecated?: boolean;
   security?: Array<Record<string, string[]>>;
   extensions?: Record<string, unknown>;
+  request?: RouteDocsRequestConfig;
   responses?: Record<string | number, ResponseConfig>;
 }
 ```
@@ -803,6 +804,8 @@ interface RouteDocsConfig {
 | `security`    | `array`            | Inference from `auth` / middlewares | Security scheme overrides                                                                                                                 |
 | `extensions`  | `object`           | —                                   | Custom `x-*` extension fields                                                                                                             |
 | `responses`   | `object`           | —                                   | response definition                                                                                                                       |
+
+The exported types `RouteDocsRequestConfig`, `RouteDocsInputExample`, `RouteDocsRequestExample` and `RouteDocsExample` describe a request example, its target, and its optional metadata. See [Interface language and examples](/guide/openapi#interface-language-and-examples) for a runnable route-options fragment.
 
 `docs.access` is emitted on the OpenAPI operation as the `x-vext-docs-access` vendor extension and passed to `openapi.docs.access.resolver` as the `access` field of a `kind: "operation"` descriptor during Vext Docs filtering. String values are useful for role, tenant, or group labels; object values can carry `roles`, `permissions`, `group`, `visible`, and `tryItOut` metadata. This is documentation access metadata only: hiding an operation or disabling Try it out does not add authentication or authorization to the route.
 

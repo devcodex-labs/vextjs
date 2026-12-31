@@ -9,6 +9,7 @@ import {
 } from "../../../src/lib/brand/vext-brand.js";
 import {
   VEXT_DOCS_FAVICON_SVG,
+  VEXT_DOCS_SHELL_CSS,
   VEXT_DOCS_STYLE_CSS,
 } from "../../../src/lib/docs/renderers/vext-assets.js";
 
@@ -63,13 +64,16 @@ describe("Vext brand source", () => {
     expect(mark).toContain('d="M14 14L35 58L58 14"');
   });
 
-  it("uses the Vext palette without the previous blue docs theme", () => {
-    expect(VEXT_DOCS_STYLE_CSS).toContain(
-      `--vext-bg: ${VEXT_DOCS_THEME.dark.background}`,
-    );
-    expect(VEXT_DOCS_STYLE_CSS).toContain(
-      `--vext-accent: ${VEXT_DOCS_THEME.dark.accent}`,
-    );
+  it("uses the approved Docs V1.9 colors at first paint and after asset load", () => {
+    const light = VEXT_DOCS_SHELL_CSS.match(/:root\s*\{([^}]+)\}/u)?.[1];
+    const dark = VEXT_DOCS_SHELL_CSS.match(
+      /:root\[data-vext-docs-theme="dark"\]\s*\{([^}]+)\}/u,
+    )?.[1];
+    expect(light).toContain("--vext-bg: #fff;");
+    expect(light).toContain("--vext-accent: #007563;");
+    expect(dark).toContain("--vext-bg: #0e141c;");
+    expect(dark).toContain("--vext-accent: #4ce0c5;");
+    expect(VEXT_DOCS_STYLE_CSS).toContain(VEXT_DOCS_SHELL_CSS.trim());
     expect(VEXT_DOCS_STYLE_CSS).not.toMatch(/#2563eb|#60a5fa/i);
   });
 

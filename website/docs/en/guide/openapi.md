@@ -132,7 +132,7 @@ Later configuration and route snippets are independent. Your application supplie
 
 ## Reading the docs UI and multi-source surfaces
 
-The default Vext Docs UI keeps HTTP API, Pages, Services, Utils, Models, discovered Components, Plugins, and Middlewares as top-level sections. Active top-level sections can collapse and expand their current navigation tree.
+The default Vext Docs UI keeps HTTP API, Pages, Services, Utils, Models, discovered Components, Plugins, and Middlewares as top-level sections. Use a section's arrow to expand or collapse its tree while keeping the current document open. Select the section name to navigate to it.
 
 The HTTP API and Pages sections:
 
@@ -142,6 +142,8 @@ The HTTP API and Pages sections:
 - weaken dynamic path parameters such as `{id}` instead of treating them as normal business categories.
 
 The operation view shows response status codes as horizontal tabs without repeated panel headings, expands local schema `$ref` values into real fields, and avoids artificial root rows for object schemas.
+
+Copied field paths distinguish literal dotted keys such as `items[]["a.b"]` from nested fields such as `items[].a.b`.
 
 The desktop sidebar stays sticky while the content scrolls, can auto-size to visible navigation labels, supports persisted manual resizing, and built-in docs assets are version-tagged so browser cache does not hide renderer updates.
 
@@ -161,17 +163,19 @@ On local loopback docs pages, code docs entries can include an `Open source` lin
 
 Route-level `docs.tags` is deprecated and ignored with a warning; operation tags are inferred automatically from route path/source and are tucked into collapsed Metadata instead of being shown as primary badges.
 
-`x-tagGroups` is emitted only when `openapi.tagGroups` is explicitly configured as a raw OpenAPI vendor extension; the built-in docs navigation does not depend on it. When OpenAPI security schemes are present, the UI shows operation security badges and a global Authorize control that is merged into same-origin Try it out requests.
+`x-tagGroups` is emitted only when `openapi.tagGroups` is explicitly configured as a raw OpenAPI vendor extension; the built-in docs navigation does not depend on it. When OpenAPI security schemes are present, the UI shows operation security badges and an Authorize panel. Credentials are scoped to the Docs root, source, resolved server and scheme. Authorize supports Bearer and API keys in headers or the query. An operation can inherit root security, opt out with `security: []`, or offer a choice of security combinations. An empty combination allows anonymous requests.
 
 The docs UI offers theme and density controls, an Overview workspace, keyboard search shortcuts, category filters, highlighted matches, a desktop outline, copy buttons for endpoints, links, responses, usage snippets, and source paths, plus navigation deep links. Middle dynamic path parameters remain visually subdued but keep their hierarchy when they lead to stable child resources, as in `/docs-nav/{id}/sdfs/sdfaf`.
 
-Try it out is a request console. Each operation can show a server selector and full URL preview with Copy URL, plus Params, Headers, Body, Samples, History, and Response tabs. Query and header rows stay compact when empty and support raw fallbacks; header rows come from OpenAPI `parameters[in=header]`, including `validate.header`. The Headers tab shows auth state and effective headers so Authorize injection and manual overrides can be checked together. Samples include cURL, browser fetch, Node fetch, and Axios snippets. The fixed Response tab offers pretty/raw body views and shows actual sent request headers beside response headers. Axios is sample text only, not a Vext runtime dependency.
+Try it out is a request console. Each operation can show a server selector and full URL preview with Copy URL, plus Body (when available), Headers, Params, Samples, History, and Response tabs. Query and header rows stay compact when empty and support raw fallbacks; header rows come from OpenAPI `parameters[in=header]`, including `validate.header`. The Headers tab shows auth state and effective headers so Authorize injection and manual overrides can be checked together. Samples include cURL, browser fetch, Node fetch, and Axios snippets. The fixed Response tab offers pretty/raw body views and shows actual sent request headers beside response headers. Axios is sample text only, not a Vext runtime dependency.
 
-On small screens and large APIs, mobile uses a navigation drawer with synchronized search and category filters. Generated field tables become labeled row cards at narrow widths. Try it out internals are created when an operation console opens; long HTTP API lists render incrementally with Load more while keeping deep-link targets reachable.
+The page header holds Authorize, language, and Settings. Open the menu to show the navigation and its search controls. On small screens, navigation replaces the reader until you return. Field names and types sit above their descriptions in narrow reading areas.
+
+Try it out docks to the right at viewport widths of 1280px or more. At smaller widths it opens in the reading area, and **Back to docs** returns to the same operation. Resizing moves the current console along with its editable values and selected files. Continuous reading is available in Settings and loads more operations in batches. Switching reading modes keeps the current operation's inputs and selected files. Searching updates the tree while keeping the current operation open. Clearing the search restores the tree's previous expansion state.
 
 For multiple versions, if generated OpenAPI paths contain at least two source groups such as `/api/v1/**`, `/api/v2/**`, `/api/beta/**`, `/v1/**`, `/v2/**`, or `/beta/**`, Vext Docs shows an ordered `All / API v1 / API v2 / API Beta` selector. Numbered versions precede named channels such as `alpha`, `beta`, or `rc`.
 
-Each source fetches filtered `/_vext/docs/openapi.json?source=<id>`, `code.json?source=<id>`, and `search.json?source=<id>` data, so the current source has its own Overview counts, navigation tree, search state, access-filtered operations, and deep links.
+Each source fetches filtered OpenAPI and Code JSDoc data. Overview, the navigation tree, search and deep links use those visible entries. The source-aware `search.json` endpoint remains available for clients.
 
 Non-`All` sources return only OpenAPI entries by default; Code JSDoc items appear for a source only when that source explicitly configures `code.include` / `code.exclude`. Existing single-source `#anchor` links remain valid; multi-source links use `#source=<id>&view=<view>&id=<anchor>`.
 
@@ -182,6 +186,44 @@ Try it out renders OpenAPI `servers[].variables` beside the server selector and 
 Projects can optionally configure a browser-side request hook with `openapi.docs.tryItOut.hookScript` and `hookGlobal`. `hookGlobal` is only the lookup name, so hook notes are shown only when a hook script is configured or the runtime global exposes `beforeRequest` / `afterResponse`.
 
 The docs page calls those hook functions around fetch, merges returned request headers/body/URL changes, and shows diagnostics in the Response tab. Hooks run only in the browser documentation page and Vext does not import or execute backend project code for them.
+
+### Interface language and examples
+
+Set `openapi.docs.ui.language` to `"zh-CN"` for a Simplified Chinese interface. The default is `"en"`. A reader can switch languages or follow the project setting from Settings. The preference belongs to the current site and Docs path. Interface labels do not change application locale, business content or request headers.
+
+Declare examples on an existing route with `docs.request`. These values are projected to OpenAPI and do not become validation rules or default request input.
+
+```typescript
+import type { RouteOptions } from "vextjs";
+
+const options = {
+  validate: { query: { kind: "string!", region: "string?" } },
+  docs: {
+    request: {
+      examples: {
+        local: {
+          summary: "Local entries",
+          value: { query: { kind: "city", region: "CN" } },
+        },
+        all: { summary: "All entries", value: { query: { kind: "country" } } },
+      },
+    },
+    responses: {
+      200: { contentType: "application/json", example: { items: [] } },
+    },
+  },
+} satisfies RouteOptions;
+```
+
+Use `docs.request.body.example` or `examples` for a body with one declared media type. Use `docs.request.param`, `query`, `header` or `cookie` to document individual declared parameters. Named examples have `summary`, `description` and `value`, with only `value` required. An explicit group may combine path, query, ordinary header and body values. The operation extension `x-vext-docs-request-groups` records the membership of multi-input groups. Values stay in their standard OpenAPI locations. Use `openapi:afterGenerate` to document multiple media types.
+
+Choosing an example previews it. **Use in console** edits the included inputs and **Verify example** prepares a real request using the example and the active server and auth settings. Writing operations, custom and cross-origin targets, and substantive request Hook changes require an inline confirmation. Upload examples require manual file selection and Send. Request history keeps at most 20 entries and restores eligible inputs. Credentials, raw headers, response text and files are excluded from persistent history.
+
+**View request** and **View result** show the last verified request and its response in the example section. The example name identifies what was sent, even after another example is selected. The inline request preview masks credentials. To see the response and its diagnostics together, choose **Open result in console**. Quick verification requires a complete selected authorization option. If two required schemes use the same header or query field, choose another option or use manual Send.
+
+The **OpenAPI** header link expands a preview of the current Docs source in the page. Choose **Copy OpenAPI** for the full visible document or **Open OpenAPI JSON** for the source endpoint.
+
+For responses with a declared schema, the existing response wrapping rules apply. An example on a response without a schema describes the complete wire body. A valid named example takes priority over a single example on the same media entry.
 
 ### Multi-source configuration
 
@@ -322,6 +364,7 @@ export default {
         defaultView: "overview",
         theme: "system",
         density: "comfortable",
+        language: "en",
       },
       code: {
         enabled: "auto",

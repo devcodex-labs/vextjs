@@ -159,6 +159,7 @@ export function normalizeDocsConfig(
     defaultView: openapi.docs?.ui?.defaultView ?? "overview",
     theme: openapi.docs?.ui?.theme ?? "system",
     density: openapi.docs?.ui?.density ?? "comfortable",
+    language: openapi.docs?.ui?.language === "zh-CN" ? "zh-CN" : "en",
   };
 
   const codeConfig: ResolvedVextCodeDocsConfig = {

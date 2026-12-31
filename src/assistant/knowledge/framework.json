@@ -162,7 +162,7 @@
     "id": "fw.docs.openapi",
     "domain": "docs",
     "title": "OpenAPI and Docs / 文档与契约",
-    "body": "Route options contribute to OpenAPI operations. Docs source kinds use the public registry contract. Models keeps the default monSQLize scan. Set openapi.docs.code.models.parsers to select built-in static Prisma schema parsing or trusted ModelDocsParser callbacks. Each declared source has its own project-relative root and filters. View filters and Docs access rules still apply, and the parser config stays on the server.",
+    "body": "Route options contribute to OpenAPI operations. RouteOptions.docs.request projects examples into declared OpenAPI parameters and request media. Multi-input examples use an operation extension for membership. openapi.docs.ui.language selects English (en, the default) or Simplified Chinese (zh-CN) for the built-in UI. Docs source kinds use the public registry contract. Models keeps the default monSQLize scan. Set openapi.docs.code.models.parsers to select built-in static Prisma schema parsing or trusted ModelDocsParser callbacks. Each declared source has its own project-relative root and filters. View filters and Docs access rules still apply, and the parser config stays on the server.",
     "documents": ["guide/openapi", "api/config"],
     "sources": [
       "src/lib/openapi",

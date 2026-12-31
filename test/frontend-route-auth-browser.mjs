@@ -213,6 +213,7 @@ export default defineMiddleware(auth({ source: "session", verify(subject) { retu
   );
 
   let runtime;
+  let bearer;
   const alice = await browser.newContext();
   const bob = await browser.newContext();
   const closeRuntime = async () => {
@@ -344,9 +345,26 @@ export default defineMiddleware(auth({ source: "session", verify(subject) { retu
     });
     await page.locator("#vext-docs-search").fill("Optional account");
     await page
-      .getByText("optional auth: sessionCookie", { exact: false })
-      .first()
+      .getByRole("button", { name: "GET /app/optional", exact: true })
+      .click();
+    const docsPage = page.locator("#vext-docs-operation-get-app-optional");
+    await docsPage
+      .getByText("optional auth: sessionCookie", { exact: true })
       .waitFor();
+    assert.equal(await docsPage.locator(".vext-docs-tryout").count(), 1);
+    assert.equal(
+      await page.locator('#vext-docs-auth input[type="password"]').count(),
+      0,
+    );
+    await page.locator("#vext-docs-search").clear();
+    await page
+      .getByRole("button", { name: "GET /app/admin", exact: true })
+      .click();
+    const pageDocs = page.locator("#vext-docs-operation-get-app-admin");
+    await pageDocs.waitFor();
+    assert.equal(await pageDocs.locator(".vext-docs-tryout").count(), 0);
+    // Release Chromium connections to the Session fixture before closing its HTTP listener.
+    await Promise.all([alice.close(), bob.close()]);
     await closeRuntime();
 
     // Exercise stale, previously build-approved files while runtime policy changes.
@@ -400,13 +418,15 @@ export default defineMiddleware(auth({ verify(credential) {
     assert.equal(profile.result.status, 0, profile.log);
     runtime = await startProbeHost(root, "bearer");
     const headerOrigin = `http://127.0.0.1:${runtime.port}`;
-    await page.addInitScript(() =>
+    bearer = await browser.newContext();
+    const bearerPage = await bearer.newPage();
+    await bearerPage.addInitScript(() =>
       localStorage.setItem("token", "synthetic-browser-token"),
     );
-    const direct = await page.goto(headerOrigin + "/app/account");
+    const direct = await bearerPage.goto(headerOrigin + "/app/account");
     assert.equal(direct.status(), 401);
     assert.equal(direct.request().headers().authorization, undefined);
-    const explicit = await page.evaluate(async () => {
+    const explicit = await bearerPage.evaluate(async () => {
       const response = await fetch("/app/account", {
         headers: {
           Accept: "application/json",
@@ -418,8 +438,7 @@ export default defineMiddleware(auth({ verify(credential) {
     assert.equal(explicit.status, 200);
     assert.equal(explicit.body.data.path, "account:browser");
   } finally {
-    await alice.close();
-    await bob.close();
+    await Promise.all([alice.close(), bob.close(), bearer?.close()]);
     await closeRuntime();
   }
 }

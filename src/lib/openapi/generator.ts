@@ -29,6 +29,11 @@ import type {
   OpenAPIResponse,
   JsonSchema,
 } from "./types.js";
+import {
+  projectRequestExamples,
+  projectRequestGroups,
+  readDocsExamples,
+} from "./docs-examples.js";
 import { resolveSecuritySchemes } from "./managed-security.js";
 import { SchemaConverter } from "./schema-converter.js";
 import { inferOperationId } from "./operation-id.js";
@@ -345,83 +350,63 @@ export class OpenAPIGenerator {
     const validateParams =
       (options.validate as Record<string, unknown>)?.params ??
       options.validate?.param;
-    const documentedPathParams = new Set<string>();
-    if (validateParams) {
-      const params = validateParams as Record<string, string>;
-      for (const [name, dsl] of Object.entries(params)) {
-        const { schema } = this.converter.convertDSLString(
-          typeof dsl === "string" ? dsl : "string",
-        );
-        documentedPathParams.add(name);
-        operation.parameters!.push({
-          name,
-          in: "path",
-          required: true,
-          schema,
-        });
+    const warn = (message: string): void => {
+      console.warn(
+        `[vextjs] OpenAPI ${method.toUpperCase()} ${path}: ${message}`,
+      );
+    };
+    const parameterDefinitions = {
+      path: validateParams,
+      query: options.validate?.query,
+      header: options.validate?.header,
+      cookie: options.validate?.cookie,
+    } as const;
+    for (const location of ["path", "query", "header", "cookie"] as const) {
+      const definition = parameterDefinitions[location];
+      if (!definition) continue;
+      for (const [key, field] of Object.entries(definition)) {
+        const name = key.endsWith("!") ? key.slice(0, -1) : key;
+        try {
+          // Compile the original key so the required marker and Builder flags agree.
+          const result = this.converter.convertParameterField(key, field);
+          const property = result?.schema.properties?.[name];
+          if (!property) {
+            warn(`unsupported ${location} parameter ${JSON.stringify(name)}`);
+            continue;
+          }
+          operation.parameters!.push({
+            name,
+            in: location,
+            required:
+              location === "path" || result?.required.includes(name) === true,
+            schema: property,
+          });
+        } catch {
+          warn(`unsupported ${location} parameter ${JSON.stringify(name)}`);
+          if (location === "path") {
+            operation.parameters!.push({
+              name,
+              in: location,
+              required: true,
+              schema: { type: "string" },
+            });
+          }
+        }
       }
     }
     for (const name of this.extractPathParameterNames(path)) {
-      if (documentedPathParams.has(name)) {
+      if (
+        operation.parameters!.some(
+          (parameter) => parameter.in === "path" && parameter.name === name,
+        )
+      )
         continue;
-      }
       operation.parameters!.push({
         name,
         in: "path",
         required: true,
         schema: { type: "string" },
       });
-    }
-
-    // ── 查询参数（query） ───────────────────────────────────
-    // validate.query 中的每个字段映射为查询参数
-    // 必填标记（!）映射为 required: true
-    if (options.validate?.query) {
-      const query = options.validate.query as Record<string, string>;
-      for (const [name, dsl] of Object.entries(query)) {
-        if (typeof dsl !== "string") continue;
-        const { schema, isRequired } = this.converter.convertDSLString(dsl);
-        operation.parameters!.push({
-          name,
-          in: "query",
-          required: isRequired,
-          schema,
-        });
-      }
-    }
-
-    // ── 请求头参数（header）─────────────────────────────────
-    // validate.header 与 validate.query 一样属于请求输入契约，
-    // 映射到 OpenAPI parameters[in=header] 后，Docs Try it out 可自动生成 Header 行。
-    if (options.validate?.header) {
-      const headers = options.validate.header as Record<string, string>;
-      for (const [name, dsl] of Object.entries(headers)) {
-        if (typeof dsl !== "string") continue;
-        const { schema, isRequired } = this.converter.convertDSLString(dsl);
-        operation.parameters!.push({
-          name,
-          in: "header",
-          required: isRequired,
-          schema,
-        });
-      }
-    }
-
-    // ── Cookie 参数（cookie）────────────────────────────────
-    // validate.cookie 与 validate.query/header 一样属于请求输入契约，
-    // 映射到 OpenAPI parameters[in=cookie]。
-    if (options.validate?.cookie) {
-      const cookies = options.validate.cookie as Record<string, string>;
-      for (const [name, dsl] of Object.entries(cookies)) {
-        if (typeof dsl !== "string") continue;
-        const { schema, isRequired } = this.converter.convertDSLString(dsl);
-        operation.parameters!.push({
-          name,
-          in: "cookie",
-          required: isRequired,
-          schema,
-        });
-      }
     }
 
     // ── 请求体（body / multipart） ──────────────────────────
@@ -508,6 +493,9 @@ export class OpenAPIGenerator {
       }
 
       const definition = contract.runtime?.schema ?? config?.schema;
+      const noBody =
+        method.toUpperCase() === "HEAD" ||
+        /^(?:1[0-9]{2}|1XX|204|205|304)$/iu.test(code);
       const runtimeHasNoBody =
         contract.runtime !== undefined &&
         (method.toUpperCase() === "HEAD" || contract.selector === "204");
@@ -530,26 +518,25 @@ export class OpenAPIGenerator {
             schema: wrappedSchema,
           },
         };
-        const contentEntry = responseObj.content[contentType]!;
-        const wrapExample = (example: unknown): unknown =>
-          contract.runtime
-            ? this.responseWrap
-              ? this.wrapRuntimeResponseExample(example)
-              : example
-            : this.wrapResponseExample(Number(code), example);
+      }
 
-        if (config?.example !== undefined) {
-          contentEntry.example = wrapExample(config.example);
-        }
-        if (config?.examples) {
-          contentEntry.examples = {};
-          for (const [name, example] of Object.entries(config.examples)) {
-            contentEntry.examples[name] = {
-              summary: example.summary,
-              description: example.description,
-              value: wrapExample(example.value),
-            };
-          }
+      if (!noBody) {
+        const wrapExample = (example: unknown): unknown =>
+          definition === undefined
+            ? example
+            : contract.runtime
+              ? this.responseWrap
+                ? this.wrapRuntimeResponseExample(example)
+                : example
+              : this.wrapResponseExample(Number(code), example);
+        const examples = readDocsExamples(
+          config,
+          (message) => warn(`response ${code}: ${message}`),
+          wrapExample,
+        );
+        if (Object.keys(examples).length > 0) {
+          responseObj.content ??= { [contentType]: {} };
+          Object.assign(responseObj.content[contentType]!, examples);
         }
       }
 
@@ -721,6 +708,16 @@ export class OpenAPIGenerator {
     if (rateLimitExtension) {
       (operation as Record<string, unknown>)["x-rate-limit"] =
         rateLimitExtension;
+    }
+
+    if (docs.request) {
+      projectRequestExamples(operation, docs.request, warn);
+      projectRequestGroups(
+        operation,
+        docs.request,
+        resolveSecuritySchemes(this.config),
+        warn,
+      );
     }
 
     // ── 清空空参数数组 ──────────────────────────────────────

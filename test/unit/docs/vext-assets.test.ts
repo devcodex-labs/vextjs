@@ -19,7 +19,7 @@ describe("Vext docs vanilla assets", () => {
       'url.searchParams.set("source", state.activeSourceId)',
     );
     expect(VEXT_DOCS_APP_JS).toContain(
-      'history.replaceState(null, "", linkForAnchor(state.anchor))',
+      'history.pushState(null, "", linkForAnchor(state.anchor))',
     );
     expect(VEXT_DOCS_APP_JS).toContain("source: activeSource()");
     expect(VEXT_DOCS_APP_JS).toContain("Try it out");
@@ -29,10 +29,14 @@ describe("Vext docs vanilla assets", () => {
     expect(VEXT_DOCS_APP_JS).toContain("Components");
     expect(VEXT_DOCS_APP_JS).toContain("Plugins");
     expect(VEXT_DOCS_APP_JS).toContain("Middlewares");
-    expect(VEXT_DOCS_APP_JS).not.toContain('["locale", "Locales"]');
-    expect(VEXT_DOCS_APP_JS).not.toContain('["config", "Config"]');
-    expect(VEXT_DOCS_APP_JS).not.toContain('["style", "Styles"]');
-    expect(VEXT_DOCS_APP_JS).not.toContain('["preload", "Preload"]');
+    expect(VEXT_DOCS_APP_JS).toContain('["locale", "Locales"]');
+    expect(VEXT_DOCS_APP_JS).toContain('["config", "Config"]');
+    expect(VEXT_DOCS_APP_JS).toContain('["style", "Styles"]');
+    expect(VEXT_DOCS_APP_JS).toContain('["preload", "Preload"]');
+    expect(VEXT_DOCS_APP_JS).toContain(
+      "flattenCodeItems(state.codeDocs, view).length > 0",
+    );
+    expect(VEXT_DOCS_APP_JS).toContain("More documentation");
     expect(VEXT_DOCS_APP_JS).toContain("Metadata");
     expect(VEXT_DOCS_APP_JS).toContain("Open source");
     expect(VEXT_DOCS_APP_JS).toContain("Schema fields");
@@ -58,12 +62,16 @@ describe("Vext docs vanilla assets", () => {
     expect(VEXT_DOCS_APP_JS).toContain("THEME_STORAGE_KEY");
     expect(VEXT_DOCS_APP_JS).toContain("DENSITY_STORAGE_KEY");
     expect(VEXT_DOCS_APP_JS).toContain("VIEW_FILTERS");
-    expect(VEXT_DOCS_APP_JS).toContain("Copy endpoint");
+    expect(VEXT_DOCS_APP_JS).toContain(
+      'createCopyButton("Copy path", () => path)',
+    );
     expect(VEXT_DOCS_APP_JS).toContain("Copy link");
-    expect(VEXT_DOCS_APP_JS).toContain("Copy response");
+    expect(VEXT_DOCS_APP_JS).toContain(
+      'createCopyButton("Copy body", () => lastResponse?.body || "")',
+    );
     expect(VEXT_DOCS_APP_JS).toContain("Copy URL");
     expect(VEXT_DOCS_APP_JS).toContain("cURL");
-    expect(VEXT_DOCS_APP_JS).toContain('"Copy " + label');
+    expect(VEXT_DOCS_APP_JS).toContain('uiMessage("Copy {0}", label)');
     expect(VEXT_DOCS_APP_JS).toContain("Code samples");
     expect(VEXT_DOCS_APP_JS).toContain("Request history");
     expect(VEXT_DOCS_APP_JS).toContain("Params");
@@ -76,8 +84,8 @@ describe("Vext docs vanilla assets", () => {
     expect(VEXT_DOCS_APP_JS).toContain("Effective headers preview");
     expect(VEXT_DOCS_APP_JS).toContain("vext-docs-auth-change");
     expect(VEXT_DOCS_APP_JS).not.toContain('{ id: "auth", label: "Auth"');
-    expect(VEXT_DOCS_APP_JS).toContain("Request headers:");
-    expect(VEXT_DOCS_APP_JS).toContain("Response headers:");
+    expect(VEXT_DOCS_APP_JS).toContain("Request headers");
+    expect(VEXT_DOCS_APP_JS).toContain("Response headers");
     expect(VEXT_DOCS_APP_JS).toContain("vext-docs-tryout-status");
     expect(VEXT_DOCS_APP_JS).toContain("Same origin");
     expect(VEXT_DOCS_APP_JS).toContain("Custom server...");
@@ -118,15 +126,15 @@ describe("Vext docs vanilla assets", () => {
     expect(VEXT_DOCS_APP_JS).toContain("vext-docs-nav-caret-button");
     expect(VEXT_DOCS_APP_JS).toContain("collapsedGroups");
     expect(VEXT_DOCS_APP_JS).toContain("appendTopLevelNavContent");
-    expect(VEXT_DOCS_APP_JS).toContain("applyAutoSidebarWidth");
-    expect(VEXT_DOCS_APP_JS).toContain("SIDEBAR_AUTO_MAX_WIDTH");
+    expect(VEXT_DOCS_APP_JS).toContain("SIDEBAR_DEFAULT_WIDTH");
+    expect(VEXT_DOCS_APP_JS).not.toContain("applyAutoSidebarWidth");
     expect(VEXT_DOCS_APP_JS).toContain("removeItem(SIDEBAR_WIDTH_STORAGE_KEY)");
     expect(VEXT_DOCS_APP_JS).toContain('setAttribute("data-vext-docs-view"');
     expect(VEXT_DOCS_STYLE_CSS).toContain("vext-docs-nav-caret-spacer");
     expect(VEXT_DOCS_STYLE_CSS).toContain("vext-docs-nav-leaf-spacer");
     expect(VEXT_DOCS_STYLE_CSS).toContain("--vext-docs-sidebar-width");
     expect(VEXT_DOCS_STYLE_CSS).toContain(
-      "var(--vext-docs-sidebar-width, 280px) 8px minmax(0, 1fr)",
+      "var(--vext-docs-sidebar-width, 288px) 0 minmax(0, 1fr)",
     );
     expect(VEXT_DOCS_STYLE_CSS).toContain("vext-docs-resizer");
     expect(VEXT_DOCS_STYLE_CSS).toContain('data-vext-docs-theme="dark"');
@@ -136,7 +144,9 @@ describe("Vext docs vanilla assets", () => {
     expect(VEXT_DOCS_STYLE_CSS).toContain(
       "grid-template-columns: minmax(0, 1fr)",
     );
-    expect(VEXT_DOCS_STYLE_CSS).toContain("width: min(760px, 100%)");
+    expect(VEXT_DOCS_STYLE_CSS).toContain(
+      "@container vext-docs (max-width: 830px)",
+    );
     expect(VEXT_DOCS_STYLE_CSS).toContain("@media (max-width: 980px)");
     expect(VEXT_DOCS_STYLE_CSS).toContain("vext-docs-outline");
     expect(VEXT_DOCS_STYLE_CSS).toContain("vext-docs-overview-card");
@@ -180,14 +190,17 @@ describe("Vext docs vanilla assets", () => {
     expect(VEXT_DOCS_STYLE_CSS).toContain("vext-docs-tryout-status");
     expect(VEXT_DOCS_APP_JS).toContain("vext-docs-operation-body");
     expect(VEXT_DOCS_APP_JS).toContain("details.vext-docs-tryout > summary");
-    expect(VEXT_DOCS_APP_JS).toContain('status.textContent = "Sending..."');
+    expect(VEXT_DOCS_APP_JS).toContain('labelUi(feedback, "Sending...")');
     expect(VEXT_DOCS_APP_JS).not.toContain(
       'details.classList.add("is-sending")',
     );
-    expect(VEXT_DOCS_STYLE_CSS).toContain("box-shadow");
-    expect(VEXT_DOCS_STYLE_CSS).toContain("border-left: 4px solid");
-    expect(VEXT_DOCS_STYLE_CSS).toContain("margin: 16px 22px 26px");
-    expect(VEXT_DOCS_STYLE_CSS).toContain("padding-top: 16px");
+    expect(VEXT_DOCS_STYLE_CSS).toContain(".vext-docs-code-crumb");
+    expect(VEXT_DOCS_STYLE_CSS).toContain("repeat(3, minmax(0, 1fr))");
+    expect(VEXT_DOCS_STYLE_CSS).not.toContain("border-left: 4px solid");
+    expect(VEXT_DOCS_STYLE_CSS).toContain(
+      ".vext-docs-panel:has(> .vext-docs-operation)",
+    );
+    expect(VEXT_DOCS_STYLE_CSS).toContain("padding-top: 14px");
     expect(VEXT_DOCS_STYLE_CSS).toContain("border-radius: 8px");
     expect(VEXT_DOCS_STYLE_CSS).toContain("flex-wrap: wrap");
     expect(VEXT_DOCS_STYLE_CSS).toContain("vext-docs-auth");
@@ -198,11 +211,14 @@ describe("Vext docs vanilla assets", () => {
     expect(VEXT_DOCS_STYLE_CSS).toContain('data-vext-docs-view="overview"');
     expect(VEXT_DOCS_STYLE_CSS).toContain("max-height: calc(100vh - 36px)");
     expect(VEXT_DOCS_STYLE_CSS).toContain("@media (min-width: 1400px)");
-    expect(VEXT_DOCS_STYLE_CSS).toContain(".vext-docs-operation:hover");
-    expect(VEXT_DOCS_STYLE_CSS).toContain(".vext-docs-code-item:hover");
+    expect(VEXT_DOCS_STYLE_CSS).toContain(".vext-docs-console-dock");
+    expect(VEXT_DOCS_STYLE_CSS).not.toContain(".vext-docs-code-item:hover");
+    expect(VEXT_DOCS_STYLE_CSS).toContain(".vext-docs-credential-actions");
+    expect(VEXT_DOCS_STYLE_CSS).toContain(".vext-docs-preference-tabs");
+    expect(VEXT_DOCS_STYLE_CSS).toContain(".vext-docs-nav-heading");
     expect(VEXT_DOCS_STYLE_CSS).toContain("prefers-reduced-motion");
     expect(VEXT_DOCS_STYLE_CSS).toContain("position: sticky");
-    expect(VEXT_DOCS_STYLE_CSS).toContain("height: 100vh");
+    expect(VEXT_DOCS_STYLE_CSS).toContain("height: 100dvh");
     expect(VEXT_DOCS_STYLE_CSS).toContain("overflow-y: auto");
     expect(VEXT_DOCS_STYLE_CSS).toContain("scrollbar-width: thin");
     expect(VEXT_DOCS_APP_JS).not.toContain("(root)");
@@ -219,15 +235,18 @@ describe("Vext docs vanilla assets", () => {
 
   it("keeps Authorize credential clearing explicit and state-synchronized", () => {
     expect(VEXT_DOCS_APP_JS).toContain(
-      'clearButton.textContent = "Clear credentials";',
+      'labelUi(clearButton, "Clear credentials");',
     );
     expect(VEXT_DOCS_APP_JS).toContain('clearButton.type = "button";');
     expect(VEXT_DOCS_APP_JS).toContain('clearButton.addEventListener("click"');
-    expect(VEXT_DOCS_APP_JS).toContain('state.auth[name] = "";');
-    expect(VEXT_DOCS_APP_JS).toContain('input.value = "";');
-    expect(VEXT_DOCS_APP_JS).toContain('writeStoredAuth(name, "");');
+    expect(VEXT_DOCS_APP_JS).toContain("console.clearManualAuth?.(scope);");
     expect(VEXT_DOCS_APP_JS).toContain(
-      'status.textContent = "Credentials cleared.";',
+      "console.clearManualAuth?.(scope, slot);",
+    );
+    expect(VEXT_DOCS_APP_JS).toContain('input.value = "";');
+    expect(VEXT_DOCS_APP_JS).toContain('writeStoredAuth(name, "", scope);');
+    expect(VEXT_DOCS_APP_JS).toContain(
+      'labelUi(status, "Credentials cleared.");',
     );
     expect(VEXT_DOCS_APP_JS).toContain('status.setAttribute("role", "status")');
     expect(VEXT_DOCS_APP_JS).toContain("emitAuthChange()");

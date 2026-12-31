@@ -19,6 +19,7 @@ describe("docs public contract", () => {
     expect(config.ui.title).toBe("Demo API");
     expect(config.ui.theme).toBe("system");
     expect(config.ui.density).toBe("comfortable");
+    expect(config.ui.language).toBe("en");
     expect(config.code.enabled).toBe("auto");
     expect(config.code.services).toBe(true);
     expect(config.code.utils).toBe(true);
@@ -40,6 +41,16 @@ describe("docs public contract", () => {
     expect(config.sources).toEqual([]);
     expect(config.endpoints.appJs).toBe("/_vext/docs/app.js");
     expect(config.publicEndpoints.appJs).toBe("/_vext/docs/app.js");
+  });
+
+  it("accepts Simplified Chinese and falls back for invalid language values", () => {
+    expect(
+      normalizeDocsConfig({ docs: { ui: { language: "zh-CN" } } }).ui.language,
+    ).toBe("zh-CN");
+    expect(
+      normalizeDocsConfig({ docs: { ui: { language: "invalid" as "en" } } }).ui
+        .language,
+    ).toBe("en");
   });
 
   it("normalizes explicit docs sources", () => {

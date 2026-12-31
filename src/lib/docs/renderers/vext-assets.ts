@@ -1,155 +1,328 @@
-import {
-  VEXT_FAVICON_SVG,
-  renderVextDocsThemeVariables,
-} from "../../brand/vext-brand.js";
+import { VEXT_FAVICON_SVG } from "../../brand/vext-brand.js";
+import { docsChineseText } from "./vext-ui-text.js";
 
-export const VEXT_DOCS_STYLE_CSS: string = `
+// Shared by the first paint and the complete stylesheet. These tokens are
+// local to the built-in renderer and do not change the framework brand palette.
+const darkDocsColors = `
+  color-scheme: dark;
+  --vext-bg: #0e141c;
+  --vext-nav: #111923;
+  --vext-panel: #141e2a;
+  --vext-panel-soft: #1a2634;
+  --vext-line: #293543;
+  --vext-line-soft: #202c39;
+  --vext-text: #edf3fa;
+  --vext-body: #c4d0dd;
+  --vext-muted: #90a4b7;
+  --vext-weak: #798ea3;
+  --vext-accent: #4ce0c5;
+  --vext-primary: #49e0bf;
+  --vext-primary-text: #092923;
+  --vext-accent-soft: rgba(39, 208, 168, .112);
+  --vext-code: #edf3fa;
+  --vext-code-bg: #0a1017;
+  --vext-code-fg: #c4d0dd;
+  --vext-json-key: #8fcdff;
+  --vext-json-string: #8ee5b5;
+  --vext-json-number: #ffb677;
+  --vext-json-other: #c6afff;
+  --vext-get: #79bafa;
+  --vext-warn: #f6b769;
+  --vext-danger: #ff8c92;
+  --vext-success: #8ee5b5;
+  --vext-mark-bg: #67501f;
+`;
+
+export const VEXT_DOCS_SHELL_CSS: string = `
 :root {
-${renderVextDocsThemeVariables("light")}
+  color-scheme: light;
+  --vext-bg: #fff;
+  --vext-nav: #f6f8fb;
+  --vext-panel: #fff;
+  --vext-panel-soft: #eef2f7;
+  --vext-line: #d7e0e9;
+  --vext-line-soft: #e3eaf1;
+  --vext-text: #152336;
+  --vext-body: #394f62;
+  --vext-muted: #556b80;
+  --vext-weak: #60758a;
+  --vext-accent: #007563;
+  --vext-primary: #007c68;
+  --vext-primary-text: white;
+  --vext-accent-soft: #e0f7f0;
+  --vext-code: #152336;
+  --vext-code-bg: #f7f9fc;
+  --vext-code-fg: #394f62;
+  --vext-json-key: #145f9e;
+  --vext-json-string: #09744d;
+  --vext-json-number: #ae4b05;
+  --vext-json-other: #7350a1;
+  --vext-get: #176ab8;
+  --vext-warn: #965000;
+  --vext-danger: #b73349;
+  --vext-success: #09744d;
+  --vext-mark-bg: #fff1b8;
+  --vext-card-shadow: none;
+  --vext-card-shadow-hover: none;
   --vext-density-scale: 1;
+  --vext-docs-top: 60px;
+  --vext-docs-gap: clamp(20px, 2.2vw, 42px);
+  --vext-docs-font: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
+  --vext-docs-mono: "SFMono-Regular", Consolas, "Liberation Mono", "Noto Sans Mono CJK SC", monospace;
 }
-
 :root[data-vext-docs-theme="dark"] {
-${renderVextDocsThemeVariables("dark")}
+${darkDocsColors}
 }
-
-:root[data-vext-docs-density="compact"] {
-  --vext-density-scale: 0.82;
-}
-
 @media (prefers-color-scheme: dark) {
   :root[data-vext-docs-theme="system"] {
-${renderVextDocsThemeVariables("dark")}
+${darkDocsColors}
   }
 }
-
-* {
-  box-sizing: border-box;
+:root[data-vext-docs-density="compact"] {
+  --vext-docs-top: 50px;
+  --vext-docs-gap: 18px;
 }
-
+@media (max-width: 720px) {
+  :root { --vext-docs-top: 52px; }
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html, body { margin: 0; height: 100%; overflow: hidden; }
 body {
-  margin: 0;
   background: var(--vext-bg);
-  color: var(--vext-text);
-  font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  color: var(--vext-body);
+  font: 14px/1.55 var(--vext-docs-font);
 }
-
 .vext-docs-shell {
-  min-height: 100vh;
+  height: 100dvh;
   display: grid;
-  grid-template-columns: var(--vext-docs-sidebar-width, 280px) 8px minmax(0, 1fr);
+  grid-template-rows: var(--vext-docs-top) minmax(0, 1fr);
 }
-
-.vext-docs-sidebar-backdrop,
-.vext-docs-mobile-nav-toggle,
-.vext-docs-mobile-sidebar-tools {
-  display: none;
+.vext-docs-layout {
+  display: grid;
+  grid-template-columns: var(--vext-docs-sidebar-width, 288px) 0 minmax(0, 1fr);
+  min-height: 0;
+  min-width: 0;
 }
-
+.vext-docs-header {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  padding: 0 24px 0 18px;
+  border-bottom: 1px solid var(--vext-line);
+  background: var(--vext-nav);
+  min-width: 0;
+  z-index: 10;
+}
+.vext-docs-brand {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  color: var(--vext-text);
+  font-weight: 700;
+  font-size: 19px;
+  letter-spacing: -.6px;
+  flex: none;
+  white-space: nowrap;
+}
+.vext-docs-brand-mark { width: 32px; height: 32px; flex: none; }
+.vext-docs-header-project {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  margin-right: auto;
+}
+.vext-docs-header-actions {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  flex: none;
+  margin-left: auto;
+}
 .vext-docs-sidebar {
+  min-height: 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
   border-right: 1px solid var(--vext-line);
-  background: var(--vext-panel);
-  padding: 20px;
-  position: sticky;
-  top: 0;
-  align-self: start;
-  height: 100vh;
-  overflow-y: auto;
-  scrollbar-color: var(--vext-line) transparent;
-  scrollbar-width: thin;
+  background: var(--vext-nav);
 }
-
-.vext-docs-sidebar::-webkit-scrollbar {
-  width: 8px;
+.vext-docs-sidebar-tools { padding: 15px 14px 0; }
+.vext-docs-sidebar nav { overflow-y: auto; flex: 1; padding: 2px 11px 14px; }
+.vext-docs-resizer { width: 6px; margin-left: -3px; z-index: 8; }
+.vext-docs-content {
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+  scroll-padding-top: 0;
+  overflow-anchor: none;
+  scrollbar-gutter: stable;
+  container: vext-docs / inline-size;
 }
-
-.vext-docs-sidebar::-webkit-scrollbar-thumb {
-  border-radius: 999px;
-  background: var(--vext-line);
+.vext-docs-document {
+  max-width: 1580px;
+  min-width: 0;
+  margin-inline: auto;
+  padding: 0 var(--vext-docs-gap) 40px;
 }
-
-.vext-docs-sidebar::-webkit-scrollbar-track {
+.vext-docs-search-box {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 2px 9px;
+  border: 1px solid var(--vext-line);
+  border-radius: 8px;
+  background: var(--vext-bg);
+  color: var(--vext-muted);
+}
+.vext-docs-search-box:focus-within { border-color: var(--vext-accent); }
+.vext-docs-search-box > .vext-docs-search-input {
+  flex: 1;
+  width: 100%;
+  min-width: 0;
+  font-family: inherit;
+  font-size: 13px;
+  line-height: 1.55;
+  padding: 6px 0;
+  border: 0;
+  border-radius: 4px;
   background: transparent;
+  color: var(--vext-text);
 }
-
-.vext-docs-resizer {
-  position: sticky;
-  top: 0;
-  align-self: start;
-  width: 8px;
-  height: 100vh;
-  cursor: col-resize;
-  touch-action: none;
-  z-index: 5;
+.vext-docs-search-box kbd {
+  font: 11px/1.5 var(--vext-docs-mono);
+  color: var(--vext-muted);
+  border: 1px solid var(--vext-line);
+  border-radius: 4px;
+  padding: 1px 5px;
+  background: var(--vext-panel-soft);
 }
+.vext-docs-sidebar-close { display: none; }
+.vext-docs-layout.vext-docs-nav-collapsed { grid-template-columns: minmax(0, 1fr); }
+.vext-docs-nav-collapsed > .vext-docs-sidebar,
+.vext-docs-nav-collapsed > .vext-docs-resizer { display: none; }
+@media (max-width: 980px) {
+  .vext-docs-layout { display: block; }
+  .vext-docs-content { height: 100%; }
+  .vext-docs-sidebar, .vext-docs-resizer { display: none; }
+  .vext-docs-nav-open .vext-docs-sidebar { display: flex; height: 100%; width: 100%; }
+  .vext-docs-nav-open .vext-docs-content { display: none; }
+  .vext-docs-sidebar-close { display: inline-flex; }
+  .vext-docs-header .vext-docs-header-project, .vext-docs-header .vext-docs-source-switcher { display: none; }
+  .vext-docs-header { padding: 0 14px; gap: 10px; }
+}
+@media (max-width: 720px) {
+  .vext-docs-header { padding: 0 10px; gap: 6px; }
+  .vext-docs-brand { font-size: 16px; gap: 5px; }
+  .vext-docs-brand-mark { width: 26px; height: 26px; }
+  .vext-docs-header-actions { gap: 4px; }
+  .vext-docs-brand { margin-right: auto; }
+  #vext-docs-active-spec { display: none; }
+}
+@media (max-width: 380px) {
+  .vext-docs-header { padding-inline: 6px; gap: 3px; }
+  .vext-docs-brand-mark { display: none; }
+}
+`;
 
-.vext-docs-resizer::after {
-  content: "";
-  position: absolute;
-  top: 18px;
-  bottom: 18px;
-  left: 3px;
-  width: 2px;
-  border-radius: 999px;
+export const VEXT_DOCS_STYLE_CSS: string = `
+${VEXT_DOCS_SHELL_CSS}
+* { scrollbar-width: thin; scrollbar-color: var(--vext-line) transparent; }
+code, pre { font-family: var(--vext-docs-mono); }
+:where(button, select, input, textarea, summary) { font: inherit; color: inherit; }
+:where(button, summary) { cursor: pointer; }
+button {
+  min-height: 33px;
+  padding: 5px 11px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
   background: transparent;
-  transition: background 120ms ease;
+  color: var(--vext-body);
+  border: 1px solid transparent;
+  border-radius: 7px;
+  font-size: 13px;
 }
-
-.vext-docs-resizer:hover::after,
-.vext-docs-resizer:focus-visible::after,
-.vext-docs-resizing .vext-docs-resizer::after {
-  background: var(--vext-accent);
-}
-
-.vext-docs-resizer:focus-visible {
+button:disabled { opacity: .45; cursor: default; }
+button:hover:not(:disabled), summary:hover { color: var(--vext-text); background: var(--vext-panel-soft); }
+:where(button, a, input, textarea, select, summary, [tabindex]):focus-visible {
   outline: 2px solid var(--vext-accent);
   outline-offset: 2px;
 }
-
-.vext-docs-resizing {
-  cursor: col-resize;
-  user-select: none;
-}
-
-.vext-docs-brand {
-  display: flex;
-  gap: 10px;
+.vext-docs-resizer { position: relative; cursor: col-resize; touch-action: none; }
+.vext-docs-resizer:hover, .vext-docs-resizing .vext-docs-resizer { background: var(--vext-accent); opacity: .5; }
+.vext-docs-resizing { user-select: none; cursor: col-resize; }
+.vext-docs-header-actions > button, .vext-docs-header-actions > a,
+.vext-docs-header-actions > details > summary, .vext-docs-mobile-nav-toggle {
+  display: inline-flex;
   align-items: center;
-  font-weight: 700;
-  margin-bottom: 18px;
+  padding: 5px 9px;
+  min-height: 33px;
+  border-radius: 8px;
+  font-size: 13px;
+  white-space: nowrap;
 }
-
-.vext-docs-brand-mark {
-  width: 30px;
-  height: 30px;
-  flex: 0 0 auto;
-}
-
-.vext-docs-content {
-  min-width: 0;
-  padding: 24px;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 0 18px;
-}
-
-.vext-docs-header {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 10px 16px;
-  align-items: end;
-  justify-content: stretch;
-  margin-bottom: 22px;
-}
-
-.vext-docs-search-tools,
-.vext-docs-ui-controls {
+.vext-docs-search-tools {
   display: flex;
-  flex-wrap: wrap;
+  align-items: center;
   gap: 6px;
-  align-items: center;
+  margin-top: 8px;
+  margin-bottom: 4px;
 }
-
+.vext-docs-search-tools select {
+  flex: 1;
+  min-width: 0;
+  height: 24px;
+  padding: 0 2px;
+  font-size: 12px;
+  background: transparent;
+  color: var(--vext-muted);
+  border: 0;
+}
+.vext-docs-search-tools select option { background: var(--vext-panel); color: var(--vext-body); }
+.vext-docs-search-tools button { min-height: 27px; padding: 3px 5px; font-size: 12px; }
+.vext-docs-nav-heading, .vext-docs-nav-heading-label, .vext-docs-nav-heading-actions {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+}
+.vext-docs-nav-heading {
+  justify-content: space-between;
+  margin: 10px 0 6px 3px;
+  color: var(--vext-muted);
+  font-size: 11px;
+  letter-spacing: 1px;
+  font-weight: 650;
+}
+.vext-docs-nav-heading [data-nav-count] {
+  padding: 1px 5px;
+  font: 12px var(--vext-docs-mono);
+  letter-spacing: 0;
+  background: var(--vext-panel-soft);
+  border-radius: 4px;
+}
+.vext-docs-nav-heading-actions button {
+  min-height: 24px;
+  min-width: 25px;
+  padding: 2px 4px;
+  color: var(--vext-muted);
+}
+.vext-docs-nav-empty { padding: 24px 8px; text-align: center; color: var(--vext-muted); }
+.vext-docs-nav-empty p { margin: 0; }
+.vext-docs-nav-empty button { color: var(--vext-accent); }
+@media (max-height: 820px) and (min-width: 981px) {
+  .vext-docs-nav-heading { margin-top: 5px; }
+}
+.vext-docs-spec-panel { min-width: 0; }
+.vext-docs-spec-panel pre { max-height: 45vh; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
+@media (max-width: 720px) {
+  .vext-docs-header-actions > button, .vext-docs-header-actions > details > summary, .vext-docs-mobile-nav-toggle {
+    min-height: 30px; padding: 5px 7px; font-size: 12px;
+  }
+}
 .vext-docs-ui-controls {
   grid-column: 1 / -1;
   align-self: end;
@@ -185,7 +358,6 @@ body {
 .vext-docs-source-button:focus-visible {
   background: var(--vext-accent-soft);
   color: var(--vext-accent);
-  outline: none;
 }
 
 .vext-docs-ui-controls label {
@@ -229,7 +401,6 @@ body {
 .vext-docs-overview-button:focus-visible {
   background: var(--vext-accent-soft);
   color: var(--vext-accent);
-  outline: none;
 }
 
 .vext-docs-copy-button.is-copied {
@@ -237,87 +408,164 @@ body {
   color: var(--vext-success);
 }
 
-.vext-docs-header h1 {
-  grid-column: 1 / -1;
-  margin: 0;
-  font-size: 24px;
-  line-height: 1.2;
+.vext-docs-preferences:not(:has(> :not([hidden]))) { display: none; }
+.vext-docs-preferences { padding: 22px 0 26px; border-bottom: 1px solid var(--vext-line); }
+.vext-docs-preference-frame { position: relative; min-width: 0; }
+.vext-docs-preference-caption {
+  display: flex; align-items: center; min-height: 27px; margin: 0 0 10px; padding-inline-end: 74px;
+  color: var(--vext-accent); font-size: 11px; font-weight: 650; letter-spacing: 1.1px; text-transform: uppercase;
 }
-
-.vext-docs-header input {
-  grid-column: 1 / -1;
-  width: min(760px, 100%);
-  height: 36px;
-  border: 1px solid var(--vext-line);
-  border-radius: 6px;
-  background: var(--vext-panel);
-  color: var(--vext-text);
-  padding: 0 12px;
-  font: inherit;
+.vext-docs-preference-tabs {
+  display: flex;
+  gap: 22px;
+  overflow-x: auto;
+  border-bottom: 1px solid var(--vext-line);
+  margin-bottom: 18px;
 }
-
-.vext-docs-auth {
-  grid-column: 1 / -1;
-  width: min(760px, 100%);
-  min-width: 0;
-  border: 1px solid var(--vext-line);
-  border-radius: 6px;
-  background: var(--vext-panel);
-}
-
-.vext-docs-auth summary {
-  cursor: pointer;
-  padding: 8px 10px;
-  color: var(--vext-accent);
-  font-weight: 650;
-}
-
-.vext-docs-auth-body {
-  display: grid;
-  gap: 8px;
-  padding: 0 10px 10px;
-}
-
-.vext-docs-auth label {
-  display: grid;
-  gap: 5px;
+.vext-docs-preference-tabs > button {
+  background: transparent;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
+  padding: 9px 0 13px;
   color: var(--vext-muted);
-  font-size: 12px;
+  font-weight: 600;
+  font-size: 14px;
+  flex: none;
 }
-
-.vext-docs-auth input {
-  width: 100%;
-  height: 32px;
+.vext-docs-preference-tabs > button[aria-selected="true"] { color: var(--vext-accent); border-bottom-color: var(--vext-accent); }
+.vext-docs-preference-panel { min-width: 0; }
+.vext-docs-preference-panel:not([open]) { display: none; }
+.vext-docs-preference-panel > summary {
+  position: absolute;
+  top: 0;
+  inset-inline-end: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 27px;
+  width: max-content;
   border: 1px solid var(--vext-line);
-  border-radius: 6px;
-  background: var(--vext-panel);
-  padding: 0 10px;
-  color: var(--vext-text);
-  font: inherit;
+  border-radius: 7px;
+  padding: 3px 8px;
+  font-size: 12px;
+  color: var(--vext-muted);
 }
-
+.vext-docs-preference-panel > summary .vext-docs-icon { width: 13px; height: 13px; }
+.vext-docs-preference-panel h2 { margin: 0 0 12px; font-size: 23px; color: var(--vext-text); }
+.vext-docs-preference-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 18px;
+  align-items: start;
+}
+.vext-docs-preference-card, .vext-docs-ui-controls {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+  padding: 17px 18px;
+  border: 1px solid var(--vext-line);
+  border-radius: 10px;
+  background: var(--vext-panel);
+  overflow-wrap: anywhere;
+}
+.vext-docs-preference-card p { margin: 0; }
+.vext-docs-preference-card code { color: var(--vext-accent); }
+.vext-docs-auth-body { min-width: 0; }
+.vext-docs-credential {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+  margin-top: 14px;
+  border: 1px solid var(--vext-line);
+  border-radius: 10px;
+  padding: 17px 18px;
+  background: var(--vext-panel);
+}
+.vext-docs-credential:first-child { margin-top: 0; }
+.vext-docs-credential-heading,
+.vext-docs-credential-badges,
+.vext-docs-credential-actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.vext-docs-credential-heading { justify-content: space-between; }
+.vext-docs-credential-heading strong { color: var(--vext-text); }
+.vext-docs-credential-place { color: var(--vext-muted); font-size: 11px; font-weight: 650; letter-spacing: 1.1px; text-transform: uppercase; }
+.vext-docs-credential-state { border-radius: 5px; padding: 3px 8px; font-size: 12px; color: var(--vext-muted); background: var(--vext-panel-soft); }
+.vext-docs-credential-state[data-configured="true"] { color: var(--vext-accent); background: var(--vext-accent-soft); }
+.vext-docs-credential-actions > button.vext-docs-auth-apply,
+.vext-docs-credential-actions > button.vext-docs-auth-single-clear,
+button.vext-docs-auth-clear {
+  min-height: 27px;
+  font-size: 12px;
+  padding: 3px 7px;
+  gap: 5px;
+}
+.vext-docs-credential-actions > button.vext-docs-auth-single-clear,
+button.vext-docs-auth-clear { border-color: transparent; background: transparent; }
+button.vext-docs-auth-clear, button.vext-docs-auth-clear:hover:not(:disabled) { color: var(--vext-danger); }
 .vext-docs-auth-actions {
   display: flex;
+  align-items: center;
   flex-wrap: wrap;
   gap: 8px;
-  align-items: center;
+  margin-top: 12px;
 }
-
-.vext-docs-auth-clear {
-  min-height: 30px;
-  border-radius: 6px;
-  cursor: pointer;
-  font: inherit;
-  font-size: 12px;
+.vext-docs-auth-status { margin: 0; color: var(--vext-muted); font-size: 12px; }
+.vext-docs-auth label { display: grid; gap: 7px; color: var(--vext-body); font-size: 13px; }
+.vext-docs-auth input {
+  width: 100%;
+  height: 37px;
+  min-width: 0;
+  border: 1px solid var(--vext-line);
+  border-radius: 7px;
+  background: var(--vext-code-bg);
+  padding: 0 10px;
+  color: var(--vext-text);
+  font-family: inherit;
+  font-size: 13px;
+  line-height: 1.55;
+}
+#vext-docs-authorize {
+  background: var(--vext-accent-soft);
+  border: 1px solid color-mix(in srgb, var(--vext-accent) 42%, transparent);
+  color: var(--vext-accent);
+  font-weight: 600;
   padding: 6px 10px;
+  line-height: 18px;
+  order: -1;
+}
+#vext-docs-authorize > small { font: 11px var(--vext-docs-mono); color: inherit; }
+.vext-docs-display-shortcut { flex: none; }
+@media (max-width: 1100px) { .vext-docs-density-shortcut { display: none !important; } }
+@media (max-width: 720px) {
+  .vext-docs-display-shortcut, #vext-docs-authorize > small { display: none !important; }
+  .vext-docs-header .vext-docs-header-actions { gap: 5px; }
+  #vext-docs-authorize { padding: 5px 8px; gap: 4px; }
+  #vext-docs-authorize .vext-docs-icon { width: 14px; }
+}
+@media (max-width: 380px) {
+  #vext-docs-authorize { padding-inline: 6px; }
+  #vext-docs-authorize .vext-docs-icon { display: none; }
+}
+@container vext-docs (max-width: 830px) {
+  .vext-docs-preference-grid { grid-template-columns: minmax(0, 1fr); }
+  .vext-docs-preference-tabs { gap: 17px; }
+  .vext-docs-preference-tabs > button { font-size: 13px; }
+}
+@container vext-docs (max-width: 620px) {
+  .vext-docs-credential { padding: 12px; }
+  .vext-docs-preference-tabs { gap: 14px; }
+  .vext-docs-preference-tabs > button { font-size: 12px; }
+}
+@media (max-width: 380px) {
+  .vext-docs-preference-tabs { gap: 12px; }
+  .vext-docs-preference-tabs > button { font-size: 11px; }
 }
 
-.vext-docs-auth-status {
-  margin: 0;
-  color: var(--vext-muted);
-  font-size: 12px;
+.vext-docs-status-ready {
+  position: absolute;
+  width: 1px; height: 1px;
+  overflow: hidden; clip-path: inset(100%);
 }
-
 .vext-docs-status {
   color: var(--vext-muted);
   margin-bottom: 12px;
@@ -331,7 +579,8 @@ body {
   padding: 10px 0 18px;
 }
 
-.vext-docs-panel[data-vext-docs-view="overview"] {
+.vext-docs-panel[data-vext-docs-view="overview"],
+.vext-docs-panel:has(> .vext-docs-section > .vext-docs-code-item) {
   background: transparent;
   border: 0;
   padding: 0;
@@ -350,20 +599,20 @@ body {
 }
 
 @media (min-width: 1400px) {
-  .vext-docs-content {
+  .vext-docs-document:has(.vext-docs-outline:not([hidden])) {
+    display: grid;
+    gap: 0 18px;
     grid-template-columns: minmax(0, 1fr) 230px;
+    grid-template-areas: "preferences preferences" "status status" "panel outline";
   }
 
-  .vext-docs-header,
-  .vext-docs-status,
-  .vext-docs-panel {
-    grid-column: 1;
-  }
+  .vext-docs-status { grid-area: status; }
+  .vext-docs-panel { grid-area: panel; }
+  .vext-docs-preferences { grid-area: preferences; }
 
   .vext-docs-outline {
     display: block;
-    grid-column: 2;
-    grid-row: 2 / span 2;
+    grid-area: outline;
     align-self: start;
     position: sticky;
     top: 18px;
@@ -373,6 +622,7 @@ body {
     border-radius: 8px;
     background: var(--vext-panel);
     padding: 12px;
+    margin-top: 26px;
   }
 }
 
@@ -397,7 +647,6 @@ body {
 .vext-docs-outline-link:focus-visible {
   background: var(--vext-accent-soft);
   color: var(--vext-accent);
-  outline: none;
 }
 
 .vext-docs-empty,
@@ -471,47 +720,9 @@ body {
   }
 }
 
-.vext-docs-operation {
-  display: grid;
-  grid-template-columns: 88px minmax(0, 1fr);
-  gap: 12px;
-  align-items: start;
-  margin: 16px 22px 26px;
-  padding: calc(18px * var(--vext-density-scale));
-  border: 1px solid var(--vext-line);
-  border-left: 4px solid var(--vext-accent);
-  border-radius: 8px;
-  background: var(--vext-panel);
-  box-shadow: var(--vext-card-shadow);
-  transition: border-color 140ms ease, box-shadow 140ms ease, transform 140ms ease;
-}
-
-.vext-docs-operation:hover,
-.vext-docs-operation:focus-within {
-  border-color: var(--vext-accent);
-  border-left-color: var(--vext-accent);
-  box-shadow: var(--vext-card-shadow-hover);
-  transform: translateY(-1px);
-}
-
-.vext-docs-operation:last-child {
-  margin-bottom: 6px;
-}
-
-.vext-docs-operation + .vext-docs-operation {
-  margin-top: 24px;
-}
-
-.vext-docs-operation-body {
-  min-width: 0;
-}
-
-.vext-docs-operation-body > .vext-docs-detail,
-.vext-docs-operation-body > .vext-docs-tryout {
-  margin-top: 16px;
-  padding-top: 16px;
-  border-top: 1px solid var(--vext-line);
-}
+.vext-docs-operation { min-width: 0; }
+.vext-docs-operation + .vext-docs-operation { margin-top: 42px; }
+.vext-docs-operation-body { min-width: 0; }
 
 .vext-docs-method {
   display: inline-flex;
@@ -571,30 +782,38 @@ body {
 .vext-docs-source-link:hover,
 .vext-docs-source-link:focus-visible {
   background: var(--vext-accent-soft);
-  outline: none;
 }
 
 .vext-docs-code-item {
-  margin: 16px 22px 26px;
-  padding: 18px 20px 20px;
-  border: 1px solid var(--vext-line);
-  border-left: 4px solid var(--vext-success);
-  border-radius: 8px;
-  background: var(--vext-panel);
-  box-shadow: var(--vext-card-shadow);
-  transition: border-color 140ms ease, box-shadow 140ms ease, transform 140ms ease;
+  margin: 0;
+  padding: 26px 0 36px;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
-
-.vext-docs-code-item:hover,
-.vext-docs-code-item:focus-within {
-  border-color: var(--vext-success);
-  border-left-color: var(--vext-success);
-  box-shadow: var(--vext-card-shadow-hover);
-  transform: translateY(-1px);
+.vext-docs-code-crumb {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 9px;
+  margin-bottom: 15px;
+  color: var(--vext-muted);
+  font-size: 13px;
 }
-
-.vext-docs-code-item:last-child {
-  margin-bottom: 6px;
+.vext-docs-code-crumb > button {
+  min-height: 27px; padding: 3px 7px 3px 0; color: var(--vext-muted);
+  border-color: transparent; background: transparent;
+}
+.vext-docs-section:has(> .vext-docs-code-item) > .vext-docs-section-heading {
+  padding-inline: 0;
+  color: var(--vext-muted);
+}
+.vext-docs-section > .vext-docs-code-item {
+  padding-block: 12px 26px;
+}
+.vext-docs-section > .vext-docs-code-item > .vext-docs-code-title {
+  padding-bottom: 0;
+  border: 0;
+  font-size: clamp(21px, 2vw, 30px);
 }
 
 .vext-docs-code-item + .vext-docs-code-item {
@@ -867,15 +1086,13 @@ body {
 }
 
 .vext-docs-tab {
-  min-width: 0 !important;
-  border: 1px solid var(--vext-line) !important;
-  background: var(--vext-panel) !important;
-  color: var(--vext-muted) !important;
+  min-width: 0;
+  color: var(--vext-muted);
 }
 
 .vext-docs-tab[aria-selected="true"] {
-  background: var(--vext-accent-soft) !important;
-  color: var(--vext-accent) !important;
+  background: var(--vext-accent-soft);
+  color: var(--vext-accent);
   font-weight: 650;
 }
 
@@ -961,19 +1178,6 @@ body {
   font-size: 13px;
 }
 
-.vext-docs-secondary-button {
-  border: 1px solid var(--vext-line) !important;
-  background: var(--vext-panel) !important;
-  color: var(--vext-muted) !important;
-}
-
-.vext-docs-secondary-button:hover,
-.vext-docs-secondary-button:focus-visible {
-  background: var(--vext-accent-soft) !important;
-  color: var(--vext-accent) !important;
-  outline: none;
-}
-
 .vext-docs-auth-note,
 .vext-docs-hook-note {
   color: var(--vext-muted);
@@ -1053,7 +1257,6 @@ body {
 .vext-docs-history-list button:focus-visible {
   background: var(--vext-accent-soft);
   color: var(--vext-accent);
-  outline: none;
 }
 
 .vext-docs-tryout label {
@@ -1079,23 +1282,6 @@ body {
   min-height: 76px;
   resize: vertical;
   font-family: ui-monospace, SFMono-Regular, Consolas, "Liberation Mono", monospace;
-}
-
-.vext-docs-tryout button {
-  justify-self: start;
-  border: 0;
-  border-radius: 6px;
-  background: var(--vext-accent);
-  color: white;
-  cursor: pointer;
-  font: inherit;
-  min-width: 76px;
-  padding: 8px 12px;
-}
-
-.vext-docs-tryout button:disabled {
-  cursor: not-allowed;
-  opacity: 0.6;
 }
 
 .vext-docs-tryout .vext-docs-copy-button {
@@ -1133,7 +1319,6 @@ body {
 .vext-docs-load-more:hover,
 .vext-docs-load-more:focus-visible {
   background: var(--vext-accent-soft);
-  outline: none;
 }
 
 .vext-docs-nav-button {
@@ -1160,7 +1345,21 @@ body {
 .vext-docs-nav-button:hover,
 .vext-docs-nav-button:focus-visible {
   background: var(--vext-accent-soft);
-  outline: none;
+}
+
+.vext-docs-nav-category {
+  display: flex;
+  align-items: stretch;
+}
+
+.vext-docs-nav-category > .vext-docs-nav-caret-button {
+  width: 21px;
+  height: auto;
+}
+
+.vext-docs-nav-category > .vext-docs-nav-button {
+  min-width: 0;
+  padding-left: 0;
 }
 
 .vext-docs-nav-tree {
@@ -1228,7 +1427,6 @@ body {
 .vext-docs-nav-caret-button:focus-visible {
   background: var(--vext-accent-soft);
   color: var(--vext-accent);
-  outline: none;
 }
 
 .vext-docs-nav-caret {
@@ -1242,8 +1440,7 @@ body {
   transition: transform 120ms ease;
 }
 
-.vext-docs-nav-branch[aria-expanded="true"] .vext-docs-nav-caret,
-.vext-docs-nav-button[aria-expanded="true"] .vext-docs-nav-caret {
+.vext-docs-nav-caret-button[aria-expanded="true"] .vext-docs-nav-caret {
   transform: rotate(90deg);
 }
 
@@ -1280,12 +1477,13 @@ body {
 .vext-docs-nav-method {
   flex: 0 0 auto;
   min-width: 36px;
-  color: var(--vext-accent);
+  color: var(--vext-warn);
   font-size: 11px;
   font-weight: 700;
   text-transform: uppercase;
 }
 
+.vext-docs-nav-method[data-method="get"] { color: #39b89c; }
 .vext-docs-nav-param {
   color: var(--vext-muted);
   font-family: ui-monospace, SFMono-Regular, Consolas, "Liberation Mono", monospace;
@@ -1301,25 +1499,38 @@ body {
 
 .vext-docs-overview-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
-  gap: 10px;
-  margin-top: 16px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 13px;
+  margin-top: 22px;
 }
 
 .vext-docs-overview-card {
+  justify-content: flex-start;
+  gap: 13px;
   border: 1px solid var(--vext-line);
-  border-radius: 8px;
-  background: var(--vext-panel);
-  padding: 12px;
+  border-radius: 10px;
+  background: var(--vext-nav);
+  padding: 15px 16px;
+  white-space: normal;
   text-align: left;
   width: 100%;
 }
 
 .vext-docs-overview-card strong {
-  display: block;
+  margin-inline-start: auto;
   color: var(--vext-text);
-  font-size: 18px;
-  line-height: 1.2;
+  font: 600 21px var(--vext-docs-mono);
+}
+.vext-docs-overview-card .vext-docs-icon { color: var(--vext-accent); width: 19px; height: 19px; }
+.vext-docs-overview-card .vext-docs-overview-label { display: flex; align-items: center; gap: 13px; min-width: 0; }
+@container vext-docs (max-width: 720px) {
+  .vext-docs-overview-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .vext-docs-overview-card { padding: 10px; gap: 7px; }
+  .vext-docs-overview-card strong { font-size: 16px; }
+  .vext-docs-overview-card .vext-docs-icon { width: 15px; height: 15px; }
+}
+@container vext-docs (max-width: 420px) {
+  .vext-docs-overview-card .vext-docs-icon { display: none; }
 }
 
 .vext-docs-overview-card span {
@@ -1405,7 +1616,6 @@ body {
 .vext-docs-nav-child:focus-visible {
   background: var(--vext-accent-soft);
   color: var(--vext-accent);
-  outline: none;
 }
 
 .vext-docs-noscript {
@@ -1420,129 +1630,15 @@ body {
     transition: none;
   }
 
-  .vext-docs-operation:hover,
-  .vext-docs-operation:focus-within,
-  .vext-docs-code-item:hover,
-  .vext-docs-code-item:focus-within {
-    transform: none;
-  }
 }
 
-@media (max-width: 760px) {
-  .vext-docs-shell {
-    grid-template-columns: 1fr;
-    overflow-x: clip;
-  }
-
-  body.vext-docs-nav-locked {
-    overflow: hidden;
-  }
-
-  .vext-docs-mobile-nav-toggle {
-    display: inline-flex;
-    width: fit-content;
-    min-height: 36px;
-    align-items: center;
-    justify-content: center;
-    border: 1px solid var(--vext-line);
-    border-radius: 6px;
-    background: var(--vext-panel);
-    color: var(--vext-accent);
-    cursor: pointer;
-    font: inherit;
-    font-weight: 650;
-    padding: 7px 12px;
-  }
-
-  .vext-docs-mobile-nav-toggle:focus-visible {
-    outline: 2px solid var(--vext-accent);
-    outline-offset: 2px;
-  }
-
-  .vext-docs-sidebar-backdrop {
-    position: fixed;
-    inset: 0;
-    z-index: 35;
-    background: rgba(15, 23, 42, 0.42);
-  }
-
-  .vext-docs-shell.vext-docs-nav-open .vext-docs-sidebar-backdrop {
-    display: block;
-  }
-
-  .vext-docs-sidebar {
-    display: none;
-    width: min(88vw, 380px);
-    border-right: 1px solid var(--vext-line);
-    border-bottom: 0;
-    box-shadow: 20px 0 44px rgba(15, 23, 42, 0.18);
-    position: fixed;
-    inset: 0 auto 0 0;
-    z-index: 40;
-    height: 100vh;
-    max-height: none;
-    overflow-y: auto;
-    padding: 16px;
-    transform: translateX(-104%);
-    transition: transform 180ms ease;
-  }
-
-  .vext-docs-shell.vext-docs-nav-open .vext-docs-sidebar {
-    display: block;
-    transform: translateX(0);
-  }
-
-  .vext-docs-mobile-sidebar-tools {
-    display: grid;
-    gap: 10px;
-    margin: 0 0 12px;
-    padding-bottom: 12px;
-    border-bottom: 1px solid var(--vext-line);
-  }
-
-  .vext-docs-mobile-sidebar-tools input {
-    width: 100%;
-  }
-
-  .vext-docs-header > .vext-docs-search-tools {
-    display: none;
-  }
-
-  .vext-docs-sidebar::-webkit-scrollbar {
-    width: 5px;
-  }
-
-  .vext-docs-resizer {
-    display: none;
-  }
-
-  .vext-docs-content {
-    padding: 16px;
-  }
-
-  .vext-docs-header {
-    align-items: stretch;
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .vext-docs-header input,
-  .vext-docs-auth {
-    width: 100%;
-  }
-
+@media (max-width: 980px) {
   .vext-docs-panel {
     padding: 8px 0 12px;
   }
 
-  .vext-docs-operation,
   .vext-docs-code-item {
     margin: 12px 0 18px;
-  }
-
-  .vext-docs-operation {
-    grid-template-columns: 1fr;
-    gap: 10px;
-    padding: 14px;
   }
 
   .vext-docs-method {
@@ -1631,6 +1727,658 @@ body {
     margin: 4px 0 22px;
   }
 }
+
+.vext-docs-panel:has(> .vext-docs-operation) {
+  border: 0;
+  padding: 0;
+  background: transparent;
+}
+
+.vext-docs-operation-header { padding-top: 20px; }
+.vext-docs-breadcrumb, .vext-docs-titlebar, .vext-docs-breadcrumb-tools {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.vext-docs-breadcrumb { color: var(--vext-muted); font-size: 12px; justify-content: space-between; }
+.vext-docs-breadcrumb > span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.vext-docs-titlebar { flex-wrap: wrap; margin: 12px 0 6px; }
+.vext-docs-titlebar .vext-docs-meta { margin: 0; }
+.vext-docs-breadcrumb .vext-docs-metadata { margin: 0; }
+.vext-docs-breadcrumb .vext-docs-metadata summary { padding: 3px; white-space: nowrap; }
+.vext-docs-summary {
+  margin: 0;
+  color: var(--vext-text);
+  font-size: clamp(23px, 2vw, 30px);
+  font-weight: 660;
+  line-height: 1.42;
+  letter-spacing: -.6px;
+  overflow-wrap: anywhere;
+}
+.vext-docs-operation-header > .vext-docs-code-desc {
+  margin: 0 0 3px;
+  padding: 0;
+  border: 0;
+  color: var(--vext-muted);
+  line-height: 1.7;
+}
+.vext-docs-auth-badge {
+  min-height: 0;
+  padding: 2px 7px;
+  color: var(--vext-accent);
+  background: var(--vext-accent-soft);
+  font-size: 12px;
+  border: 0;
+  border-radius: 5px;
+}
+.vext-docs-reader-tabs {
+  position: sticky;
+  top: 0;
+  z-index: 4;
+  padding-top: 14px;
+  background: var(--vext-bg);
+}
+.vext-docs-operation-route, .vext-docs-route-actions, .vext-docs-example-actions {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  min-width: 0;
+}
+.vext-docs-operation-route {
+  min-height: 54px;
+  padding: 9px 11px 9px 15px;
+  border: 1px solid var(--vext-line);
+  border-radius: 10px;
+  background: var(--vext-nav);
+  gap: 12px;
+}
+.vext-docs-operation-route .vext-docs-method {
+  padding: 7px 10px;
+  min-width: 0;
+  min-height: 0;
+  font: 700 13px/1 var(--vext-docs-mono);
+  border-radius: 5px;
+  color: var(--vext-warn);
+  background: color-mix(in srgb, var(--vext-warn) 13%, transparent);
+}
+.vext-docs-operation-route .vext-docs-method[data-method="get"] {
+  color: #39b89c;
+  background: rgba(16, 200, 178, .1);
+}
+.vext-docs-operation-route .vext-docs-path {
+  flex: 1;
+  min-width: 0;
+  color: var(--vext-text);
+  font: 500 15px/1.6 var(--vext-docs-mono);
+  letter-spacing: .1px;
+}
+.vext-docs-secondary-button { border-color: var(--vext-line); background: var(--vext-panel); }
+button.vext-docs-primary-button {
+  min-height: 33px;
+  color: var(--vext-primary-text);
+  background: var(--vext-primary);
+  border-color: transparent;
+  font-weight: 650;
+  padding: 5px 15px;
+}
+button.vext-docs-primary-button:hover:not(:disabled) {
+  color: var(--vext-primary-text);
+  background: var(--vext-primary);
+  filter: brightness(1.07);
+}
+.vext-docs-reader-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px;
+  margin-top: 10px;
+  border-bottom: 1px solid var(--vext-line);
+}
+.vext-docs-reader-bar > .vext-docs-tablist {
+  min-width: 0;
+  gap: 26px;
+  padding: 0;
+  overflow: visible;
+}
+.vext-docs-reader-bar [data-pair] { min-height: 28px; padding: 3px 7px; font-size: 12px; }
+.vext-docs-reader-bar [data-pair][aria-pressed="true"] { color: var(--vext-accent); background: var(--vext-accent-soft); }
+.vext-docs-reader-bar > .vext-docs-tablist > .vext-docs-tab {
+  padding: 13px 2px 14px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
+  margin-bottom: -1px;
+  background: transparent;
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1.55;
+  flex: none;
+}
+.vext-docs-reader-bar > .vext-docs-tablist > .vext-docs-tab[aria-selected="true"] {
+  border-bottom-color: var(--vext-accent);
+  color: var(--vext-accent);
+  font-weight: 600;
+}
+.vext-docs-reader > .vext-docs-tabpanels > .vext-docs-tabpanel {
+  min-width: 0;
+  min-height: 0;
+  border: 0;
+  padding: 22px 0 0;
+  background: transparent;
+}
+.vext-docs-response-tabs .vext-docs-tablist { flex-wrap: wrap; }
+.vext-docs-response-tabs .vext-docs-tab {
+  background: var(--vext-nav);
+  border-color: var(--vext-line);
+  font: 600 13px var(--vext-docs-mono);
+  min-height: 32px;
+}
+.vext-docs-response-tabs .vext-docs-tab[aria-selected="true"] {
+  border-color: var(--vext-accent);
+  background: var(--vext-accent-soft);
+}
+.vext-docs-response-tabs .vext-docs-tabpanels { display: none; }
+.vext-docs-reading-columns {
+  display: grid;
+  grid-template-columns: minmax(0, 1.32fr) minmax(355px, 1fr);
+  align-items: start;
+  gap: clamp(18px, 2cqw, 32px);
+}
+.vext-docs-reading-columns > :only-child { grid-column: 1 / -1; }
+.vext-docs-reading-examples { position: sticky; top: 142px; min-width: 0; }
+.vext-docs-field-header { display: flex; align-items: center; flex-wrap: wrap; gap: 9px; margin-bottom: 10px; }
+.vext-docs-field-header h3 { margin: 0 auto 0 0; font-size: 16px; color: var(--vext-text); }
+.vext-docs-field-header input {
+  max-width: 170px;
+  min-width: 0;
+  padding: 4px 9px;
+  border: 1px solid var(--vext-line);
+  border-radius: 8px;
+  background: var(--vext-bg);
+  color: var(--vext-text);
+  font-size: 12px;
+}
+.vext-docs-field-header input::placeholder { color: var(--vext-weak); }
+.vext-docs-field-table .vext-docs-field-copy {
+  min-width: 19px;
+  margin-inline-start: 3px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  opacity: 0;
+}
+.vext-docs-field-copy > .vext-docs-icon { width: 13px; height: 13px; }
+.vext-docs-field-table tr:hover .vext-docs-field-copy,
+.vext-docs-field-table .vext-docs-field-copy:focus-visible,
+.vext-docs-field-table .vext-docs-field-copy.is-copied { opacity: 1; }
+.vext-docs-reader .vext-docs-detail { margin: 0 0 22px; }
+.vext-docs-field-table {
+  --vext-docs-row-padding: 11px;
+  border: 1px solid var(--vext-line);
+  border-radius: 10px;
+  overflow: visible;
+}
+.vext-docs-field-table .vext-docs-table { display: block; min-width: 0; }
+.vext-docs-field-table :is(thead, tbody) { display: block; }
+.vext-docs-field-table tr {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 40%) minmax(0, 19%) minmax(0, 1fr);
+  padding: 0;
+  border: 0;
+  margin: 0;
+}
+.vext-docs-field-table tr + tr, .vext-docs-field-table tbody { border-top: 1px solid var(--vext-line-soft); }
+.vext-docs-field-table :is(td, th) {
+  display: block;
+  border: 0 !important;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  padding: var(--vext-docs-row-padding) 9px;
+}
+.vext-docs-field-table th { padding-block: 8px; background: var(--vext-nav); color: var(--vext-muted); font-size: 12px; }
+.vext-docs-field-table td::before { content: none; }
+.vext-docs-field-table .vext-docs-required-col {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(100%);
+  padding: 0;
+}
+.vext-docs-field-table td:first-child { font: 550 13px/1.5 var(--vext-docs-mono); color: var(--vext-text); }
+.vext-docs-field-table td:nth-last-child(2) { font: 12px/1.6 var(--vext-docs-mono); color: var(--vext-json-other); }
+.vext-docs-field-table td:last-child { padding-inline-end: 11px; font-size: 12.5px; line-height: 1.62; }
+.vext-docs-field-table td button { min-height: 20px; padding: 0 3px; font: inherit; }
+.vext-docs-field-table td button[data-field-name] { display: inline; padding: 0; border: 0; text-align: left; white-space: normal; overflow-wrap: anywhere; }
+.vext-docs-required-marker { color: var(--vext-danger); margin-inline-start: 3px; }
+.vext-docs-example-line.is-highlighted,
+.vext-docs-example-line:focus-visible,
+.vext-docs-reader tr.is-highlighted { background: var(--vext-accent-soft); }
+.vext-docs-example-layout {
+  display: grid;
+  grid-template-columns: minmax(220px, 26%) minmax(0, 1fr);
+  gap: 24px;
+  align-items: start;
+}
+.vext-docs-example-nav { display: grid; gap: 10px; min-width: 0; }
+.vext-docs-example-nav button {
+  justify-content: start;
+  padding: 11px 12px;
+  color: var(--vext-text);
+  white-space: normal;
+  text-align: start;
+}
+.vext-docs-example-nav button[aria-pressed="true"] { border-color: var(--vext-accent); background: var(--vext-accent-soft); }
+.vext-docs-example-preview {
+  min-width: 0;
+  border: 1px solid var(--vext-line);
+  border-radius: 11px;
+  background: var(--vext-panel);
+  overflow: hidden;
+}
+.vext-docs-example-preview > .vext-docs-example-toolbar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  justify-content: space-between;
+  min-height: 34px;
+  padding: 7px 13px 3px;
+}
+.vext-docs-example-caption { margin: 0; padding: 9px 14px; font-size: 12.5px; color: var(--vext-muted); }
+.vext-docs-example-title { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; min-width: 0; }
+.vext-docs-example-title > code { font: 600 12px var(--vext-docs-mono); color: var(--vext-body); }
+.vext-docs-example-source { font-size: 11.5px; border-radius: 5px; padding: 2px 7px; color: var(--vext-accent); background: var(--vext-accent-soft); }
+.vext-docs-example-tools { display: flex; align-items: center; gap: 3px; }
+.vext-docs-example-tools button { min-height: 26px; font-size: 12px; padding: 3px 7px; }
+.vext-docs-example-actions:empty { display: none; }
+.vext-docs-example-actions > small:first-child { margin-inline-end: auto; }
+.vext-docs-icon { display: inline-block; width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.vext-docs-icon-only { min-width: 30px; min-height: 30px; padding: 4px; }
+#vext-docs-mobile-nav-toggle { padding: 5px; border-radius: 7px; font-size: 13px; }
+.vext-docs-icon-only > .vext-docs-control-label { position: absolute; width: 1px; height: 1px; clip-path: inset(100%); overflow: hidden; white-space: nowrap; }
+.vext-docs-breadcrumb-tools :is(button, summary) { min-height: 27px; border: 0; background: transparent; }
+.vext-docs-operation-route > .vext-docs-copy-button { border: 0; background: transparent; }
+.vext-docs-example-actions .vext-docs-primary-button { padding-inline: 12px; min-height: 32px; }
+.vext-docs-example-actions { padding: 7px 13px 10px; flex-wrap: wrap; }
+.vext-docs-example-actions [data-example-result] { flex-basis: 100%; min-width: 0; border-top: 1px solid var(--vext-line); }
+.vext-docs-example-preview pre {
+  margin: 0;
+  padding: 14px 0;
+  border: 0;
+  border-top: 1px solid var(--vext-line);
+  border-radius: 0;
+  position: relative;
+  max-height: max(310px, calc(100dvh - 455px));
+  overflow: auto;
+  background: var(--vext-code-bg);
+  color: var(--vext-code-fg);
+  font: 13px/1.85 var(--vext-docs-mono);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  counter-reset: vext-docs-line;
+}
+.vext-docs-reading-examples .vext-docs-example-preview pre { max-height: max(260px, calc(100dvh - 490px)); }
+.vext-docs-example-preview pre.vext-docs-no-wrap { white-space: pre; }
+.vext-docs-example-preview:has(> .vext-docs-example-actions:empty) > .vext-docs-example-toolbar {
+  min-height: 44px;
+  border-bottom: 1px solid var(--vext-line);
+}
+.vext-docs-example-preview:has(> .vext-docs-example-actions:empty) > pre { border-top: 0; }
+.vext-docs-example-line { counter-increment: vext-docs-line; }
+.vext-docs-example-line::before {
+  content: counter(vext-docs-line);
+  width: 30px;
+  display: inline-block;
+  margin-right: 15px;
+  color: var(--vext-weak);
+  text-align: right;
+  font-size: 11px;
+  user-select: none;
+}
+.vext-docs-token-key { color: var(--vext-json-key); }
+.vext-docs-token-string { color: var(--vext-json-string); }
+.vext-docs-token-number { color: var(--vext-json-number); }
+.vext-docs-token-other { color: var(--vext-json-other); }
+:root[data-vext-docs-density="compact"] .vext-docs-operation-header { padding-top: 8px; }
+:root[data-vext-docs-density="compact"] .vext-docs-operation-route { min-height: 45px; padding-block: 6px; }
+:root[data-vext-docs-density="compact"] .vext-docs-reader-bar > .vext-docs-tablist > button { padding-block: 10px; }
+:root[data-vext-docs-density="compact"] .vext-docs-field-table { --vext-docs-row-padding: 6px; }
+@media (min-width: 1650px) {
+  .vext-docs-field-table { --vext-docs-row-padding: 13px; }
+  .vext-docs-field-table td:is(:first-child, :last-child) { font-size: 14px; }
+  .vext-docs-field-table td:nth-last-child(2) { font-size: 13px; }
+}
+@container vext-docs (max-width: 930px) {
+  .vext-docs-reading-columns { display: block; }
+  .vext-docs-reading-examples, .vext-docs-reader [data-pair] { display: none; }
+}
+@container vext-docs (max-width: 760px) {
+  .vext-docs-document { padding-inline: 18px; }
+  .vext-docs-titlebar .vext-docs-summary { font-size: 23px; }
+  .vext-docs-operation-route { gap: 7px; }
+  .vext-docs-operation-route .vext-docs-method { font-size: 12px; padding: 6px 7px; }
+  .vext-docs-operation-route .vext-docs-icon { width: 14px; }
+  .vext-docs-example-layout { display: block; }
+  .vext-docs-example-nav { display: flex; margin-bottom: 10px; flex-wrap: wrap; }
+  .vext-docs-example-nav button { padding: 8px; font-size: 12px; }
+  .vext-docs-reader-bar > .vext-docs-tablist { width: 100%; justify-content: space-between; gap: 4px; }
+  .vext-docs-reader-tabs .vext-docs-tab .vext-docs-icon { display: none; }
+  .vext-docs-operation-header { padding-top: 13px; }
+  .vext-docs-operation-route .vext-docs-path { font-size: 13px; }
+}
+@container vext-docs (max-width: 620px) {
+  html[lang="en"] .vext-docs-reader-bar > .vext-docs-tablist {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0 10px;
+  }
+  html[lang="en"] .vext-docs-reader-bar > .vext-docs-tablist > .vext-docs-tab {
+    padding: 9px 0;
+    white-space: normal;
+    text-align: center;
+    font-size: 12px;
+  }
+}
+@container vext-docs (max-width: 565px) {
+  .vext-docs-document { padding-inline: 14px; }
+  .vext-docs-reader-tabs { padding-top: 10px; }
+  .vext-docs-reader-bar { margin-top: 5px; }
+  .vext-docs-breadcrumb-tools :is(button, summary) { min-height: 26px; }
+  .vext-docs-operation-header > .vext-docs-code-desc { font-size: 13px; }
+  .vext-docs-example-preview pre { font-size: 12px; max-height: max(320px, calc(100dvh - 420px)); }
+  .vext-docs-example-line::before { width: 24px; margin-right: 9px; }
+  .vext-docs-titlebar .vext-docs-summary { font-size: 22px; }
+  .vext-docs-breadcrumb-tools { gap: 2px; }
+  .vext-docs-operation-route { flex-wrap: wrap; padding: 8px 9px; gap: 6px; }
+  .vext-docs-route-actions { flex-basis: 100%; }
+  .vext-docs-route-actions button { flex: 1; min-height: 31px; font-size: 12px; }
+  .vext-docs-reader-bar > .vext-docs-tablist > .vext-docs-tab { padding-block: 12px; font-size: 13px; flex: 0 1 auto; }
+  .vext-docs-field-table thead { position: absolute; clip-path: inset(100%); width: 1px; height: 1px; }
+  .vext-docs-field-table tr { grid-template-columns: minmax(0, 1fr) minmax(0, max-content); }
+  .vext-docs-field-table td { padding-block: 11px 2px; }
+  .vext-docs-field-table .vext-docs-field-copy { opacity: 1; }
+  .vext-docs-field-table td:last-child { grid-column: 1 / -1; padding: 2px 12px 10px; }
+  .vext-docs-reader > .vext-docs-tabpanels > .vext-docs-tabpanel { padding-top: 16px; }
+}
+@media (max-width: 720px) {
+  .vext-docs-titlebar .vext-docs-summary { font-size: 22px; }
+}
+
+/* The same editor is docked on wide layouts and sits in the reader on narrow layouts. */
+.vext-docs-console-dock {
+  min-width: 0;
+  min-height: 0;
+  border-left: 1px solid var(--vext-line);
+  background: var(--vext-nav);
+}
+@media (min-width: 1280px) {
+  .vext-docs-layout:has(> .vext-docs-console-dock:not([hidden])) {
+    grid-template-columns: var(--vext-docs-sidebar-width, 288px) 0 minmax(0, 1fr) clamp(445px, 35vw, 605px);
+  }
+  .vext-docs-layout.vext-docs-nav-collapsed:has(> .vext-docs-console-dock:not([hidden])) {
+    grid-template-columns: minmax(0, 1fr) clamp(445px, 35vw, 605px);
+  }
+}
+.vext-docs-tryout:not([open]) { display: none; }
+.vext-docs-tryout[open] {
+  margin: 12px 0 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+.vext-docs-tryout[open] { position: relative; }
+.vext-docs-console-dock .vext-docs-tryout[open] { margin: 0; height: 100%; overflow: hidden; }
+.vext-docs-tryout > summary {
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline-end: 0;
+  z-index: 3;
+  min-height: 30px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding: 5px;
+  color: var(--vext-muted);
+  border-radius: 7px;
+  border: 1px solid transparent;
+  font-size: 13px;
+  font-weight: 400;
+}
+.vext-docs-tryout > summary::-webkit-details-marker { display: none; }
+.vext-docs-console-dock .vext-docs-tryout > summary {
+  inset-block-start: 17px;
+  inset-inline-end: 18px;
+  width: 30px;
+}
+.vext-docs-console-dock .vext-docs-tryout > summary .vext-docs-control-label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  clip-path: inset(100%);
+  overflow: hidden;
+}
+.vext-docs-tryout-grid { display: flex; flex-direction: column; gap: 0; min-height: 0; margin: 0; }
+.vext-docs-console-dock .vext-docs-tryout-grid { height: calc(100dvh - var(--vext-docs-top)); }
+.vext-docs-console-fixed { flex: none; min-width: 0; }
+.vext-docs-console-title {
+  display: flex; align-items: center; gap: 6px;
+  margin: 0; padding-inline-end: 110px; min-height: 30px; color: var(--vext-text); font-size: 16px;
+}
+.vext-docs-console-dock .vext-docs-console-fixed { padding: 17px 18px 0; }
+.vext-docs-console-route {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  min-height: 39px;
+  margin-top: 6px;
+  font-size: 12px;
+}
+.vext-docs-console-dock .vext-docs-console-route {
+  margin-top: 13px;
+  padding: 7px 10px;
+  border: 1px solid var(--vext-line);
+  border-radius: 10px;
+  background: var(--vext-bg);
+}
+.vext-docs-console-route .vext-docs-method {
+  font: 700 11px/1 var(--vext-docs-mono);
+  min-height: 0;
+  min-width: 0;
+  padding: 4px 6px;
+  color: var(--vext-warn);
+  background: color-mix(in srgb, var(--vext-warn) 13%, transparent);
+}
+.vext-docs-console-route .vext-docs-method[data-method="get"] { color: #39b89c; background: rgba(16, 200, 178, .1); }
+.vext-docs-console-route .vext-docs-tryout-target {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font: 12px/1.55 var(--vext-docs-mono);
+  overflow-wrap: anywhere;
+}
+.vext-docs-console-route .vext-docs-copy-button { border-color: transparent; background: transparent; }
+.vext-docs-console-summary {
+  display: flex; align-items: center; justify-content: space-between; gap: 4px;
+  min-width: 0; padding: 6px 12px; border-bottom: 1px solid var(--vext-line);
+}
+.vext-docs-console-summary > :first-child {
+  min-width: 0; text-align: start; white-space: normal; overflow-wrap: anywhere;
+}
+.vext-docs-console-summary > :last-child { flex: none; color: var(--vext-accent); }
+.vext-docs-console-summary > button {
+  min-height: 26px; padding: 3px 7px; border-color: transparent; background: transparent; font-size: 12px;
+}
+.vext-docs-console-body > .vext-docs-console-environment { display: none; }
+.vext-docs-console-environment {
+  display: grid;
+  gap: 7px;
+  min-width: 0;
+}
+
+.vext-docs-console-environment > label {
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+}
+.vext-docs-console-environment > p { margin: 0; color: var(--vext-muted); font-size: 12px; }
+.vext-docs-console-environment input,
+.vext-docs-console-environment select {
+  width: 100%; min-width: 0; padding: 7px 10px;
+  background: var(--vext-code-bg); color: var(--vext-text);
+  border: 1px solid var(--vext-line); border-radius: 7px; font: inherit;
+}
+.vext-docs-console-fixed > .vext-docs-tablist {
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0 5px;
+  margin-top: 11px;
+  border-bottom: 1px solid var(--vext-line);
+  padding: 0;
+  flex: none;
+  overflow: visible;
+}
+.vext-docs-console-fixed > .vext-docs-tablist > .vext-docs-tab {
+  padding: 9px 2px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
+  background: transparent;
+  line-height: 1.55;
+}
+.vext-docs-console-fixed > .vext-docs-tablist > .vext-docs-tab[aria-selected="true"] {
+  border-bottom-color: var(--vext-accent);
+  color: var(--vext-accent);
+  background: transparent;
+}
+.vext-docs-console-body { padding-block: 15px 16px; min-width: 0; }
+.vext-docs-console-dock .vext-docs-console-body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 16px 19px 24px;
+}
+.vext-docs-console-body > .vext-docs-tabpanels > .vext-docs-tabpanel { padding: 0; border: 0; background: transparent; }
+.vext-docs-request-fields { display: grid; gap: 13px; }
+.vext-docs-tryout .vext-docs-request-fields label { gap: 6px; }
+.vext-docs-tryout .vext-docs-request-fields input { padding: 7px 10px; border-radius: 7px; background: var(--vext-code-bg); }
+.vext-docs-request-fields > p { margin: 0; color: var(--vext-muted); font-size: 12.5px; line-height: 1.65; }
+.vext-docs-request-fields > p:has(.vext-docs-icon) { display: flex; align-items: flex-start; gap: 7px; }
+.vext-docs-request-fields > p .vext-docs-icon { width: 14px; height: 14px; margin-top: 3px; }
+.vext-docs-body-examples { display: grid; gap: 13px; }
+.vext-docs-body-examples small { color: var(--vext-muted); font-size: 12px; }
+.vext-docs-body-examples > div { display: flex; flex-wrap: wrap; gap: 5px; }
+.vext-docs-body-examples button {
+  min-height: 28px;
+  padding: 3px 7px;
+  font-size: 12px;
+  white-space: normal;
+}
+.vext-docs-body-media {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  margin: 0; font-size: 14px;
+}
+.vext-docs-body-media > code {
+  padding: 2px 7px; border-radius: 5px; background: var(--vext-panel-soft);
+  color: var(--vext-muted); font: 500 11.5px/1.55 var(--vext-docs-font);
+  overflow-wrap: anywhere;
+}
+.vext-docs-body-panel:has(> .vext-docs-body-media) { gap: 13px; }
+.vext-docs-tryout-actions {
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  margin: auto 0 0;
+  padding: 10px 0;
+  border-top: 1px solid var(--vext-line);
+  background: var(--vext-nav);
+  flex: none;
+}
+.vext-docs-tryout-actions button.vext-docs-primary-button { margin-inline-start: auto; padding-inline: 12px; }
+.vext-docs-tryout-status { min-width: 0; flex: 1; overflow-wrap: anywhere; }
+.vext-docs-console-dock .vext-docs-tryout-actions { padding: 13px 17px; }
+.vext-docs-tryout .vext-docs-request-fields input[type="file"] {
+  min-width: 0;
+  border-radius: 7px;
+  padding: 4.5px 10px;
+  background: var(--vext-code-bg);
+  font: 13px/1.55 var(--vext-docs-font);
+}
+.vext-docs-tryout input[type="file"]::file-selector-button {
+  font: inherit;
+  color: var(--vext-text);
+  border: 1px solid var(--vext-line);
+  border-radius: 6px;
+  padding: 2px 8px;
+  background: var(--vext-panel-soft);
+}
+.vext-docs-tryout input[type="file"]:not(:disabled)::file-selector-button:hover {
+  border-color: var(--vext-muted);
+  cursor: pointer;
+}
+.vext-docs-tryout input[type="file"]:focus-visible::file-selector-button { border-color: var(--vext-accent); }
+.vext-docs-tryout input[type="file"]:disabled::file-selector-button { opacity: .55; }
+.vext-docs-tryout textarea { min-height: clamp(190px, 35vh, 500px); }
+.vext-docs-file-summary { display: block; color: var(--vext-muted); font-size: 12px; overflow-wrap: anywhere; }
+.vext-docs-layout:has(.vext-docs-tryout[open]) [data-pair] { display: none; }
+@media (max-width: 1279px) {
+  .vext-docs-operation-body:has(> .vext-docs-tryout[open]) .vext-docs-reader > .vext-docs-tabpanels,
+  .vext-docs-operation-body:has(> .vext-docs-tryout[open]) .vext-docs-operation-route { display: none; }
+  .vext-docs-operation-body:has(> .vext-docs-tryout[open]) .vext-docs-reader-tabs { padding-top: 0; }
+  .vext-docs-operation-body:has(> .vext-docs-tryout[open]) .vext-docs-reader-bar { margin-top: 0; }
+  .vext-docs-operation-body:has(> .vext-docs-tryout[open]) .vext-docs-reader-bar .vext-docs-tab[aria-selected="true"] {
+    border-bottom-color: transparent;
+    color: var(--vext-muted);
+  }
+  .vext-docs-tryout-grid { min-height: 400px; }
+  .vext-docs-tryout-actions { padding-inline: 2px; }
+}
+@container vext-docs (max-width: 620px) {
+  .vext-docs-operation-body:has(> .vext-docs-tryout[open]) .vext-docs-titlebar {
+    margin-top: 5px;
+    min-height: 33px;
+  }
+  .vext-docs-operation-body:has(> .vext-docs-tryout[open]) .vext-docs-breadcrumb-tools :is(button, summary) {
+    min-height: 27px;
+  }
+  .vext-docs-operation-body:has(> .vext-docs-tryout[open]) .vext-docs-reader-bar > .vext-docs-tablist > .vext-docs-tab {
+    font-size: 12px;
+  }
+  .vext-docs-console-route .vext-docs-tryout-target { line-height: 1.6; }
+  .vext-docs-console-fixed > .vext-docs-tablist { column-gap: 3px; }
+}
+@container vext-docs (max-width: 565px) {
+  .vext-docs-request-fields > p { font-size: 12px; }
+}
+@media (max-width: 720px) {
+  .vext-docs-console-fixed > .vext-docs-tablist > .vext-docs-tab { font-size: 12px; padding-block: 7px; }
+}
+.vext-docs-kv-row {
+  grid-template-columns: auto minmax(0, 0.8fr) minmax(0, 1.2fr) auto;
+}
+
+.vext-docs-kv-row > input[type="checkbox"] {
+  width: auto;
+  margin: 0;
+}
+
+.vext-docs-reader .vext-docs-table td {
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+}
+
+.vext-docs-example-actions [aria-pressed="true"] {
+  color: var(--vext-accent);
+  border-color: var(--vext-accent);
+}
+
+
 `;
 
 export const VEXT_DOCS_FAVICON_SVG: string = VEXT_FAVICON_SVG;
@@ -1645,12 +2393,14 @@ export const VEXT_DOCS_APP_JS: string = `
   const searchEl = document.getElementById("vext-docs-search");
   const contentEl = document.querySelector(".vext-docs-content");
   const sidebarEl = document.querySelector(".vext-docs-sidebar");
-  const sidebarBackdropEl = document.getElementById("vext-docs-sidebar-backdrop");
   const mobileNavButton = document.getElementById("vext-docs-mobile-nav-toggle");
-  const mobileSidebarToolsEl = document.getElementById("vext-docs-mobile-sidebar-tools");
+  const headerEl = document.querySelector(".vext-docs-header");
+  const searchToolsEl = document.querySelector(".vext-docs-sidebar-tools");
+  const docOptionsEl = document.getElementById("vext-docs-preferences");
+  const layoutEl = document.querySelector(".vext-docs-layout");
   const resizerEl = document.getElementById("vext-docs-resizer");
-  const HTTP_METHODS = ["get", "post", "put", "patch", "delete", "head", "options"];
-  const MOBILE_NAV_MEDIA_QUERY = "(max-width: 760px)";
+  const HTTP_METHODS = ["get", "post", "put", "patch", "delete", "head", "options", "trace"];
+  const MOBILE_NAV_MEDIA_QUERY = "(max-width: 980px)";
   const OPERATION_RENDER_CHUNK_SIZE = 40;
   const SIDEBAR_WIDTH_STORAGE_KEY = "vext-docs-sidebar-width";
   const THEME_STORAGE_KEY = "vext-docs-theme";
@@ -1658,9 +2408,9 @@ export const VEXT_DOCS_APP_JS: string = `
   const REQUEST_HISTORY_STORAGE_KEY = "vext-docs-request-history";
   const CUSTOM_SERVER_VALUE = "__vext_docs_custom_server__";
   const SAME_ORIGIN_SERVER_VALUE = "";
-  const SIDEBAR_MIN_WIDTH = 240;
-  const SIDEBAR_MAX_WIDTH = 480;
-  const SIDEBAR_AUTO_MAX_WIDTH = 380;
+  const SIDEBAR_MIN_WIDTH = 235;
+  const SIDEBAR_MAX_WIDTH = 410;
+  const SIDEBAR_DEFAULT_WIDTH = 288;
   const VIEW_FILTERS = [
     ["all", "All"],
     ["backend-api", "HTTP API"],
@@ -1673,6 +2423,13 @@ export const VEXT_DOCS_APP_JS: string = `
     ["middleware", "Middlewares"],
     ["job", "Jobs"],
   ];
+  const OPTIONAL_CODE_VIEWS = [
+    ["locale", "Locales"],
+    ["config", "Config"],
+    ["style", "Styles"],
+    ["preload", "Preload"],
+  ];
+  const codeViews = () => [...VIEW_FILTERS.slice(3), ...OPTIONAL_CODE_VIEWS];
   const PROJECT_SCRIPT_GROUPS = [
     ["development", "Development"],
     ["production", "Production"],
@@ -1693,39 +2450,86 @@ export const VEXT_DOCS_APP_JS: string = `
   };
 
   const text = (value) => String(value ?? "");
+  const chineseText = ${JSON.stringify(docsChineseText)};
+  const uiBindings = new WeakMap();
+  const iconLabels = new WeakMap();
+  let language = document.documentElement.lang === "zh-CN" ? "zh-CN" : "en";
+  const translateUi = (key) => language === "zh-CN" && Object.hasOwn(chineseText, key) ? chineseText[key] : key;
+  const uiMessage = (key, ...values) => () => translateUi(key).replace(/\\{(\\d+)\\}/gu, (_, index) => text(values[index]));
+  const uiError = (key, ...values) => {
+    const message = uiMessage(key, ...values);
+    return Object.assign(new Error(message()), {uiMessage: message});
+  };
+  const applyUiLabel = (node, attribute, value) => {
+    const label = typeof value === "function" ? value() : translateUi(value);
+    if (attribute === "text") (iconLabels.get(node) || node).textContent = label;
+    else node.setAttribute(attribute, label);
+  };
+  const labelUi = (node, key, attribute = "text") => {
+    const labels = uiBindings.get(node) || new Map();
+    labels.set(attribute, key);
+    uiBindings.set(node, labels);
+    node.dataset.vextDocsL10n = "";
+    applyUiLabel(node, attribute, key);
+    return node;
+  };
+  const addControlIcon = (node, shape, iconOnly = false) => {
+    const shapes = {
+      menu: "M3 4h18v16H3z M9 4v16",
+      settings: "M3 6h18 M3 12h18 M3 18h18 M8 4v4 M16 10v4 M11 16v4",
+      terminal: "M3 4h18v16H3z M7 8l4 4-4 4 M13 16h4",
+      code: "M9 7l-5 5 5 5 M15 7l5 5-5 5",
+      copy: "M8 8h12v12H8z M16 8V4H4v12h4",
+      link: "M9 15l6-6 M7 17l-1 1a3 3 0 01-4-4l5-5a3 3 0 014 0 M17 7l1-1a3 3 0 014 4l-5 5a3 3 0 01-4 0",
+      lock: "M5 10h14v11H5z M8 10V7a4 4 0 018 0v3",
+      close: "M5 5l14 14 M19 5L5 19",
+      check: "M5 12l4 4L19 6",
+      fold: "m8 8 4-4 4 4 M4 12h16 m-12 4 4 4 4-4",
+      rows: "M4 6h16 M4 12h16 M4 18h16",
+      info: "M12 11v5 M12 8h.01 M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0",
+      server: "M3 4h18v6H3z M3 14h18v6H3z M7 7h1 M7 17h1",
+      file: "M6 3h8l4 4v14H6z M13 3v5h5 M9 12h6 M9 16h6",
+      play: "M7 4l13 8-13 8z",
+    };
+    const namespace = "http://www.w3.org/2000/svg";
+    const svg = document.createElementNS(namespace, "svg");
+    svg.setAttribute("class", "vext-docs-icon");
+    svg.setAttribute("viewBox", "0 0 24 24");
+    svg.setAttribute("aria-hidden", "true");
+    const path = document.createElementNS(namespace, "path");
+    path.setAttribute("d", shapes[shape]);
+    svg.appendChild(path);
+    const label = document.createElement("span");
+    label.className = "vext-docs-control-label";
+    label.textContent = node.textContent;
+    node.replaceChildren(svg, label);
+    iconLabels.set(node, label);
+    node.classList.toggle("vext-docs-icon-only", iconOnly);
+    return node;
+  };
+  const languageKey = () => "vext-docs-language:" + (config.path || config.docsPath || location.pathname);
+  const projectLanguage = () => config.ui?.language === "zh-CN" ? "zh-CN" : "en";
+  const personalLanguage = () => readStoredChoice(languageKey(), ["en", "zh-CN"], "");
+  const updateLanguage = (value) => {
+    language = value || projectLanguage();
+    document.documentElement.lang = language;
+    for (const element of document.querySelectorAll("[data-vext-docs-l10n]")) {
+      for (const [attribute, key] of uiBindings.get(element) || []) applyUiLabel(element, attribute, key);
+    }
+  };
 
   const isDeclaredModel = (doc) => doc && doc.kind === "model" && doc.model && typeof doc.model.sourceId === "string";
 
   const clampSidebarWidth = (value) => Math.min(SIDEBAR_MAX_WIDTH, Math.max(SIDEBAR_MIN_WIDTH, Math.round(value)));
 
   const currentSidebarWidth = () => {
-    if (!sidebarEl) return 280;
-    return clampSidebarWidth(sidebarEl.getBoundingClientRect().width || 280);
+    if (!sidebarEl) return SIDEBAR_DEFAULT_WIDTH;
+    return clampSidebarWidth(sidebarEl.getBoundingClientRect().width || SIDEBAR_DEFAULT_WIDTH);
   };
 
   const applySidebarWidth = (value) => {
     if (!rootEl) return;
     rootEl.style.setProperty("--vext-docs-sidebar-width", clampSidebarWidth(value) + "px");
-  };
-
-  const hasStoredSidebarWidth = () => readStoredSidebarWidth() > 0;
-
-  const applyAutoSidebarWidth = () => {
-    if (!rootEl || !navEl || hasStoredSidebarWidth() || window.matchMedia(MOBILE_NAV_MEDIA_QUERY).matches) return;
-    const labels = Array.from(navEl.querySelectorAll(".vext-docs-nav-label"));
-    if (labels.length === 0) return;
-    const canvas = applyAutoSidebarWidth.canvas || (applyAutoSidebarWidth.canvas = document.createElement("canvas"));
-    const context = canvas.getContext("2d");
-    if (!context) return;
-    let maxLabelWidth = 0;
-    for (const label of labels) {
-      const style = window.getComputedStyle(label);
-      context.font = style.font || style.fontSize + " " + style.fontFamily;
-      maxLabelWidth = Math.max(maxLabelWidth, context.measureText(text(label.textContent)).width);
-    }
-    const desired = Math.min(SIDEBAR_AUTO_MAX_WIDTH, Math.max(280, Math.ceil(maxLabelWidth + 118)));
-    applySidebarWidth(desired);
-    if (resizerEl) resizerEl.setAttribute("aria-valuenow", String(clampSidebarWidth(desired)));
   };
 
   const readStoredSidebarWidth = () => {
@@ -1803,7 +2607,7 @@ export const VEXT_DOCS_APP_JS: string = `
       } catch {
         // Ignore storage errors in locked-down browsers.
       }
-      applyAutoSidebarWidth();
+      updateWidth(SIDEBAR_DEFAULT_WIDTH);
     });
 
     resizerEl.addEventListener("pointermove", handlePointerMove);
@@ -1811,7 +2615,7 @@ export const VEXT_DOCS_APP_JS: string = `
     resizerEl.addEventListener("pointercancel", finishResize);
     resizerEl.addEventListener("keydown", (event) => {
       if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
-      const delta = event.key === "ArrowRight" ? 16 : -16;
+      const delta = event.key === "ArrowRight" ? 12 : -12;
       const width = updateWidth(currentSidebarWidth() + delta);
       writeStoredSidebarWidth(width);
       event.preventDefault();
@@ -1819,40 +2623,62 @@ export const VEXT_DOCS_APP_JS: string = `
   };
 
   const closeMobileNavigation = () => {
-    if (!rootEl || !mobileNavButton || !sidebarBackdropEl) return;
+    if (!rootEl || !mobileNavButton || !sidebarEl) return;
     rootEl.classList.remove("vext-docs-nav-open");
-    document.body.classList.remove("vext-docs-nav-locked");
     mobileNavButton.setAttribute("aria-expanded", "false");
-    sidebarBackdropEl.hidden = true;
+
   };
 
   const openMobileNavigation = () => {
-    if (!rootEl || !mobileNavButton || !sidebarBackdropEl) return;
+    if (!rootEl || !mobileNavButton || !sidebarEl) return;
     rootEl.classList.add("vext-docs-nav-open");
-    document.body.classList.add("vext-docs-nav-locked");
     mobileNavButton.setAttribute("aria-expanded", "true");
-    sidebarBackdropEl.hidden = false;
+    searchEl?.focus({preventScroll: true});
+  };
+
+  const escapeDetails = (details) => {
+    details.addEventListener("keydown", (event) => {
+      if (event.key !== "Escape" || !details.open || event.defaultPrevented) return;
+      event.stopPropagation();
+      details.open = false;
+      details.querySelector("summary")?.focus({preventScroll: true});
+    });
   };
 
   const setupMobileNavigation = () => {
-    if (!rootEl || !mobileNavButton || !sidebarEl || !sidebarBackdropEl) return;
+    if (!rootEl || !mobileNavButton || !sidebarEl) return;
     const media = window.matchMedia(MOBILE_NAV_MEDIA_QUERY);
 
     mobileNavButton.addEventListener("click", () => {
-      if (rootEl.classList.contains("vext-docs-nav-open")) {
+      if (!media.matches) {
+        const collapsed = layoutEl.classList.toggle("vext-docs-nav-collapsed");
+        mobileNavButton.setAttribute("aria-expanded", String(!collapsed));
+      } else if (rootEl.classList.contains("vext-docs-nav-open")) {
         closeMobileNavigation();
       } else {
         openMobileNavigation();
       }
     });
+    const close = sidebarEl.querySelector(".vext-docs-sidebar-close");
+    if (close) {
+      labelUi(close, "Back to docs");
+      close.addEventListener("click", () => {
+        closeMobileNavigation();
+        mobileNavButton.focus({preventScroll: true});
+      });
+    }
 
-    sidebarBackdropEl.addEventListener("click", closeMobileNavigation);
     document.addEventListener("keydown", (event) => {
-      if (event.key === "Escape") closeMobileNavigation();
+      if (event.key === "Escape" && !event.defaultPrevented && rootEl.classList.contains("vext-docs-nav-open")) {
+        closeMobileNavigation();
+        mobileNavButton.focus({preventScroll: true});
+      }
     });
 
+    if (!media.matches) mobileNavButton.setAttribute("aria-expanded", "true");
     const handleViewportChange = () => {
-      if (!media.matches) closeMobileNavigation();
+      closeMobileNavigation();
+      if (!media.matches) mobileNavButton.setAttribute("aria-expanded", String(!layoutEl.classList.contains("vext-docs-nav-collapsed")));
     };
     if (media.addEventListener) {
       media.addEventListener("change", handleViewportChange);
@@ -1872,7 +2698,8 @@ export const VEXT_DOCS_APP_JS: string = `
 
   const writeStoredChoice = (key, value) => {
     try {
-      localStorage.setItem(key, value);
+      if (value) localStorage.setItem(key, value);
+      else localStorage.removeItem(key);
     } catch {
       // Ignore storage errors in locked-down browsers.
     }
@@ -1884,7 +2711,7 @@ export const VEXT_DOCS_APP_JS: string = `
   };
 
   const renderSourceSwitcher = () => {
-    const header = searchEl && searchEl.parentElement;
+    const header = headerEl;
     if (!header) return;
     if (!hasMultipleSources()) {
       if (sourceSwitcherEl) {
@@ -1896,8 +2723,8 @@ export const VEXT_DOCS_APP_JS: string = `
     if (!sourceSwitcherEl) {
       sourceSwitcherEl = document.createElement("div");
       sourceSwitcherEl.className = "vext-docs-source-switcher";
-      sourceSwitcherEl.setAttribute("aria-label", "Documentation sources");
-      header.insertBefore(sourceSwitcherEl, searchEl.nextSibling);
+      labelUi(sourceSwitcherEl, "Documentation sources", "aria-label");
+      header.insertBefore(sourceSwitcherEl, header.querySelector(".vext-docs-header-actions"));
     }
     clear(sourceSwitcherEl);
     for (const source of state.sources) {
@@ -1917,19 +2744,153 @@ export const VEXT_DOCS_APP_JS: string = `
   const switchSource = (sourceId) => {
     if (!sourceId || sourceId === state.activeSourceId) return;
     captureSourceState();
+    for (const console of operationConsoles()) console.saveDraft?.();
+    clearActiveAuth();
     state.activeSourceId = sourceId;
     applySourceState(sourceId);
-    if (history.replaceState) {
-      history.replaceState(null, "", linkForAnchor(state.anchor));
-    }
+    history.pushState(null, "", linkForAnchor(state.anchor));
     renderSourceSwitcher();
     closeMobileNavigation();
     loadDocsForActiveSource();
   };
 
+  let preferenceTrigger = null;
+  let preferenceScroll = 0;
+  let preferenceFrame;
+  let preferenceTabs;
+  let refreshAuthorization = () => {};
+  const preferenceViews = new Map();
+  const preferenceOrder = ["vext-docs-auth", "vext-docs-server-settings", "vext-docs-display-settings"];
+  const currentSettingsConsole = () => activeConsole || panelEl.querySelector(".vext-docs-tryout");
+  const renderPreferenceTabs = () => {
+    if (!preferenceFrame) return;
+    preferenceFrame.hidden = !preferenceFrame.querySelector("details[open]");
+    const available = preferenceOrder.map((id) => preferenceViews.get(id))
+      .filter(view => view?.panel.isConnected &&
+        (view.panel.id !== "vext-docs-server-settings" || currentSettingsConsole() || hasMultipleSources()));
+    for (const view of preferenceViews.values()) view.tab.hidden = !available.includes(view);
+    for (const view of available) {
+      view.tab.setAttribute("aria-selected", String(view.panel.open));
+      view.tab.tabIndex = view.panel.open ? 0 : -1;
+      view.tab.onkeydown = (event) => {
+        const index = available.indexOf(view);
+        const next = { ArrowLeft: index - 1, ArrowRight: index + 1, Home: 0, End: available.length - 1 }[event.key];
+        if (next === undefined) return;
+        event.preventDefault();
+        available[(next + available.length) % available.length].tab.click();
+      };
+    }
+  };
+  const openPreference = (panel, trigger, {fromTab = false} = {}) => {
+    closeMobileNavigation();
+    closeSpecPreview();
+    const previous = preferenceFrame?.querySelector("details[open]");
+    if (previous === panel) {
+      if (!fromTab) panel.open = false;
+      return;
+    }
+    if (previous) {
+      previous.closeView?.();
+      previous.open = false;
+    } else preferenceScroll = contentEl.scrollTop;
+    if (!fromTab) preferenceTrigger = trigger;
+    panel.openView?.();
+    panel.open = true;
+    renderPreferenceTabs();
+    contentEl.scrollTop = 0;
+    const focus = fromTab ? preferenceViews.get(panel.id)?.tab : panel.querySelector("summary");
+    focus?.focus({preventScroll: true});
+  };
+  const bindPreference = (panel, trigger, text) => {
+    if (!preferenceFrame) {
+      preferenceFrame = document.createElement("section");
+      preferenceFrame.className = "vext-docs-preference-frame";
+      preferenceFrame.hidden = true;
+      preferenceTabs = document.createElement("div");
+      preferenceTabs.className = "vext-docs-preference-tabs";
+      preferenceTabs.setAttribute("role", "tablist");
+      labelUi(preferenceTabs, "Settings", "aria-label");
+      preferenceTabs.addEventListener("keydown", (event) => {
+        const opened = preferenceFrame.querySelector("details[open]");
+        if (event.key !== "Escape" || !opened) return;
+        event.preventDefault();
+        opened.open = false;
+      });
+      const caption = labelUi(document.createElement("p"), "Documentation settings");
+      caption.className = "vext-docs-preference-caption";
+      preferenceFrame.append(caption, preferenceTabs);
+      docOptionsEl.appendChild(preferenceFrame);
+    }
+    const savedTab = preferenceViews.get(panel.id)?.tab;
+    addControlIcon(panel.querySelector("summary"), "close");
+    const tab = savedTab || createSecondaryButton(text, (event) => {
+      openPreference(preferenceViews.get(panel.id).panel, event.currentTarget, {fromTab: true});
+    });
+    tab.id = panel.id + "-tab";
+    tab.setAttribute("role", "tab");
+    tab.setAttribute("aria-controls", panel.id);
+    panel.setAttribute("role", "tabpanel");
+    panel.setAttribute("aria-labelledby", tab.id);
+    preferenceViews.set(panel.id, {panel, tab});
+    for (const id of preferenceOrder) {
+      const entry = preferenceViews.get(id);
+      if (entry) preferenceTabs.appendChild(entry.tab);
+    }
+    trigger?.setAttribute("aria-controls", panel.id);
+    trigger?.setAttribute("aria-expanded", String(panel.open));
+    panel.addEventListener("toggle", () => {
+      if (!panel.isConnected) return;
+      trigger?.setAttribute("aria-expanded", String(panel.open));
+      if (!panel.open) panel.closeView?.();
+      renderPreferenceTabs();
+      if (!panel.open && !preferenceFrame.querySelector("details[open]")) {
+        preferenceTrigger?.focus({preventScroll: true});
+        preferenceTrigger = null;
+        contentEl.scrollTop = preferenceScroll;
+      }
+    });
+    preferenceFrame.appendChild(panel);
+    renderPreferenceTabs();
+  };
+  const setupServerPreferences = () => {
+    const panel = document.createElement("details");
+    panel.id = "vext-docs-server-settings";
+    panel.className = "vext-docs-preference-panel";
+    escapeDetails(panel);
+    const grid = document.createElement("div");
+    grid.className = "vext-docs-preference-grid";
+    const target = document.createElement("div");
+    target.className = "vext-docs-preference-card";
+    const source = document.createElement("div");
+    source.className = "vext-docs-preference-card";
+    const targetUrl = document.createElement("code");
+    source.append(labelUi(document.createElement("span"), "Documentation sources"), targetUrl);
+    grid.append(target, source);
+    panel.append(labelUi(document.createElement("summary"), "Done"),
+      labelUi(document.createElement("h2"), "Request server"), grid);
+    let restore;
+    panel.closeView = () => { restore?.(); restore = null; };
+    panel.openView = () => {
+      restore?.();
+      const console = currentSettingsConsole();
+      target.hidden = !console;
+      targetUrl.textContent = activeSource()?.label || "/";
+      const returnControls = console?.moveServerControls(target);
+      const sources = sourceSwitcherEl;
+      if (sources) source.appendChild(sources);
+      restore = () => {
+        returnControls?.();
+        if (sources?.isConnected && sources === sourceSwitcherEl) {
+          headerEl.insertBefore(sources, headerEl.querySelector(".vext-docs-header-actions"));
+        }
+      };
+    };
+    bindPreference(panel, null, "Request server");
+  };
+
   const setupUiControls = () => {
-    if (!searchEl || !searchEl.parentElement) return;
-    const header = searchEl.parentElement;
+    if (!searchEl || !headerEl || !searchToolsEl) return;
+    const header = headerEl;
     searchEl.classList.add("vext-docs-search-input");
 
     const controls = document.createElement("div");
@@ -1938,12 +2899,12 @@ export const VEXT_DOCS_APP_JS: string = `
     const createSelect = (labelText, options, value, onChange) => {
       const label = document.createElement("label");
       const span = document.createElement("span");
-      span.textContent = labelText;
+      labelUi(span, labelText);
       const select = document.createElement("select");
       for (const [optionValue, optionLabel] of options) {
         const option = document.createElement("option");
         option.value = optionValue;
-        option.textContent = optionLabel;
+        labelUi(option, optionLabel);
         select.appendChild(option);
       }
       select.value = value;
@@ -1959,60 +2920,163 @@ export const VEXT_DOCS_APP_JS: string = `
     const density = readStoredChoice(DENSITY_STORAGE_KEY, ["comfortable", "compact"], defaultDensity);
     applyThemeAndDensity(theme, density);
 
-    controls.appendChild(createSelect("Theme", [["system", "System"], ["light", "Light"], ["dark", "Dark"]], theme, (value) => {
+    const themeControl = createSelect("Theme", [["system", "System"], ["light", "Light"], ["dark", "Dark"]], theme, (value) => {
       applyThemeAndDensity(value, document.documentElement.getAttribute("data-vext-docs-density") || "comfortable");
       writeStoredChoice(THEME_STORAGE_KEY, value);
-    }));
-    controls.appendChild(createSelect("Density", [["comfortable", "Comfortable"], ["compact", "Compact"]], density, (value) => {
+    });
+    const densityControl = createSelect("Density", [["comfortable", "Comfortable"], ["compact", "Compact"]], density, (value) => {
       applyThemeAndDensity(document.documentElement.getAttribute("data-vext-docs-theme") || "system", value);
       writeStoredChoice(DENSITY_STORAGE_KEY, value);
-    }));
-    header.appendChild(controls);
+    });
+    controls.append(themeControl, densityControl);
+    const settings = document.createElement("details");
+    settings.id = "vext-docs-display-settings";
+    settings.className = "vext-docs-preference-panel";
+    escapeDetails(settings);
+    settings.append(labelUi(document.createElement("summary"), "Done"),
+      labelUi(document.createElement("h2"), "Settings"), controls);
+    const settingsButton = addControlIcon(createSecondaryButton("Settings", () => openPreference(settings, settingsButton)), "settings", true);
+    bindPreference(settings, settingsButton, "Settings");
+    setupServerPreferences();
+    const themeShortcut = createSecondaryButton("Theme", () => {
+      const select = themeControl.querySelector("select");
+      const dark = select.value === "dark" || select.value === "system" && window.matchMedia("(prefers-color-scheme: dark)").matches;
+      select.value = dark ? "light" : "dark";
+      select.dispatchEvent(new Event("change"));
+    });
+    themeShortcut.classList.add("vext-docs-display-shortcut");
+    const densityShortcut = createSecondaryButton("Density", () => {
+      const select = densityControl.querySelector("select");
+      select.value = select.value === "compact" ? "comfortable" : "compact";
+      select.dispatchEvent(new Event("change"));
+    });
+    densityShortcut.classList.add("vext-docs-display-shortcut", "vext-docs-density-shortcut");
+    let personal = personalLanguage();
+    const choice = createSelect("Interface language", [["", "Follow project"], ["en", "English"], ["zh-CN", "简体中文"]], personal, (value) => applyLanguage(value));
+    const languageSelect = choice.querySelector("select");
+    controls.appendChild(choice);
+    const readingMode = createSecondaryButton("Continuous reading", () => {
+      if (state.view !== "backend-api" && state.view !== "frontend-route") return;
+      state.continuous = !state.continuous;
+      settings.open = false;
+      updateReadingMode(readingMode);
+      changeOperationReadingMode();
+    });
+    readingMode.id = "vext-docs-reading-mode";
+    readingMode.setAttribute("aria-pressed", String(state.continuous));
+    controls.appendChild(readingMode);
+    const languageToggle = createSecondaryButton("", () => applyLanguage(language === "en" ? "zh-CN" : "en"));
+    labelUi(languageToggle, () => language === "en" ? "中文" : "EN");
+    labelUi(languageToggle, () => translateUi(language === "en" ? "Switch to Chinese" : "Switch to English"), "aria-label");
+    function applyLanguage(value) {
+      personal = value;
+      writeStoredChoice(languageKey(), personal);
+      languageSelect.value = personal;
+      updateLanguage(personal);
+    }
+    if (mobileNavButton) addControlIcon(labelUi(mobileNavButton, "Menu"), "menu", true);
+    if (sidebarEl) labelUi(sidebarEl.querySelector("nav"), "Documentation sections", "aria-label");
+    if (resizerEl) labelUi(resizerEl, "Resize navigation", "aria-label");
+    labelUi(searchEl, "Search documentation, paths or methods", "placeholder");
+    labelUi(searchEl, "Search documentation", "aria-label");
+    const headerActions = document.createElement("div");
+    headerActions.className = "vext-docs-header-actions";
+    headerActions.append(languageToggle, settingsButton, densityShortcut, themeShortcut);
+    header.appendChild(headerActions);
+    const specLink = document.createElement("a");
+    specLink.textContent = "OpenAPI";
+    specLink.className = "vext-docs-secondary-button";
+    specLink.id = "vext-docs-active-spec";
+    specLink.hidden = true;
+    const specPanel = document.createElement("section");
+    specPanel.id = "vext-docs-spec-preview";
+    specPanel.className = "vext-docs-spec-panel";
+    specPanel.hidden = true;
+    specLink.setAttribute("aria-controls", specPanel.id);
+    specLink.setAttribute("aria-expanded", "false");
+    headerActions.appendChild(specLink);
+    docOptionsEl.appendChild(specPanel);
+    specLink.addEventListener("click", (event) => {
+      if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey || !state.spec) return;
+      event.preventDefault();
+      if (!specPanel.hidden) {
+        closeSpecPreview();
+        return;
+      }
+      const json = JSON.stringify(state.spec, null, 2);
+      const actions = document.createElement("div");
+      actions.className = "vext-docs-example-actions";
+      const raw = document.createElement("a");
+      raw.href = specLink.href;
+      labelUi(raw, "Open OpenAPI JSON");
+      const close = createSecondaryButton("Close OpenAPI", () => {
+        closeSpecPreview();
+        specLink.focus({preventScroll: true});
+      });
+      actions.append(createCopyButton("Copy OpenAPI", () => json), raw, close);
+      specPanel.append(actions, createBlock(json.slice(0, 20000)));
+      if (json.length > 20000) specPanel.appendChild(labelUi(document.createElement("small"), "Partial preview"));
+      specPanel.hidden = false;
+      specLink.setAttribute("aria-expanded", "true");
+      close.focus({preventScroll: true});
+    });
+    specPanel.addEventListener("keydown", (event) => {
+      if (event.key !== "Escape") return;
+      event.stopPropagation();
+      closeSpecPreview();
+      specLink.focus({preventScroll: true});
+    });
+    updateLanguage(personal);
     renderSourceSwitcher();
 
     const createFilterControls = () => {
       const filters = document.createElement("div");
       filters.className = "vext-docs-search-tools";
-      filters.setAttribute("aria-label", "Search categories");
+      filters.setAttribute("role", "group");
+      labelUi(filters, "Search categories", "aria-label");
+      const scope = document.createElement("select");
+      labelUi(scope, "Search categories", "aria-label");
       for (const [view, label] of VIEW_FILTERS) {
-        const button = document.createElement("button");
-        button.type = "button";
-        button.className = "vext-docs-filter-button";
-        button.textContent = label;
-        button.setAttribute("aria-pressed", view === state.searchScope ? "true" : "false");
-        button.addEventListener("click", () => {
-          state.searchScope = view;
-          state.view = view === "all" ? "overview" : view;
-          state.anchor = "";
-          render();
-          if (view === "overview") closeMobileNavigation();
-        });
-        filters.appendChild(button);
+        const option = new Option("", view);
+        labelUi(option, view === "all" ? "All categories" : label);
+        scope.appendChild(option);
       }
+      scope.value = state.searchScope;
+      scope.dataset.searchScope = "";
+      scope.addEventListener("change", () => {
+        state.searchScope = scope.value;
+        resetFilteredNavigation();
+        if (!state.loading) renderNav();
+      });
+      const reset = createSecondaryButton("Reset", () => {
+        state.searchScope = "all";
+        state.query = "";
+        resetFilteredNavigation();
+        syncSearchInputs("", null);
+        updateSearchFilterButtons();
+        if (!state.loading) renderNav();
+        searchEl.focus({preventScroll: true});
+      });
+      reset.className = "vext-docs-nav-reset";
+      filters.append(scope, reset);
       return filters;
     };
-
-    header.appendChild(createFilterControls());
-
-    if (mobileSidebarToolsEl) {
-      clear(mobileSidebarToolsEl);
-      const mobileSearch = document.createElement("input");
-      mobileSearch.id = "vext-docs-mobile-search";
-      mobileSearch.className = "vext-docs-search-input";
-      mobileSearch.type = "search";
-      mobileSearch.placeholder = "Search";
-      mobileSearch.setAttribute("aria-label", "Search documentation");
-      mobileSearch.value = state.query;
-      mobileSidebarToolsEl.appendChild(mobileSearch);
-      mobileSidebarToolsEl.appendChild(createFilterControls());
-    }
+    const heading = searchToolsEl.querySelector(".vext-docs-nav-heading");
+    searchToolsEl.insertBefore(createFilterControls(), heading);
+    labelUi(heading.querySelector("[data-nav-title]"), "Documentation directory");
+    const collapse = heading.querySelector("[data-nav-collapse]");
+    addControlIcon(labelUi(collapse, "Collapse all"), "fold", true);
 
     document.addEventListener("keydown", (event) => {
       const tag = event.target && event.target.tagName ? event.target.tagName.toLowerCase() : "";
       const editable = tag === "input" || tag === "textarea" || tag === "select" || event.target?.isContentEditable;
       if ((event.key === "/" && !editable) || ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k")) {
-        searchEl.focus();
-        searchEl.select();
+        const mobile = matchMedia(MOBILE_NAV_MEDIA_QUERY).matches;
+        if (mobile) openMobileNavigation();
+        if (!mobile && layoutEl.classList.contains("vext-docs-nav-collapsed")) mobileNavButton.click();
+        const input = searchEl;
+        input?.focus();
+        input?.select();
         event.preventDefault();
       }
     });
@@ -2030,8 +3094,9 @@ export const VEXT_DOCS_APP_JS: string = `
       input.dataset.vextDocsBound = "true";
       input.addEventListener("input", () => {
         state.query = input.value;
+        resetFilteredNavigation();
         syncSearchInputs(state.query, input);
-        render();
+        if (!state.loading) renderNav();
       });
     }
   };
@@ -2040,8 +3105,8 @@ export const VEXT_DOCS_APP_JS: string = `
     if (!contentEl || outlineEl) return;
     outlineEl = document.createElement("aside");
     outlineEl.className = "vext-docs-outline";
-    outlineEl.setAttribute("aria-label", "Page outline");
-    contentEl.insertBefore(outlineEl, panelEl);
+    labelUi(outlineEl, "Page outline", "aria-label");
+    panelEl.before(outlineEl);
   };
 
   const copyText = async (value) => {
@@ -2067,18 +3132,20 @@ export const VEXT_DOCS_APP_JS: string = `
     const button = document.createElement("button");
     button.type = "button";
     button.className = "vext-docs-copy-button";
-    button.textContent = label;
+    labelUi(button, label);
+    let feedbackTimer;
+    button.setAttribute("aria-live", "polite");
     button.addEventListener("click", async () => {
-      const original = button.textContent;
+      window.clearTimeout(feedbackTimer);
       try {
         const ok = await copyText(typeof getValue === "function" ? getValue() : getValue);
-        button.textContent = ok ? "Copied" : "Select to copy";
+        labelUi(button, ok ? "Copied" : "Select to copy");
         button.classList.toggle("is-copied", ok);
       } catch {
-        button.textContent = "Copy failed";
+        labelUi(button, "Copy failed");
       } finally {
-        window.setTimeout(() => {
-          button.textContent = original;
+        feedbackTimer = window.setTimeout(() => {
+          labelUi(button, label);
           button.classList.remove("is-copied");
         }, 1200);
       }
@@ -2094,7 +3161,7 @@ export const VEXT_DOCS_APP_JS: string = `
     const section = document.createElement("section");
     section.className = "vext-docs-project";
     const heading = document.createElement("h3");
-    heading.textContent = "Project commands";
+    labelUi(heading, "Project commands");
     section.appendChild(heading);
 
     const meta = document.createElement("div");
@@ -2113,7 +3180,7 @@ export const VEXT_DOCS_APP_JS: string = `
         const group = document.createElement("section");
         group.className = "vext-docs-command-group";
         const groupHeading = document.createElement("h4");
-        groupHeading.textContent = groupLabel;
+        labelUi(groupHeading, groupLabel);
         group.appendChild(groupHeading);
         const list = document.createElement("div");
         list.className = "vext-docs-command-list";
@@ -2139,7 +3206,7 @@ export const VEXT_DOCS_APP_JS: string = `
     } else {
       const empty = document.createElement("p");
       empty.className = "vext-docs-code-desc";
-      empty.textContent = "No package scripts were found for this project.";
+      labelUi(empty, "No package scripts were found for this project.");
       section.appendChild(empty);
     }
 
@@ -2155,16 +3222,17 @@ export const VEXT_DOCS_APP_JS: string = `
       if (anchor) params.set("id", anchor);
       url.hash = params.toString();
     } else {
-      url.hash = anchor || "";
+      url.hash = anchor || (state.view === "overview" ? "" : new URLSearchParams({ view: state.view }).toString());
     }
     return url.toString();
   };
 
   const updateSearchFilterButtons = () => {
-    const scope = state.searchScope === "all" && state.view !== "overview" ? state.view : state.searchScope;
+    const select = searchToolsEl?.querySelector("[data-search-scope]");
+    if (select) select.value = state.searchScope;
+    const scope = state.searchScope;
     for (const button of document.querySelectorAll(".vext-docs-filter-button")) {
-      const match = VIEW_FILTERS.find(([, label]) => label === button.textContent);
-      button.setAttribute("aria-pressed", match && match[0] === scope ? "true" : "false");
+      button.setAttribute("aria-pressed", button.dataset.scope === scope ? "true" : "false");
     }
   };
 
@@ -2175,11 +3243,21 @@ export const VEXT_DOCS_APP_JS: string = `
     query: "",
     anchor: "",
     collapsedGroups: new Set(),
+    collapsedSearchGroups: new Set(),
     collapsedNav: new Set(),
+    collapsedSearchNav: new Set(),
     searchScope: "all",
     spec: null,
     codeDocs: { items: [] },
-    auth: {},
+    authTarget: "",
+    continuous: false,
+    loading: true,
+    loadSequence: 0,
+  };
+
+  const resetFilteredNavigation = () => {
+    state.collapsedSearchGroups.clear();
+    state.collapsedSearchNav.clear();
   };
 
   let outlineEl = null;
@@ -2198,6 +3276,7 @@ export const VEXT_DOCS_APP_JS: string = `
     badge.className = "vext-docs-badge";
     badge.textContent = label;
     parent.appendChild(badge);
+    return badge;
   };
 
   const hasMultipleSources = () => Array.isArray(state.sources) && state.sources.length > 1;
@@ -2216,9 +3295,11 @@ export const VEXT_DOCS_APP_JS: string = `
   };
 
   const parseHashState = () => {
-    const raw = decodeURIComponent(window.location.hash.replace(/^#/u, ""));
-    if (!raw) return { anchor: "" };
-    if (!raw.includes("=")) return { anchor: raw };
+    const raw = window.location.hash.slice(1);
+    if (!raw.includes("=")) {
+      try { return { anchor: decodeURIComponent(raw) }; }
+      catch { return { anchor: raw }; }
+    }
     const params = new URLSearchParams(raw);
     return {
       source: params.get("source") || "",
@@ -2236,12 +3317,12 @@ export const VEXT_DOCS_APP_JS: string = `
       collapsedGroups: new Set(state.collapsedGroups),
       collapsedNav: new Set(state.collapsedNav),
       searchScope: state.searchScope,
-      spec: state.spec,
-      codeDocs: state.codeDocs,
+      continuous: state.continuous,
     });
   };
 
   const applySourceState = (sourceId) => {
+    resetFilteredNavigation();
     const cached = sourceStateCache.get(sourceId);
     if (cached) {
       state.view = cached.view;
@@ -2250,8 +3331,7 @@ export const VEXT_DOCS_APP_JS: string = `
       state.collapsedGroups = new Set(cached.collapsedGroups);
       state.collapsedNav = new Set(cached.collapsedNav);
       state.searchScope = cached.searchScope;
-      state.spec = cached.spec;
-      state.codeDocs = cached.codeDocs || { items: [] };
+      state.continuous = cached.continuous;
       syncSearchInputs(state.query, null);
       return;
     }
@@ -2260,9 +3340,8 @@ export const VEXT_DOCS_APP_JS: string = `
     state.anchor = "";
     state.collapsedGroups = new Set();
     state.collapsedNav = new Set();
-    state.searchScope = state.view === "overview" ? "all" : state.view;
-    state.spec = null;
-    state.codeDocs = { items: [] };
+    state.searchScope = "all";
+    state.continuous = false;
     syncSearchInputs("", null);
   };
 
@@ -2289,29 +3368,41 @@ export const VEXT_DOCS_APP_JS: string = `
     const link = document.createElement("a");
     link.className = "vext-docs-source-link";
     link.href = href;
-    link.textContent = "Open source";
-    link.title = "Open source file";
+    labelUi(link, "Open source");
+    labelUi(link, "Open source file", "title");
     parent.appendChild(link);
   };
 
   const AUTH_CHANGE_EVENT = "vext-docs-auth-change";
 
-  const authStorageKey = (name) => "vext-docs-auth:" + name;
+  const authContext = (server = "") => {
+    const base = new URL(server || "/", window.location.href);
+    return JSON.stringify([
+      config.path || config.docsPath || window.location.pathname,
+      state.activeSourceId,
+      base.origin + base.pathname.replace(/\\/+$/u, ""),
+    ]);
+  };
 
-  const readStoredAuth = (name) => {
+  const authStorageKey = (name, context) => "vext-docs-auth-v19:" + JSON.stringify([context, name]);
+  const sessionAuth = new Map();
+
+  const readStoredAuth = (name, context = state.authTarget || authContext()) => {
     try {
-      return sessionStorage.getItem(authStorageKey(name)) || "";
+      return sessionAuth.get(authStorageKey(name, context)) ?? sessionStorage.getItem(authStorageKey(name, context)) ?? "";
     } catch {
-      return "";
+      return sessionAuth.get(authStorageKey(name, context)) || "";
     }
   };
 
-  const writeStoredAuth = (name, value) => {
+  const writeStoredAuth = (name, value, context = state.authTarget || authContext()) => {
+    const key = authStorageKey(name, context);
+    sessionAuth.set(key, value);
     try {
       if (value) {
-        sessionStorage.setItem(authStorageKey(name), value);
+        sessionStorage.setItem(key, value);
       } else {
-        sessionStorage.removeItem(authStorageKey(name));
+        sessionStorage.removeItem(key);
       }
     } catch {
       // Ignore storage errors in locked-down browsers.
@@ -2319,8 +3410,15 @@ export const VEXT_DOCS_APP_JS: string = `
   };
 
   const emitAuthChange = () => {
+    refreshAuthorization();
     document.dispatchEvent(new Event(AUTH_CHANGE_EVENT));
     for (const panel of document.querySelectorAll(".vext-docs-tryout")) panel.dispatchEvent(new Event(AUTH_CHANGE_EVENT));
+  };
+
+  const clearActiveAuth = () => {
+    const scope = state.authTarget || defaultAuthContext();
+    for (const {name} of getSupportedAuthSchemes()) writeStoredAuth(name, "", scope);
+    state.authTarget = "";
   };
 
   const createBlock = (value) => {
@@ -2399,7 +3497,7 @@ export const VEXT_DOCS_APP_JS: string = `
     const section = document.createElement("section");
     section.className = "vext-docs-detail";
     const title = document.createElement("h3");
-    title.textContent = titleText;
+    labelUi(title, titleText);
     section.appendChild(title);
     return section;
   };
@@ -2414,7 +3512,7 @@ export const VEXT_DOCS_APP_JS: string = `
     const headRow = document.createElement("tr");
     for (const header of headers) {
       const cell = document.createElement("th");
-      cell.textContent = header;
+      labelUi(cell, header);
       headRow.appendChild(cell);
     }
     thead.appendChild(headRow);
@@ -2425,8 +3523,12 @@ export const VEXT_DOCS_APP_JS: string = `
       const tr = document.createElement("tr");
       row.forEach((value, index) => {
         const cell = document.createElement("td");
-        cell.setAttribute("data-label", headers[index] || "");
-        cell.textContent = text(value);
+        labelUi(cell, headers[index] || "", "data-label");
+        if (typeof value === "function" || headers[index] === "Property" ||
+            ["Required", "Optional", "Unique"].includes(headers[index]) && ["yes", "no"].includes(value)) {
+          labelUi(cell, value);
+        }
+        else cell.textContent = text(value);
         tr.appendChild(cell);
       });
       tbody.appendChild(tr);
@@ -2442,7 +3544,7 @@ export const VEXT_DOCS_APP_JS: string = `
     const section = document.createElement("div");
     section.className = "vext-docs-code-section";
     const label = document.createElement("strong");
-    label.textContent = titleText;
+    labelUi(label, titleText);
     section.appendChild(label);
     section.appendChild(table);
     parent.appendChild(section);
@@ -2588,26 +3690,28 @@ export const VEXT_DOCS_APP_JS: string = `
     const job = doc && doc.job;
     if (!job) return;
     const fields = job.fieldStates || {};
-    const declared = (key, value) => fields[key] === "unknown" ? "unknown (static evidence unavailable)" : value == null ? "not declared" : String(value);
+    const declared = (key, value) => fields[key] === "unknown" ? uiMessage("unknown (static evidence unavailable)") :
+      value == null ? uiMessage("not declared") : String(value);
     appendTableSection(parent, "Scheduled job (static declaration)", ["Property", "Value"], [
-      ["Name", job.name == null ? "unknown; inferred path label: " + (job.inferredName || doc.sourceFile || "") : job.name],
+      ["Name", job.name == null ? uiMessage("unknown; inferred path label: {0}", job.inferredName || doc.sourceFile || "") : job.name],
       ["Cron", declared("cron", job.cron)],
       ["Lease TTL (milliseconds)", declared("leaseTtl", job.leaseTtl)],
-      ["Effective Redis lease TTL", job.effectiveLeaseTtl == null ? "unknown / Redis not selected" : job.effectiveLeaseTtl],
-      ["Coordination", job.coordinationMode || "unknown"],
-      ["Module shape", job.moduleShapeState || "unknown"],
-      ["Shape reason", job.moduleShapeReason || "none"],
-      ["Declaration count", job.declarationCardinality == null ? "unknown" : job.declarationCardinality],
-      ["Input scope", job.inputScope || "unknown"],
+      ["Effective Redis lease TTL", job.effectiveLeaseTtl == null ? uiMessage("unknown / Redis not selected") : job.effectiveLeaseTtl],
+      ["Coordination", job.coordinationMode || uiMessage("unknown")],
+      ["Module shape", job.moduleShapeState || uiMessage("unknown")],
+      ["Shape reason", job.moduleShapeReason || uiMessage("none")],
+      ["Declaration count", job.declarationCardinality == null ? uiMessage("unknown") : job.declarationCardinality],
+      ["Input scope", job.inputScope || uiMessage("unknown")],
       ["Runtime verified", "false"],
       ["Declared timezone", declared("timezone", job.timezone)],
-      ["Effective cron timezone (task > config > UTC)", job.effectiveTimezone || "unknown / not applicable"],
+      ["Effective cron timezone (task > config > UTC)", job.effectiveTimezone || uiMessage("unknown / not applicable")],
       ["Task enabled", declared("enabled", job.enabled)],
-      ["Global/task switches", job.schedulingEnabled == null ? "unknown" : String(job.schedulingEnabled)],
-      ["Parse state", job.parseState || "unknown"],
+      ["Global/task switches", job.schedulingEnabled == null ? uiMessage("unknown") : String(job.schedulingEnabled)],
+      ["Parse state", job.parseState || uiMessage("unknown")],
     ]);
     const note = document.createElement("p");
-    note.textContent = "These are static declarations; this page does not prove task discovery or runtime execution. " + (Array.isArray(job.parseNotes) ? job.parseNotes.join("; ") : "");
+    labelUi(note, uiMessage("These are static declarations; this page does not prove task discovery or runtime execution. {0}",
+      Array.isArray(job.parseNotes) ? job.parseNotes.join("; ") : ""));
     parent.appendChild(note);
   };
 
@@ -2625,154 +3729,456 @@ export const VEXT_DOCS_APP_JS: string = `
   };
 
   const resolveLocalRef = (ref) => {
-    if (!ref || typeof ref !== "string" || !ref.startsWith("#/")) return null;
-    const parts = ref.slice(2).split("/").map((part) => decodeURIComponent(part.replace(/~1/g, "/").replace(/~0/g, "~")));
-    let current = state.spec;
-    for (const part of parts) {
-      if (!current || typeof current !== "object") return null;
-      current = current[part];
+    if (typeof ref !== "string" || !ref.startsWith("#/")) return null;
+    try {
+      let current = state.spec;
+      for (const part of decodeURIComponent(ref.slice(2)).split("/")) {
+        const key = part.replace(/~1/gu, "/").replace(/~0/gu, "~");
+        if (!current || typeof current !== "object" || !Object.hasOwn(current, key)) return null;
+        current = current[key];
+      }
+      return current && typeof current === "object" ? current : null;
+    } catch {
+      return null;
     }
-    return current && typeof current === "object" ? current : null;
   };
 
-  const mergeAllOf = (schemas, seen) => {
-    const merged = { type: "object", properties: {}, required: [] };
-    for (const schema of schemas) {
-      const resolved = resolveSchema(schema, seen);
-      if (!resolved || typeof resolved !== "object") continue;
-      Object.assign(merged, resolved);
-      if (resolved.properties && typeof resolved.properties === "object") {
-        merged.properties = { ...(merged.properties || {}), ...resolved.properties };
-      }
-      if (Array.isArray(resolved.required)) {
-        merged.required = Array.from(new Set([...(merged.required || []), ...resolved.required]));
-      }
-    }
-    return merged;
-  };
-
-  const resolveSchema = (schema, seen) => {
-    if (!schema || typeof schema !== "object") return schema;
-    const nextSeen = seen || new Set();
+  const resolveSchema = (schema, refs = new Set(), budget = { remaining: 600 }, depth = 0) => {
+    if (!schema || typeof schema !== "object" || budget.remaining-- <= 0 || depth > 16) return null;
     if (schema.$ref) {
-      if (nextSeen.has(schema.$ref)) return schema;
       const target = resolveLocalRef(schema.$ref);
-      if (!target) return schema;
-      const withRef = new Set(nextSeen);
-      withRef.add(schema.$ref);
-      return { ...resolveSchema(target, withRef), ...Object.fromEntries(Object.entries(schema).filter(([key]) => key !== "$ref")) };
+      if (!target || refs.has(schema.$ref)) return schema;
+      const next = new Set(refs).add(schema.$ref);
+      const resolved = resolveSchema(target, next, budget, depth + 1);
+      const { $ref, ...siblings } = schema;
+      return resolved ? { ...resolved, ...siblings } : schema;
     }
-    if (Array.isArray(schema.allOf)) return mergeAllOf(schema.allOf, nextSeen);
-    const copy = { ...schema };
-    if (copy.items && typeof copy.items === "object") copy.items = resolveSchema(copy.items, nextSeen);
-    if (copy.properties && typeof copy.properties === "object") {
-      const properties = {};
-      for (const [key, child] of Object.entries(copy.properties)) {
-        properties[key] = resolveSchema(child, nextSeen);
+    if (!Array.isArray(schema.allOf)) return schema;
+    const properties = new Map(Object.entries(schema.properties || {}));
+    const required = new Set(schema.required || []);
+    for (const branch of schema.allOf) {
+      const member = resolveSchema(branch, refs, budget, depth + 1);
+      if (!member || member.$ref || member.allOf || member.anyOf || member.oneOf || member.type && member.type !== "object") return schema;
+      for (const [key, field] of Object.entries(member.properties || {})) {
+        if (properties.has(key) && properties.get(key) !== field) return schema;
+        properties.set(key, field);
       }
-      copy.properties = properties;
+      for (const name of member.required || []) required.add(name);
     }
-    return copy;
+    return { ...schema, type: "object", properties: Object.fromEntries(properties), required: [...required], allOf: undefined };
   };
 
-  const describeSchema = (schema) => {
-    schema = resolveSchema(schema);
-    if (!schema || typeof schema !== "object") return "";
-    if (schema.$ref) return "ref " + schema.$ref;
-    const parts = [];
-    if (schema.type) parts.push(schema.type);
-    if (schema.format) parts.push("(" + schema.format + ")");
-    if (Array.isArray(schema.enum)) parts.push("enum: " + schema.enum.join(", "));
-    if (schema.items) parts.push("array<" + describeSchema(schema.items) + ">");
-    if (schema.nullable) parts.push("nullable");
-    return parts.join(" ") || "object";
+  const describeSchema = (value, depth = 0) => {
+    const schema = resolveSchema(value);
+    if (!schema || depth > 4) return "";
+    if (schema.$ref) return schema.$ref;
+    if (Object.hasOwn(schema, "const")) return typeof schema.const;
+    const composition = ["oneOf", "anyOf", "allOf"].find((key) => Array.isArray(schema[key]));
+    if (composition) return composition + " (" + schema[composition].length + ")";
+    const type = schema.format === "binary" ? "file" : schema.items
+      ? (describeSchema(schema.items, depth + 1) || "object") + "[]"
+      : schema.type || (schema.properties ? "object" : "");
+    return [type, schema.format && schema.format !== "binary" ? schema.format : "", schema.nullable ? "nullable" : ""].filter(Boolean).join(" ");
   };
 
   const formatExample = (value) => {
     if (value === undefined) return "";
-    if (typeof value === "string") return value;
-    try {
-      return JSON.stringify(value);
-    } catch {
-      return String(value);
-    }
+    return typeof value === "string" ? value : JSON.stringify(value);
   };
 
-  const schemaRows = (schema, prefix, requiredNames, depth) => {
-    schema = resolveSchema(schema);
-    if (!schema || typeof schema !== "object") return [];
+  const schemaDescription = (schema) => [
+    schema.description,
+    Object.hasOwn(schema, "const") ? "const: " + JSON.stringify(schema.const) : "",
+    Array.isArray(schema.enum) ? "enum: " + schema.enum.map((value) => JSON.stringify(value)).join(", ") : "",
+    ...["minimum", "maximum", "minLength", "maxLength", "minItems", "maxItems", "pattern", "default"].flatMap(
+      (key) => Object.hasOwn(schema, key) ? [key + ": " + JSON.stringify(schema[key])] : [],
+    ),
+  ].filter(Boolean).join("\\n");
+
+  const schemaRows = (schema, direction) => {
     const rows = [];
-    const hasProperties = schema.properties && typeof schema.properties === "object";
-    const name = prefix || (schema.type === "array" ? "(response)" : "(body)");
-    const description = [schema.description, schema.example !== undefined ? "example: " + formatExample(schema.example) : ""]
-      .filter(Boolean)
-      .join(" ");
-
-    if (prefix || !hasProperties) {
-      rows.push([
-        name,
-        requiredNames && requiredNames.has(name.split(".").pop()) ? "yes" : "no",
-        describeSchema(schema),
-        description,
-      ]);
-    }
-
-    if (depth >= 4) return rows;
-    if (hasProperties) {
-      const nextRequired = new Set(Array.isArray(schema.required) ? schema.required : []);
-      for (const [key, child] of Object.entries(schema.properties)) {
-        rows.push(...schemaRows(child, prefix ? prefix + "." + key : key, nextRequired, depth + 1));
+    const budget = { remaining: 600 };
+    let truncated = false;
+    const walk = (node, path, required, parents, refs, depth) => {
+      if (budget.remaining <= 0 || depth > 14) {
+        truncated = true;
+        return;
       }
-    }
-    const items = resolveSchema(schema.items);
-    if (items && typeof items === "object" && items.properties) {
-      rows.push(...schemaRows(items, prefix ? prefix + "[]" : "[]", new Set(Array.isArray(items.required) ? items.required : []), depth + 1));
-    }
-    return rows;
+      const field = resolveSchema(node, refs, budget);
+      if (!field) return;
+      if (direction === "request" && field.readOnly || direction === "response" && field.writeOnly) return;
+      const nextRefs = node.$ref ? new Set(refs).add(node.$ref) : refs;
+      const items = resolveSchema(field.items, nextRefs, budget);
+      const structure = items || field;
+      const properties = Object.entries(structure.properties || {});
+      const name = path.at(-1);
+      const id = JSON.stringify(path);
+      const fullPath = path.reduce((label, segment) => {
+        if (segment === null) return label + "[]";
+        // Quote literal keys so copying a.b cannot be confused with nesting.
+        if (!/^[$_\\p{ID_Start}][$\\p{ID_Continue}]*$/u.test(segment)) {
+          return label + "[" + JSON.stringify(segment) + "]";
+        }
+        return label ? label + "." + segment : segment;
+      }, "");
+      const filterPath = path.map((segment, index) => segment === null ? "[]" : (index ? "." : "") + segment).join("");
+      let ancestry = parents;
+      if (name !== undefined || !properties.length) {
+        rows.push({id, name: name ?? "(body)", fullPath, filterPath, path, required, parents, field, children: properties.length > 0});
+        ancestry = [...parents, id];
+      }
+      const prefix = items ? [...path, null] : path;
+      const itemRefs = field.items?.$ref ? new Set(nextRefs).add(field.items.$ref) : nextRefs;
+      for (const [key, child] of properties) {
+        walk(child, [...prefix, key], structure.required?.includes(key), ancestry, itemRefs, depth + 1);
+        if (budget.remaining <= 0) { truncated = true; break; }
+      }
+    };
+    walk(schema, [], false, [], new Set(), 0);
+    return { rows, truncated };
   };
 
-  const createSchemaSection = (titleText, schema) => {
+  const createSchemaSection = (title, schema, direction, preference, locate, mediaToggle, examplePath) => {
     if (!schema || typeof schema !== "object") return null;
-    const section = createDetail(titleText);
-    const table = createDataTable(
-      ["Field", "Required", "Type", "Description"],
-      schemaRows(schema, "", new Set(Array.isArray(schema.required) ? schema.required : []), 0),
-    );
-    if (table) section.appendChild(table);
+    const section = createDetail(title);
+    const heading = document.createElement("div");
+    heading.className = "vext-docs-field-header";
+    heading.appendChild(section.firstElementChild);
+    const { rows, truncated } = schemaRows(schema, direction);
+    const search = document.createElement("input");
+    search.type = "search";
+    search.value = preference.filter || "";
+    labelUi(search, "Filter fields", "placeholder");
+    labelUi(search, "Filter fields", "aria-label");
+    const tableHost = document.createElement("div");
+    const expanded = preference.expanded || (preference.expanded = new Map());
+    const render = () => {
+      const query = search.value.trim().toLowerCase();
+      const matches = new Set();
+      if (query) {
+        for (const row of rows) {
+          if (!row.fullPath.toLowerCase().includes(query) && !row.filterPath.toLowerCase().includes(query)) continue;
+          matches.add(row.id);
+          for (const parent of row.parents) matches.add(parent);
+        }
+      }
+      const open = (row) => expanded.get(row.id) ?? row.parents.length === 0;
+      const byId = new Map(rows.map((row) => [row.id, row]));
+      const visible = rows.filter((row) => query ? matches.has(row.id) : row.parents.every((id) => open(byId.get(id))));
+      const table = createDataTable(["Field", "Required", "Type", "Description"], visible.map((row) => [
+        row.name, row.required ? "yes" : "no", describeSchema(row.field), schemaDescription(row.field),
+      ]));
+      clear(tableHost);
+      if (!table) {
+        labelUi(tableHost, "No matching fields");
+        return;
+      }
+      tableHost.removeAttribute("data-vext-docs-l10n");
+      table.classList.add("vext-docs-field-table");
+      table.querySelector("th:nth-child(2)").classList.add("vext-docs-required-col");
+      [...table.querySelectorAll("tbody tr")].forEach((tr, index) => {
+        const row = visible[index];
+        const cell = tr.cells[0];
+        tr.cells[1].classList.add("vext-docs-required-col");
+        labelUi(tr.cells[1], row.required ? "yes" : "no");
+        const match = examplePath?.(row.path);
+        if (match) tr.dataset.examplePath = JSON.stringify(match);
+        cell.style.paddingInlineStart = Math.min(row.parents.length * 14 + 10, 64) + "px";
+        if (row.children) {
+          const toggle = createSecondaryButton(open(row) ? "−" : "+", () => {
+            expanded.set(row.id, !open(row));
+            render();
+            [...tableHost.querySelectorAll("[data-field-toggle]")].find((item) => item.dataset.fieldToggle === row.id)?.focus();
+          });
+          toggle.dataset.fieldToggle = row.id;
+          toggle.setAttribute("aria-expanded", String(Boolean(open(row))));
+          labelUi(toggle, "Toggle fields", "aria-label");
+          cell.prepend(toggle);
+        }
+        if (row.fullPath) {
+          if (locate) {
+            const fieldButton = createSecondaryButton(row.name, () => locate(match), false);
+            cell.childNodes.forEach((child) => { if (child.nodeType === 3) child.remove(); });
+            fieldButton.dataset.fieldName = "";
+            cell.appendChild(fieldButton);
+          }
+          if (row.required) {
+            const marker = document.createElement("span");
+            marker.className = "vext-docs-required-marker";
+            marker.setAttribute("aria-hidden", "true");
+            marker.textContent = "*";
+            cell.appendChild(marker);
+          }
+          const copy = addControlIcon(createCopyButton("Copy path", () => row.fullPath), "copy", true);
+          copy.classList.add("vext-docs-field-copy");
+          copy.title = row.fullPath;
+          cell.appendChild(copy);
+        }
+      });
+      tableHost.appendChild(table);
+    };
+    search.addEventListener("input", () => { preference.filter = search.value; render(); });
+    heading.appendChild(search);
+    section.append(heading, tableHost);
+    if (truncated) {
+      const note = document.createElement("p");
+      labelUi(note, "The field preview is limited. See the original schema for more.");
+      section.appendChild(note);
+    }
+    if (mediaToggle) section.prepend(mediaToggle);
+    const raw = document.createElement("details");
+    const summary = document.createElement("summary");
+    labelUi(summary, "Original schema");
+    escapeDetails(raw);
+    raw.appendChild(summary);
+    raw.addEventListener("toggle", () => {
+      if (raw.open && raw.children.length === 1) raw.appendChild(createBlock(JSON.stringify(schema, null, 2)));
+    });
+    section.appendChild(raw);
+    render();
     return section;
   };
 
   const getFirstContentEntry = (content) => {
-    if (!content || typeof content !== "object") return null;
-    const entries = Object.entries(content);
-    if (entries.length === 0) return null;
-    const [contentType, entry] = entries[0];
-    return { contentType, entry: entry || {} };
+    const first = Object.entries(content || {})[0];
+    return first ? { contentType: first[0], entry: first[1] || {} } : null;
   };
 
-  const createParametersSection = (parameters) => {
-    if (!Array.isArray(parameters) || parameters.length === 0) return null;
-    const section = createDetail("Parameters");
-    const table = createDataTable(
-      ["Name", "In", "Required", "Type", "Description"],
-      parameters.map((param) => [
-        param.name,
-        param.in,
-        param.required ? "yes" : "no",
-        describeSchema(param.schema),
-        param.description || (param.schema && param.schema.description) || "",
-      ]),
-    );
-    if (table) section.appendChild(table);
+  const standardExamples = (entry) => {
+    if (!entry || typeof entry !== "object") return [];
+    const named = Object.entries(entry.examples || {}).flatMap(([key, definition]) => {
+      const item = definition?.$ref ? resolveLocalRef(definition.$ref) : definition;
+      const available = item && Object.hasOwn(item, "value");
+      if (!available && !item?.externalValue && !definition?.$ref) return [];
+      return [{ key, name: item?.summary || key, description: item?.description, value: item?.value, available }];
+    });
+    if (named.length && (named.some(({ available }) => available) || !Object.hasOwn(entry, "example"))) {
+      const counts = new Map();
+      for (const {name} of named) counts.set(name, (counts.get(name) || 0) + 1);
+      return named.map((example) => counts.get(example.name) > 1
+        ? { ...example, name: example.name + " (" + example.key + ")" } : example);
+    }
+    return Object.hasOwn(entry, "example") ? [{ key: "", name: "", value: entry.example, available: true }] : [];
+  };
+
+  const requestExamples = (operation) => {
+    const examples = [];
+    for (const parameter of operation.parameters || []) {
+      for (const example of standardExamples(parameter)) {
+        examples.push({ ...example, name: example.name || parameter.name,
+          parameter, members: [{ parameter, value: example.value }] });
+      }
+    }
+    for (const [media, entry] of Object.entries(operation.requestBody?.content || {})) {
+      for (const example of standardExamples(entry)) {
+        examples.push({ ...example, name: example.name || media, media, members: [{ media, value: example.value }] });
+      }
+    }
+    const groups = operation["x-vext-docs-request-groups"];
+    const grouped = [];
+    const consumed = new Set();
+    for (const [key, definition] of Object.entries(groups || {})) {
+      if (!definition || typeof definition !== "object" || Array.isArray(definition)) continue;
+      const expected = [];
+      let invalid = false;
+      for (const [location, names] of Object.entries(definition)) {
+        if (location === "body" && typeof names === "string") {
+          expected.push((example) => example.media === names);
+        } else if (["param", "header", "query"].includes(location) && Array.isArray(names) && names.every((name) => typeof name === "string")) {
+          const parameterLocation = location === "param" ? "path" : location;
+          for (const name of names) expected.push((example) => example.parameter?.in === parameterLocation && example.parameter.name === name);
+        } else invalid = true;
+      }
+      const members = [];
+      let summary;
+      for (const match of expected) {
+        const matches = examples.filter((example) => example.key === key && match(example));
+        for (const member of matches) consumed.add(member);
+        if (matches.length !== 1 || !matches[0].available || members.includes(matches[0].members[0])) {
+          invalid = true;
+          continue;
+        }
+        summary ||= matches[0];
+        members.push(matches[0].members[0]);
+      }
+      const value = {};
+      for (const member of members) {
+        if (member.media) value.body = member.value;
+        else {
+          const region = member.parameter.in === "path" ? "param" : member.parameter.in;
+          value[region] = { ...value[region], [member.parameter.name]: member.value };
+        }
+      }
+      grouped.push({ key, name: summary?.name || key, description: summary?.description, value,
+        available: !invalid && members.length >= 2, members });
+    }
+    return [...grouped, ...examples.filter((example) => !consumed.has(example))];
+  };
+
+  const exampleText = (value, media) => isJsonBodyType(media) || !media || typeof value !== "string"
+    ? JSON.stringify(value, null, 2) : value;
+
+  const appendHighlightedJson = (node, line) => {
+    // String matching precedes numbers and literals so text inside strings is never reinterpreted.
+    const tokens = /"(?:[^"\\\\]|\\\\.)*"|-?\\b\\d+(?:\\.\\d+)?(?:[eE][+-]?\\d+)?\\b|\\b(?:true|false|null)\\b/gu;
+    let end = 0;
+    for (const match of line.matchAll(tokens)) {
+      node.append(line.slice(end, match.index));
+      end = match.index + match[0].length;
+      const token = document.createElement("span");
+      const kind = match[0][0] === '"' ? (/^\\s*:/u.test(line.slice(end)) ? "key" : "string")
+        : /^[-\\d]/u.test(match[0]) ? "number" : "other";
+      token.className = "vext-docs-token-" + kind;
+      token.textContent = match[0];
+      node.appendChild(token);
+    }
+    node.append(line.slice(end));
+  };
+
+  const linkExampleLines = (pre, value, json, limit, onLine) => {
+    const preview = json.slice(0, limit);
+    const lines = preview.split("\\n");
+    const addressable = Math.min(1000, lines.length - Number(limit < json.length));
+    const markers = new Map();
+    let nextLine = 0;
+    const walk = (item, path) => {
+      if (nextLine >= addressable) return;
+      markers.set(nextLine++, path);
+      if (!item || typeof item !== "object") return;
+      const keys = Object.keys(item);
+      if (!keys.length) return;
+      for (const key of keys) {
+        if (nextLine >= addressable) break;
+        walk(item[key], [...path, Array.isArray(item) ? Number(key) : key]);
+      }
+      nextLine++;
+    };
+    walk(value, []);
+    const rendered = new Map();
+    const focusable = [];
+    let tabStop;
+    let active;
+    const focusLine = (line) => {
+      if (tabStop) tabStop.tabIndex = -1;
+      tabStop = line;
+      line.tabIndex = 0;
+      line.focus({preventScroll: true});
+    };
+    clear(pre);
+    for (let index = 0; index < addressable; index++) {
+      const mark = markers.get(index);
+      const line = document.createElement("span");
+      line.className = "vext-docs-example-line";
+      appendHighlightedJson(line, lines[index]);
+      if (mark && onLine) {
+        line.tabIndex = focusable.length ? -1 : 0;
+        tabStop ||= line;
+        const position = focusable.push(line) - 1;
+        line.addEventListener("keydown", (event) => {
+          const next = { ArrowUp: position - 1, ArrowDown: position + 1,
+            Home: 0, End: focusable.length - 1 }[event.key];
+          if (next === undefined) return;
+          event.preventDefault();
+          const target = focusable[next];
+          if (target) {
+            focusLine(target);
+            target.scrollIntoView({block: "nearest"});
+          }
+        });
+        line.dataset.exampleLine = JSON.stringify(mark);
+        const fieldPath = mark.map((part) => typeof part === "number" ? null : part);
+        for (const event of ["mouseenter", "focus"]) line.addEventListener(event, () => onLine(fieldPath));
+        for (const event of ["mouseleave", "blur"]) line.addEventListener(event, () => onLine(null));
+        const key = JSON.stringify(fieldPath);
+        if (!rendered.has(key)) rendered.set(key, line);
+      }
+      pre.appendChild(line);
+      if (index + 1 < lines.length) pre.append("\\n");
+    }
+    if (addressable < lines.length) pre.append(lines.slice(addressable).join("\\n"));
+    return (path) => {
+      const line = rendered.get(JSON.stringify(path));
+      active?.classList.remove("is-highlighted");
+      active = line;
+      if (!line) return false;
+      line.classList.add("is-highlighted");
+      // Scroll the example only. The corresponding schema row stays in place.
+      pre.scrollTop += line.getBoundingClientRect().top - pre.getBoundingClientRect().top - 12;
+      focusLine(line);
+      return true;
+    };
+  };
+
+  const createExamplePreview = (example, renderActions, onLine) => {
+    const section = document.createElement("div");
+    section.className = "vext-docs-example-preview";
+    if (!example?.available) {
+      const note = document.createElement("p");
+      labelUi(note, example ? "The example value is unavailable." : "No documented example.");
+      section.appendChild(note);
+      return section;
+    }
+    const toolbar = document.createElement("div");
+    toolbar.className = "vext-docs-example-toolbar";
+    const heading = document.createElement("div");
+    heading.className = "vext-docs-example-title";
+    const name = document.createElement("code");
+    name.textContent = example.name || example.media || "JSON";
+    const source = document.createElement("span");
+    source.className = "vext-docs-example-source";
+    labelUi(source, "Documented example");
+    heading.append(name, source);
+    const tools = document.createElement("div");
+    tools.className = "vext-docs-example-tools";
+    toolbar.append(heading, tools);
+    section.appendChild(toolbar);
+    const value = exampleText(example.value, example.media);
+    const pre = createBlock(value.slice(0, 20000));
+    const show = (limit) => {
+      if (typeof example.value !== "string" &&
+          (!example.media || isJsonBodyType(example.media) || typeof example.value === "object")) {
+        const locate = linkExampleLines(pre, example.value, value, limit, onLine);
+        section.locateExampleLine = locate;
+      } else pre.textContent = value.slice(0, limit);
+    };
+    show(20000);
+    const actions = document.createElement("div");
+    actions.className = "vext-docs-example-actions";
+    tools.appendChild(createCopyButton("Copy example", () => value));
+    if (value.length > 20000) {
+      const note = document.createElement("p");
+      labelUi(note, "Partial preview");
+      let expanded = false;
+      const expand = createSecondaryButton("Expand example", () => {
+        expanded = !expanded;
+        show(expanded ? value.length : 20000);
+        note.hidden = expanded;
+        labelUi(expand, expanded ? "Collapse example" : "Expand example");
+        expand.setAttribute("aria-expanded", String(expanded));
+      });
+      expand.setAttribute("aria-expanded", "false");
+      tools.append(note, expand);
+    }
+    const wrap = createSecondaryButton("Wrap lines", () => {
+      const wrapped = !pre.classList.toggle("vext-docs-no-wrap");
+      wrap.setAttribute("aria-pressed", String(wrapped));
+    });
+    wrap.setAttribute("aria-pressed", "true");
+    tools.appendChild(wrap);
+    renderActions?.(actions, example);
+    section.append(actions, pre);
+    if (example.description) {
+      const caption = document.createElement("p");
+      caption.className = "vext-docs-example-caption";
+      caption.textContent = example.description;
+      section.appendChild(caption);
+    }
     return section;
   };
 
   const createHeadersSection = (headers) => {
-    if (!headers || typeof headers !== "object") return null;
-    const rows = Object.entries(headers).map(([name, header]) => [
-      name,
-      describeSchema(header && header.schema),
-      header && header.description ? header.description : "",
+    const rows = Object.entries(headers || {}).map(([name, header]) => [
+      name, describeSchema(header?.schema), header?.description || "",
     ]);
     const table = createDataTable(["Name", "Type", "Description"], rows);
     if (!table) return null;
@@ -2781,112 +4187,279 @@ export const VEXT_DOCS_APP_JS: string = `
     return section;
   };
 
-  const createRequestBodySection = (requestBody) => {
-    if (!requestBody || typeof requestBody !== "object") return null;
-    const first = getFirstContentEntry(requestBody.content);
-    const section = createDetail("Request body");
-    const meta = document.createElement("p");
-    meta.textContent = [
-      requestBody.required ? "required" : "optional",
-      first ? first.contentType : "",
-    ].filter(Boolean).join(" · ");
-    section.appendChild(meta);
-    if (first && first.entry && first.entry.schema) {
-      const schemaSection = createSchemaSection("Fields", first.entry.schema);
-      if (schemaSection) section.appendChild(schemaSection);
-      if (first.entry.example !== undefined) {
-        section.appendChild(createBlock(JSON.stringify(first.entry.example, null, 2)));
-      }
+  const responseStatusSort = (entries) => entries.sort(([left], [right]) =>
+    left.localeCompare(right, "en", { numeric: true }));
+
+  const operationReading = new Map();
+  const operationDrafts = new Map();
+  const operationIdentity = (method, path) => JSON.stringify([state.activeSourceId, method, path]);
+  const operationReadingState = (method, path) => {
+    const id = operationIdentity(method, path);
+    if (!operationReading.has(id)) {
+      operationReading.set(id, { response: new Map(), fields: new Map(), scroll: new Map(), sideBySide: true });
     }
-    return section;
+    return operationReading.get(id);
   };
 
-  const responseStatusSort = (entries) => {
-    return entries.sort(([left], [right]) => {
-      const leftNumber = Number(left);
-      const rightNumber = Number(right);
-      if (Number.isFinite(leftNumber) && Number.isFinite(rightNumber)) return leftNumber - rightNumber;
-      return left.localeCompare(right);
-    });
+  const selectValues = (options, selected, label, onChange, format = (key) => key) => {
+    const select = document.createElement("select");
+    labelUi(select, label, "aria-label");
+    for (const option of options) select.appendChild(new Option(format(option), option));
+    select.value = selected;
+    select.addEventListener("change", () => onChange(select.value));
+    return select;
   };
 
-  const createResponsePanelContent = (status, response) => {
-    const block = document.createElement("div");
-    block.className = "vext-docs-response-panel";
-    const headers = createHeadersSection(response && response.headers);
-    if (headers) block.appendChild(headers);
-    const contentEntries = response && response.content && typeof response.content === "object"
-      ? Object.entries(response.content)
-      : [];
-    for (const [contentType, entry] of contentEntries) {
-      const contentBlock = document.createElement("div");
-      contentBlock.className = "vext-docs-detail";
-      const label = document.createElement("p");
-      label.textContent = contentType;
-      contentBlock.appendChild(label);
-      if (entry && entry.schema) {
-        const schemaSection = createSchemaSection("Fields", entry.schema);
-        if (schemaSection) contentBlock.appendChild(schemaSection);
-      }
-      if (entry && entry.example !== undefined) {
-        contentBlock.appendChild(createBlock(JSON.stringify(entry.example, null, 2)));
-      }
-      if (entry && entry.examples && typeof entry.examples === "object") {
-        for (const [name, example] of Object.entries(entry.examples)) {
-          const exampleLabel = document.createElement("p");
-          exampleLabel.textContent = "Example: " + name;
-          contentBlock.appendChild(exampleLabel);
-          contentBlock.appendChild(createBlock(JSON.stringify(example && example.value !== undefined ? example.value : example, null, 2)));
+  const createOperationReader = (method, path, operation, console, anchorStatus, route) => {
+    const reading = operationReadingState(method, path);
+    const statuses = responseStatusSort(Object.entries(operation.responses || {})).map(([status]) => status);
+    const responseHasExample = (status) => Object.values(operation.responses[status]?.content || {})
+      .some((entry) => standardExamples(entry).some(({available}) => available));
+    const initialStatus = statuses.find((status) => /^2/u.test(status) && responseHasExample(status)) ||
+      statuses.find((status) => /^2/u.test(status)) || statuses[0];
+    if (statuses.includes(anchorStatus)) {
+      reading.status = anchorStatus;
+      reading.tab = "response-examples";
+    } else if (!statuses.includes(reading.status)) reading.status = initialStatus;
+    const request = requestExamples(operation);
+    const requestMedia = Object.keys(operation.requestBody?.content || {});
+    if (!requestMedia.includes(reading.requestMedia)) reading.requestMedia = requestMedia[0];
+    const initialTabs = [
+      ...(operation.parameters?.length || requestMedia.length ? [["parameters","Parameters"]] : []),
+      ...(request.length ? [["request-examples","Request examples"]] : []),
+      ...(statuses.length ? [["responses","Responses"], ["response-examples","Response examples"]] : []),
+    ];
+    const host = document.createElement("div");
+    host.className = "vext-docs-reader";
+    const panels = new Map(initialTabs.map(([id]) => [id, document.createElement("section")]));
+    const fields = (key) => {
+      if (!reading.fields.has(key)) reading.fields.set(key, {});
+      return reading.fields.get(key);
+    };
+    const drawPreview = (panel, examples, index, select, renderActions, compact = false, onLine) => {
+      let destination = panel;
+      if (examples.length > 1) {
+        const choices = examples.map((_, key) => String(key));
+        if (compact) {
+          panel.appendChild(selectValues(choices, String(index), "Choose example", (key) => select(Number(key)),
+            (key) => examples[key].name || String(Number(key) + 1)));
+        } else {
+          const layout = document.createElement("div");
+          layout.className = "vext-docs-example-layout";
+          const buttons = document.createElement("div");
+          buttons.className = "vext-docs-example-nav";
+          destination = document.createElement("div");
+          layout.append(buttons, destination);
+          panel.appendChild(layout);
+          for (const key of choices) {
+            const button = createSecondaryButton(examples[key].name || String(Number(key) + 1), () => {
+              select(Number(key));
+              panel.querySelector('[aria-pressed="true"]')?.focus();
+            }, false);
+            button.setAttribute("aria-pressed", String(Number(key) === index));
+            buttons.appendChild(button);
+          }
         }
       }
-      block.appendChild(contentBlock);
-    }
-    return block;
-  };
-
-  const createResponsesSection = (responses) => {
-    if (!responses || typeof responses !== "object") return null;
-    const entries = responseStatusSort(Object.entries(responses));
-    if (entries.length === 0) return null;
-    const section = createDetail("Responses");
-    const explorer = document.createElement("div");
-    explorer.className = "vext-docs-response-explorer";
-    const tabs = document.createElement("div");
-    tabs.className = "vext-docs-response-tabs";
-    tabs.setAttribute("role", "tablist");
-    const panel = document.createElement("div");
-    const panelId = "vext-docs-response-panel-" + Math.random().toString(36).slice(2);
-    panel.id = panelId;
-    panel.setAttribute("role", "tabpanel");
-
-    const select = (selectedIndex) => {
-      clear(panel);
-      for (const [index, button] of Array.from(tabs.children).entries()) {
-        button.setAttribute("aria-selected", index === selectedIndex ? "true" : "false");
-        button.tabIndex = index === selectedIndex ? 0 : -1;
-      }
-      const [status, response] = entries[selectedIndex];
-      panel.appendChild(createResponsePanelContent(status, response));
+      const preview = createExamplePreview(examples[index], renderActions, onLine);
+      destination.appendChild(preview);
+      return preview;
     };
 
-    const defaultIndex = Math.max(0, entries.findIndex(([status]) => status.startsWith("2")));
-    entries.forEach(([status, response], index) => {
-      const button = document.createElement("button");
-      button.type = "button";
-      button.className = "vext-docs-response-tab";
-      button.setAttribute("role", "tab");
-      button.setAttribute("aria-controls", panelId);
-      button.textContent = status + (response && response.description ? " " + response.description : "");
-      button.addEventListener("click", () => select(index));
-      tabs.appendChild(button);
+    const pair = createSecondaryButton("Side by side", () => {
+      console?.invalidate?.();
+      reading.sideBySide = !reading.sideBySide;
+      draw(reading.tab);
     });
-    explorer.appendChild(tabs);
-    explorer.appendChild(panel);
-    section.appendChild(explorer);
-    if (entries.length > 0) {
-      select(defaultIndex);
+    pair.dataset.pair = "";
+    pair.hidden = true;
+
+    const draw = (tab) => {
+      const panel = panels.get(tab);
+      if (!panel) return;
+      pair.hidden = true;
+      clear(panel);
+      const requestTab = tab === "parameters" || tab === "request-examples";
+      const selection = requestTab ? reading : reading.response.get(reading.status) || {};
+      if (!requestTab) reading.response.set(reading.status, selection);
+      let examples = requestMedia.length > 1
+        ? request.filter((example) =>
+          (!example.media || example.media === reading.requestMedia) &&
+          example.members.every(({media}) => !media || media === reading.requestMedia))
+        : request;
+      let responseMedia = [];
+      let entry;
+      if (!requestTab) {
+        const notes = document.createElement("div");
+        const statusTabs = createTabs(statuses.map((status) => ({id: status, label: status, content: document.createElement("div"), localize: false})),
+          reading.status, "vext-docs-response-tabs", (status) => {
+            if (status === reading.status) return;
+            reading.status = status;
+            draw(tab);
+            panel.querySelector(".vext-docs-response-tabs [aria-selected=true]")?.focus();
+          });
+        notes.appendChild(statusTabs.element);
+        const response = operation.responses[reading.status];
+        const description = document.createElement("p");
+        description.textContent = response?.description === reading.status + " response" ? "" : response?.description || "";
+        notes.appendChild(description);
+        const content = response?.content || {};
+        responseMedia = Object.keys(content);
+        if (!responseMedia.includes(selection.media)) selection.media = responseMedia.find((key) => standardExamples(content[key]).length) || responseMedia[0];
+        if (responseMedia.length > 1) notes.appendChild(selectValues(responseMedia, selection.media, "Response media type", (media) => {
+          selection.media = media;
+          draw(tab);
+          panel.querySelector("select")?.focus();
+        }));
+        panel.appendChild(notes);
+        entry = content[selection.media];
+        examples = standardExamples(entry).map((example) => ({ ...example, media: selection.media }));
+        if (tab === "responses") {
+          const headers = createHeadersSection(response?.headers);
+          if (headers) panel.appendChild(headers);
+        }
+      }
+      const mediaKey = requestTab ? reading.requestMedia || "request" : selection.media;
+      const choices = selection.examples || (selection.examples = new Map());
+      const chosen = Math.min(choices.get(mediaKey) || 0, Math.max(examples.length - 1, 0));
+      const select = (index) => {
+        console?.invalidate?.();
+        choices.set(mediaKey, index);
+        if (requestTab && examples[index]?.media) reading.requestMedia = examples[index].media;
+        draw(tab);
+      };
+      const actions = requestTab && console ? console.exampleActions : null;
+      const mediaPicker = () => requestTab && requestMedia.length > 1 ? selectValues(requestMedia, reading.requestMedia,
+        "Request media type", (media) => {
+          console?.invalidate?.();
+          reading.requestMedia = media;
+          draw(tab);
+          panel.querySelector("select")?.focus({preventScroll: true});
+        }) : null;
+      if (tab === "request-examples" || tab === "response-examples") {
+        const picker = mediaPicker();
+        if (picker) panel.appendChild(picker);
+        drawPreview(panel, examples, chosen, select, actions);
+        if (!examples.length && entry?.schema) {
+          const hint = document.createElement("p");
+          labelUi(hint, "Only the response schema is documented.");
+          panel.appendChild(hint);
+          const section = createSchemaSection("Fields", entry.schema, "response", fields(reading.status + selection.media));
+          if (section) panel.appendChild(section);
+        }
+        return;
+      }
+      const columns = document.createElement("div");
+      columns.className = "vext-docs-reading-columns";
+      const definitions = document.createElement("div");
+      let side = null;
+      let preview = null;
+      const active = examples[chosen];
+      const examplePath = (location) => (segments) => {
+        if (!active?.available) return null;
+        if (!requestTab) return segments;
+        if (location === "body") {
+          if (!active.members.some(({media}) => media === reading.requestMedia)) return null;
+          return active.members.length > 1 ? ["body", ...segments] : segments;
+        }
+        const field = active.members.find(({parameter}) => parameter?.in === location && parameter.name === segments[0]);
+        if (!field) return null;
+        if (active.members.length === 1) return segments.slice(1);
+        return [location === "path" ? "param" : location, ...segments];
+      };
+      const highlightField = (path) => {
+        for (const row of definitions.querySelectorAll("[data-example-path]")) {
+          row.classList.toggle("is-highlighted", path !== null && row.dataset.examplePath === JSON.stringify(path));
+        }
+      };
+      const locate = (path) => {
+        if (!side || !side.getClientRects().length) {
+          if (active?.available) readerTabs.activate(requestTab ? "request-examples" : "response-examples", true);
+          return;
+        }
+        side.note.hidden = !!path && !!preview.locateExampleLine?.(path);
+        if (!side.note.hidden) {
+          let current = active?.value;
+          const exists = path?.every((part) => {
+            const key = part === null ? 0 : part;
+            if (!current || typeof current !== "object" || !Object.hasOwn(current, key)) return false;
+            current = current[key];
+            return true;
+          });
+          labelUi(side.note, exists ? "This field has no visible line in the example preview." : "This field is absent from the example.");
+        }
+      };
+      if (tab === "parameters") {
+        const parameters = operation.parameters || [];
+        for (const location of ["path", "query", "header", "cookie"]) {
+          const list = parameters.filter((parameter) => parameter.in === location);
+          if (!list.length) continue;
+          const parameterSchema = {
+            properties: Object.fromEntries(list.map((parameter) => [parameter.name, {
+              ...resolveSchema(parameter.schema),
+              description: parameter.description ?? parameter.schema?.description,
+            }])),
+            required: list.filter((parameter) => parameter.required).map(({name}) => name),
+          };
+          definitions.appendChild(createSchemaSection(location, parameterSchema, "request", fields(location),
+            locate, null, examplePath(location)));
+        }
+        const picker = mediaPicker();
+        const body = createSchemaSection("Request body", operation.requestBody?.content?.[reading.requestMedia]?.schema,
+          "request", fields(reading.requestMedia), locate, picker, examplePath("body"));
+        if (body) definitions.appendChild(body);
+        else if (picker) definitions.appendChild(picker);
+      } else {
+        const body = createSchemaSection("Fields", entry?.schema, "response", fields(reading.status + selection.media),
+          locate, null, examplePath("response"));
+        if (body) definitions.appendChild(body);
+      }
+      columns.appendChild(definitions);
+      if (examples.length) {
+        pair.hidden = false;
+        pair.setAttribute("aria-pressed", String(reading.sideBySide));
+        if (reading.sideBySide) {
+          side = document.createElement("aside");
+          side.className = "vext-docs-reading-examples";
+          preview = drawPreview(side, examples, chosen, select, actions, true, highlightField);
+          side.note = document.createElement("p");
+          side.note.hidden = true;
+          side.note.setAttribute("role", "status");
+          side.appendChild(side.note);
+          columns.appendChild(side);
+        }
+      }
+      panel.appendChild(columns);
+    };
+
+    if (!panels.size) {
+      host.appendChild(route);
+      return host;
     }
-    return section;
+    const tab = panels.has(reading.tab) ? reading.tab : initialTabs[0][0];
+    const icons = { parameters: "rows", "request-examples": "code", responses: "file", "response-examples": "code" };
+    const readerTabs = createTabs(initialTabs.map(([id, label]) => ({id, label, icon: icons[id], content: panels.get(id)})), tab, "vext-docs-reader-tabs", (id, previousScroll) => {
+      if (reading.tab && reading.tab !== id) {
+        console?.invalidate?.();
+        if (console?.open && !wideConsole.matches) console.closeForReading();
+        reading.scroll.set(reading.tab, previousScroll);
+      }
+      const changed = reading.tab !== id;
+      reading.tab = id;
+      draw(id);
+      if (changed && host.isConnected) {
+        const top = reading.scroll.get(id);
+        if (top !== undefined) contentEl.scrollTop = top;
+        else if (state.continuous) host.closest(".vext-docs-operation")?.scrollIntoView({block: "start"});
+        else contentEl.scrollTop = 0;
+      }
+    });
+    const bar = document.createElement("div");
+    bar.className = "vext-docs-reader-bar";
+    bar.append(readerTabs.tablist, pair);
+    readerTabs.element.append(route, bar);
+    host.append(readerTabs.element, readerTabs.panels);
+    return host;
   };
 
   const getSecuritySchemes = () => {
@@ -2894,16 +4467,22 @@ export const VEXT_DOCS_APP_JS: string = `
     return schemes && typeof schemes === "object" ? schemes : {};
   };
 
-  const getSupportedAuthSchemes = () => {
-    return Object.entries(getSecuritySchemes())
-      .filter(([, scheme]) => {
-        if (!scheme || typeof scheme !== "object") return false;
-        if (scheme.type === "http" && String(scheme.scheme || "").toLowerCase() === "bearer") return true;
-        if (scheme.type === "apiKey" && ["header", "query", "cookie"].includes(String(scheme.in || ""))) return true;
-        return false;
-      })
-      .map(([name, scheme]) => ({ name, scheme }));
+  const authSlot = (scheme) => {
+    if (scheme?.type === "http" && text(scheme.scheme).toLowerCase() === "bearer") {
+      return { where: "header", field: "authorization", bearer: true };
+    }
+    if (scheme?.type !== "apiKey" || typeof scheme.name !== "string" || !scheme.name.trim()) return null;
+    if (scheme.in === "query") return { where: "query", field: scheme.name };
+    const field = scheme.name.toLowerCase();
+    if (scheme.in === "header" && !["cookie", "cookie2", "set-cookie", "host", "content-length"].includes(field)) {
+      return { where: "header", field };
+    }
+    return null;
   };
+
+  const getSupportedAuthSchemes = () => Object.entries(getSecuritySchemes())
+    .filter(([, scheme]) => authSlot(scheme))
+    .map(([name, scheme]) => ({ name, scheme }));
 
   const getOperationSecurity = (operation) => {
     if (operation && Array.isArray(operation.security)) return operation.security;
@@ -2915,140 +4494,296 @@ export const VEXT_DOCS_APP_JS: string = `
   );
 
   const describeOperationSecurity = (operation) => {
-    if (operation && Array.isArray(operation.security) && operation.security.length === 0) return "no auth";
+    if (operation && Array.isArray(operation.security) && operation.security.length === 0) return translateUi("no auth");
     const requirements = getOperationSecurity(operation);
     const names = Array.from(new Set(requirements.flatMap((requirement) => Object.keys(requirement || {}))));
-    return names.length > 0 ? (allowsAnonymous(requirements) ? "optional auth: " : "auth: ") + names.join(", ") : "";
+    return names.length > 0 ? uiMessage(allowsAnonymous(requirements) ? "optional auth: {0}" : "auth: {0}", names.join(", "))()
+      : translateUi("no auth");
   };
-
-  const getAuthRequirementNames = (operation) => (
-    Array.from(new Set(getOperationSecurity(operation).flatMap((requirement) => Object.keys(requirement || {}))))
-  );
 
   const renderAuthControls = () => {
     const existing = document.getElementById("vext-docs-auth");
-    if (existing) existing.remove();
+    existing?.remove();
+    const previousTrigger = document.getElementById("vext-docs-authorize");
     const schemes = getSupportedAuthSchemes();
-    if (schemes.length === 0) return;
-    const header = searchEl && searchEl.parentElement;
+    if (Object.keys(getSecuritySchemes()).length === 0) {
+      previousTrigger?.remove();
+      preferenceViews.get("vext-docs-auth")?.tab.remove();
+      preferenceViews.delete("vext-docs-auth");
+      refreshAuthorization = () => {};
+      renderPreferenceTabs();
+      return;
+    }
+    const header = headerEl?.querySelector(".vext-docs-header-actions");
     if (!header) return;
     const details = document.createElement("details");
     details.id = "vext-docs-auth";
-    details.className = "vext-docs-auth";
-    const summary = document.createElement("summary");
-    summary.textContent = "Authorize";
-    details.appendChild(summary);
+    details.className = "vext-docs-auth vext-docs-preference-panel";
+    escapeDetails(details);
+    details.append(labelUi(document.createElement("summary"), "Done"),
+      labelUi(document.createElement("h2"), "Authorization"));
+    const frame = document.createElement("div");
+    frame.className = "vext-docs-preference-grid";
     const body = document.createElement("div");
     body.className = "vext-docs-auth-body";
+    const scopeCard = document.createElement("div");
+    scopeCard.className = "vext-docs-preference-card";
+    const scopeTarget = document.createElement("code");
+    const scopeOperation = document.createElement("code");
+    const scopeState = document.createElement("p");
+    scopeCard.append(labelUi(document.createElement("strong"), "Current operation"), scopeOperation,
+      labelUi(document.createElement("strong"), "Request server"), scopeTarget, scopeState);
+    frame.append(body, scopeCard);
     const inputs = [];
+    const scope = state.authTarget || defaultAuthContext();
     const status = document.createElement("p");
     status.className = "vext-docs-auth-status";
     status.setAttribute("role", "status");
-    status.textContent = "Credentials are stored in this browser session.";
+    labelUi(status, schemes.length
+      ? "Credentials apply to this source and server for this browser session."
+      : "These schemes rely on browser sessions or an external sign-in.");
     for (const { name, scheme } of schemes) {
       const label = document.createElement("label");
       const labelText = document.createElement("span");
-      const location = scheme.type === "apiKey" ? " (" + scheme.in + ": " + scheme.name + ")" : "";
-      labelText.textContent = name + location;
+      const slot = authSlot(scheme);
+      labelUi(labelText, () => scheme.type === "apiKey" ? scheme.name : "Authorization · Bearer");
       const input = document.createElement("input");
       input.type = "password";
       input.autocomplete = "off";
-      input.placeholder = scheme.type === "http" ? "Bearer token" : "API key";
-      input.value = state.auth[name] || readStoredAuth(name);
-      state.auth[name] = input.value;
-      input.addEventListener("input", () => {
-        state.auth[name] = input.value;
-        writeStoredAuth(name, input.value);
-        status.textContent = input.value ? name + " credentials saved." : name + " credentials cleared.";
+      input.setAttribute("aria-label", name);
+      input.addEventListener("input", () => refreshAuthorization());
+      const setPlaceholder = () => labelUi(input, readStoredAuth(name, scope) ? "Configured" :
+        scheme.type === "http" ? "Bearer token" : "API key", "placeholder");
+      setPlaceholder();
+      const apply = () => {
+        if (!input.value.trim()) return;
+        writeStoredAuth(name, input.value.trim(), scope);
+        input.value = "";
+        setPlaceholder();
+        labelUi(status, uiMessage("Credentials saved for {0}.", name));
         emitAuthChange();
+      };
+      input.addEventListener("keydown", (event) => {
+        if (event.key !== "Enter") return;
+        event.preventDefault();
+        apply();
       });
       label.appendChild(labelText);
       label.appendChild(input);
-      body.appendChild(label);
-      inputs.push({ name, input });
+      const credential = document.createElement("div");
+      credential.className = "vext-docs-credential";
+      const heading = document.createElement("div");
+      heading.className = "vext-docs-credential-heading";
+      const badges = document.createElement("div");
+      badges.className = "vext-docs-credential-badges";
+      const schemeTitle = document.createElement("strong");
+      schemeTitle.textContent = name;
+      const itemState = document.createElement("span");
+      itemState.className = "vext-docs-credential-state";
+      badges.append(schemeTitle, itemState);
+      const place = labelUi(document.createElement("span"), slot.where === "query" ? "Query" : "Header");
+      place.className = "vext-docs-credential-place";
+      heading.append(badges, place);
+      const controls = document.createElement("div");
+      controls.className = "vext-docs-credential-actions";
+      const applyButton = addControlIcon(createSecondaryButton("Apply", apply), "check");
+      applyButton.classList.add("vext-docs-primary-button", "vext-docs-auth-apply");
+      const clearSingle = createSecondaryButton("Clear", () => {
+        input.value = "";
+        writeStoredAuth(name, "", scope);
+        setPlaceholder();
+        labelUi(status, uiMessage("Credentials cleared for {0}.", name));
+        for (const console of operationConsoles()) {
+          console.clearManualAuth?.(scope, slot);
+        }
+        emitAuthChange();
+      });
+      clearSingle.classList.add("vext-docs-auth-single-clear");
+      controls.append(applyButton, clearSingle);
+      credential.append(heading, label, controls);
+      body.appendChild(credential);
+      inputs.push({ name, slot, input, itemState, applyButton, clearSingle, setPlaceholder });
     }
     const actions = document.createElement("div");
     actions.className = "vext-docs-auth-actions";
     const clearButton = document.createElement("button");
     clearButton.type = "button";
-    clearButton.className = "vext-docs-auth-clear vext-docs-secondary-button";
-    clearButton.textContent = "Clear credentials";
+    clearButton.className = "vext-docs-auth-clear";
+    labelUi(clearButton, "Clear credentials");
     clearButton.addEventListener("click", () => {
-      for (const { name, input } of inputs) {
-        state.auth[name] = "";
+      for (const { name, input, setPlaceholder } of inputs) {
         input.value = "";
-        writeStoredAuth(name, "");
+        writeStoredAuth(name, "", scope);
+        setPlaceholder();
       }
-      status.textContent = "Credentials cleared.";
+      for (const console of operationConsoles()) {
+        console.clearManualAuth?.(scope);
+      }
+      labelUi(status, "Credentials cleared.");
       emitAuthChange();
     });
     actions.appendChild(clearButton);
     actions.appendChild(status);
     body.appendChild(actions);
-    details.appendChild(body);
-    header.appendChild(details);
+    details.appendChild(frame);
+    details.open = Boolean(existing?.open);
+    const trigger = previousTrigger || createSecondaryButton("Authorize", (event) => {
+      const panel = document.getElementById("vext-docs-auth");
+      if (panel) openPreference(panel, event.currentTarget);
+    });
+    trigger.id = "vext-docs-authorize";
+    if (!previousTrigger) {
+      addControlIcon(trigger, "lock");
+      const badge = document.createElement("small");
+      badge.setAttribute("aria-hidden", "true");
+      trigger.appendChild(badge);
+      header.prepend(trigger);
+    }
+    refreshAuthorization = () => {
+      const consoles = operationConsoles();
+      let configured = 0;
+      let clearable = false;
+      for (const { name, slot, input, itemState, applyButton, clearSingle } of inputs) {
+        const stored = Boolean(readStoredAuth(name, scope));
+        if (stored) configured++;
+        itemState.dataset.configured = String(stored);
+        labelUi(itemState, stored ? "Configured" : "Not configured");
+        applyButton.disabled = !input.value.trim();
+        clearSingle.disabled = !stored && !input.value &&
+          !consoles.some((console) => console.hasManualAuth?.(scope, slot));
+        clearable ||= !clearSingle.disabled;
+      }
+      clearButton.disabled = !clearable && !consoles.some((console) => console.hasManualAuth?.(scope));
+      trigger.querySelector("small").textContent = configured + "/" + schemes.length;
+      scopeTarget.textContent = JSON.parse(scope)[2];
+      const selected = operationsForAnchor(state.anchor)[0];
+      scopeOperation.textContent = selected ? selected.method.toUpperCase() + " " + selected.path : translateUi("No operation selected");
+      labelUi(scopeState, configured
+        ? uiMessage("{0} credential(s) configured. Not verified.", configured)
+        : "Not configured");
+    };
+    details.openView = refreshAuthorization;
+    refreshAuthorization();
+    bindPreference(details, trigger, "Authorization");
   };
 
-  const buildAuthParts = (operation) => {
-    const headers = {};
+  const defaultAuthContext = () => {
+    const server = resolveInitialServerValue();
+    try {
+      return authContext(server === CUSTOM_SERVER_VALUE ? normalizeCustomServerUrl(customServerDefaultUrl()) : resolveServerUrl(server, new Map()));
+    } catch {
+      return authContext();
+    }
+  };
+
+  const selectedAuthSlots = (requirements, chosen) => {
+    const schemes = getSecuritySchemes();
+    const selected = requirements[chosen];
+    if (!selected || typeof selected !== "object" || Array.isArray(selected)) return null;
+    return Object.keys(selected).map((name) => ({
+      name,
+      slot: authSlot(Object.hasOwn(schemes, name) ? schemes[name] : null),
+    }));
+  };
+
+  const buildAuthParts = (slots, scope) => {
+    const headers = [];
     const query = [];
-    const schemes = getSecuritySchemes();
-    const names = getAuthRequirementNames(operation);
-    for (const name of names) {
-      const value = state.auth[name] || readStoredAuth(name);
-      const scheme = schemes[name];
-      if (!value || !scheme || typeof scheme !== "object") continue;
-      if (scheme.type === "http" && String(scheme.scheme || "").toLowerCase() === "bearer") {
-        headers.authorization = value.toLowerCase().startsWith("bearer ") ? value : "Bearer " + value;
-      }
-      if (scheme.type === "apiKey" && scheme.name) {
-        if (scheme.in === "header") headers[String(scheme.name).toLowerCase()] = value;
-        if (scheme.in === "query") query.push([String(scheme.name), value]);
+    for (const {name, slot} of slots || []) {
+      const value = readStoredAuth(name, scope);
+      if (!slot || !value) continue;
+      if (slot.where === "header") {
+        headers.push([slot.field, slot.bearer && !/^Bearer /iu.test(value) ? "Bearer " + value : value]);
+      } else if (!query.some(([key]) => key === slot.field)) {
+        query.push([slot.field, value]);
       }
     }
-    return { headers, query };
+    return { headers: Object.fromEntries(headers), query };
   };
 
-  const describeAuthInjection = (operation) => {
-    if (operation && Array.isArray(operation.security) && operation.security.length === 0) {
-      return ["This operation declares no auth."];
+  const authInputProblem = (slots, request, url) => {
+    if (!slots) return uiMessage("Choose an authorization option.");
+    const seen = new Map();
+    for (const {name, slot} of slots) {
+      if (!slot) continue;
+      const key = slot.where + ":" + slot.field;
+      if (seen.has(key)) {
+        const existing = seen.get(key);
+        return () => uiMessage("Authorization conflict: {0} and {1} use the same {2} field ({3}).", existing, name, translateUi(slot.where), slot.field)();
+      }
+      seen.set(key, name);
     }
-    const schemes = getSecuritySchemes();
-    const names = getAuthRequirementNames(operation);
-    if (names.length === 0) return ["No auth scheme is attached to this operation."];
-    const lines = allowsAnonymous(getOperationSecurity(operation)) ? ["This operation also accepts anonymous requests."] : [];
-    for (const name of names) {
-      const scheme = schemes[name];
-      const configured = state.auth[name] || readStoredAuth(name) ? "configured" : "not configured";
-      if (!scheme || typeof scheme !== "object") {
-        lines.push(name + ": unknown scheme, not auto-injected.");
-        continue;
-      }
-      if (scheme.type === "http" && String(scheme.scheme || "").toLowerCase() === "bearer") {
-        lines.push(name + ": Authorization bearer header, " + configured + ".");
-        continue;
-      }
-      if (scheme.type === "apiKey" && scheme.name) {
-        if (scheme.in === "header") {
-          lines.push(name + ": header " + scheme.name + ", " + configured + ".");
-        } else if (scheme.in === "query") {
-          lines.push(name + ": query " + scheme.name + ", " + configured + ".");
-        } else if (scheme.in === "cookie") {
-          lines.push(name + ": cookie apiKey is not auto-injected in browser console.");
-        }
-        continue;
-      }
-      if (scheme.type === "oauth2" || scheme.type === "openIdConnect") {
-        lines.push(name + ": " + scheme.type + " is not auto-injected in browser console.");
-        continue;
-      }
-      lines.push(name + ": not auto-injected in browser console.");
+    for (const {name, slot} of slots) {
+      if (!slot) return uiMessage("Missing or unsupported authorization: {0}", name);
+      const values = slot.where === "query" ? url.searchParams.getAll(slot.field) : [request.headers[slot.field]];
+      if (values.length > 1) return uiMessage("Multiple values for authorization query field: {0}", slot.field);
+      const value = text(values[0]).trim();
+      if (!value || slot.bearer && !/^Bearer +[^ ]/iu.test(value)) return uiMessage("Missing or unsupported authorization: {0}", name);
     }
-    lines.push("Manual header rows or raw JSON override auto auth headers with the same name.");
-    return lines;
+    return null;
   };
 
-  const createOperation = (method, path, operation) => {
+  const describeAuthInjection = (slots, scope) => {
+    if (!slots) return [uiMessage("Choose an authorization option.")];
+    if (!slots.length) return [uiMessage("No automatic authorization for this selection.")];
+    return slots.map(({name, slot}) => {
+      if (!slot) return uiMessage("{0} relies on browser credentials or an external sign-in. Use manual Send.", name);
+      return () => uiMessage("{0} · {1} {2} · {3}", name, translateUi(slot.where), slot.field,
+        translateUi(readStoredAuth(name, scope) ? "Configured" : "Not configured"))();
+    });
+  };
+
+  const canTryOperation = (method, path, operation) =>
+    method !== "trace" && getOperationKind(operation, path) !== "frontend-route" &&
+    config.ui?.tryItOut === true && activeSource()?.tryItOut !== false &&
+    operation["x-vext-docs-tryItOut"] !== false;
+
+  let wideConsole;
+  const consoleDock = document.getElementById("vext-docs-console-dock");
+  let activeConsole = null;
+
+  const syncConsolePlacement = (console) => {
+    if (console.open && activeConsole !== console) {
+      if (activeConsole) {
+        const previous = activeConsole;
+        activeConsole = null;
+        previous.open = false;
+        syncConsolePlacement(previous);
+      }
+      activeConsole = console;
+    } else if (!console.open && activeConsole === console) activeConsole = null;
+    const docked = console.open && wideConsole.matches;
+    const host = docked ? consoleDock : console.readerHost;
+    if (console.parentElement !== host) {
+      const focused = console.contains(document.activeElement) ? document.activeElement : null;
+      host.appendChild(console);
+      focused?.focus({preventScroll: true});
+    }
+    consoleDock.hidden = !consoleDock.childElementCount;
+    labelUi(console.querySelector("summary"), docked ? "Close console" : "Back to docs");
+  };
+  const setupConsoleDock = () => {
+    wideConsole = window.matchMedia("(min-width: 1280px)");
+    wideConsole.addEventListener("change", () => {
+      if (activeConsole) syncConsolePlacement(activeConsole);
+    });
+  };
+  const operationConsoles = () => [
+    ...panelEl.querySelectorAll(".vext-docs-tryout"), ...consoleDock.children,
+  ];
+  const clearDocumentPanel = () => {
+    const serverPanel = preferenceViews.get("vext-docs-server-settings")?.panel;
+    if (serverPanel?.open) {
+      serverPanel.closeView?.();
+      serverPanel.open = false;
+    }
+    activeConsole = null;
+    clear(consoleDock);
+    consoleDock.hidden = true;
+    clear(panelEl);
+  };
+
+  const createOperation = (method, path, operation, anchorStatus) => {
     const item = document.createElement("article");
     item.className = "vext-docs-operation";
     item.id = operationAnchorId(method, path);
@@ -3056,43 +4791,88 @@ export const VEXT_DOCS_APP_JS: string = `
     const methodEl = document.createElement("span");
     methodEl.className = "vext-docs-method";
     methodEl.textContent = method.toUpperCase();
-    item.appendChild(methodEl);
+    methodEl.dataset.method = method;
+    const route = document.createElement("div");
+    route.className = "vext-docs-operation-route";
+    route.appendChild(methodEl);
 
     const body = document.createElement("div");
     body.className = "vext-docs-operation-body";
     const pathEl = document.createElement("p");
     pathEl.className = "vext-docs-path";
     pathEl.textContent = path;
-    body.appendChild(pathEl);
+    route.appendChild(pathEl);
 
-    const summary = document.createElement("p");
+    const heading = document.createElement("div");
+    heading.className = "vext-docs-operation-header";
+    const breadcrumb = document.createElement("div");
+    breadcrumb.className = "vext-docs-breadcrumb";
+    const trail = document.createElement("span");
+    trail.textContent = path.split("/").filter(Boolean).join(" / ") || "/";
+    const tools = document.createElement("div");
+    tools.className = "vext-docs-breadcrumb-tools";
+    tools.appendChild(addControlIcon(createCopyButton("Copy link", () => linkForAnchor(item.id)), "link", true));
+    breadcrumb.append(trail, tools);
+    const titlebar = document.createElement("div");
+    titlebar.className = "vext-docs-titlebar";
+    const summary = document.createElement("h1");
     summary.className = "vext-docs-summary";
-    summary.textContent = text(operation.summary || operation.description || operation.operationId || "No summary");
-    body.appendChild(summary);
+    const title = operation.summary || operation.description || operation.operationId;
+    if (title) summary.textContent = text(title);
+    else labelUi(summary, "No summary");
+    titlebar.appendChild(summary);
+    heading.append(breadcrumb, titlebar);
+    if (operation.description && operation.description !== operation.summary) appendFormattedDescription(heading, operation.description);
+    body.appendChild(heading);
 
     const meta = document.createElement("div");
     meta.className = "vext-docs-meta";
     if (operation.deprecated) appendBadge(meta, "deprecated");
     if (operation["x-vext-docs-tryItOut"] === false) appendBadge(meta, "try it out disabled");
     const security = describeOperationSecurity(operation);
-    if (security) appendBadge(meta, security);
-    meta.appendChild(createCopyButton("Copy endpoint", () => method.toUpperCase() + " " + path));
-    meta.appendChild(createCopyButton("Copy link", () => linkForAnchor(item.id)));
-    if (meta.childNodes.length > 0) body.appendChild(meta);
+    if (security) {
+      const badge = getSupportedAuthSchemes().length
+        ? createSecondaryButton(security, () => {
+            const auth = document.getElementById("vext-docs-auth");
+            if (auth) openPreference(auth, badge);
+          }, false)
+        : document.createElement("span");
+      labelUi(badge, () => describeOperationSecurity(operation));
+      badge.classList.add("vext-docs-auth-badge");
+      meta.appendChild(badge);
+    }
+    route.appendChild(addControlIcon(createCopyButton("Copy path", () => path), "copy", true));
+    if (meta.childNodes.length > 0) titlebar.appendChild(meta);
 
     const metadata = createOperationMetadata(method, path, operation);
-    if (metadata) body.appendChild(metadata);
-
-    const params = createParametersSection(operation.parameters);
-    if (params) body.appendChild(params);
-    const requestBody = createRequestBodySection(operation.requestBody);
-    if (requestBody) body.appendChild(requestBody);
-    const responses = createResponsesSection(operation.responses);
-    if (responses) body.appendChild(responses);
-
-    if (config && config.ui && config.ui.tryItOut && operation["x-vext-docs-tryItOut"] !== false) {
-      body.appendChild(createTryItOut(method, path, operation));
+    if (metadata) {
+      escapeDetails(metadata);
+      tools.prepend(metadata);
     }
+
+    const console = canTryOperation(method, path, operation) ? createTryItOut(method, path, operation, body) : null;
+    if (console) {
+      const actions = document.createElement("div");
+      actions.className = "vext-docs-route-actions";
+      const open = createSecondaryButton("Try it out", () => {
+        if (console.open) console.open = false;
+        else {
+          console.openFromReader();
+          console.querySelector("summary").focus({preventScroll: true});
+        }
+      });
+      open.setAttribute("aria-expanded", "false");
+      console.addEventListener("toggle", () => {
+        open.setAttribute("aria-expanded", String(console.open));
+        labelUi(open, console.open ? "Close console" : "Try it out");
+      });
+      open.classList.add("vext-docs-primary-button");
+      actions.append(addControlIcon(createSecondaryButton("Code samples", () => console.openTab("samples")), "code"),
+        addControlIcon(open, "terminal"));
+      route.appendChild(actions);
+    }
+    body.appendChild(createOperationReader(method, path, operation, console, anchorStatus, route));
+    if (console) body.appendChild(console);
 
     item.appendChild(body);
     return item;
@@ -3114,14 +4894,21 @@ export const VEXT_DOCS_APP_JS: string = `
 
     const tabs = [];
     const activate = (id, focus) => {
+      const previousScroll = contentEl.scrollTop;
       for (const entry of tabs) {
         const selected = entry.id === id;
         entry.button.setAttribute("aria-selected", selected ? "true" : "false");
         entry.button.tabIndex = selected ? 0 : -1;
         entry.panel.hidden = !selected;
-        if (selected && focus) entry.button.focus();
+        if (selected && focus) {
+          entry.button.focus({preventScroll: true});
+          const strip = tablist.getBoundingClientRect();
+          const button = entry.button.getBoundingClientRect();
+          if (button.right > strip.right) tablist.scrollLeft += button.right - strip.right + 2;
+          else if (button.left < strip.left) tablist.scrollLeft += button.left - strip.left - 2;
+        }
       }
-      if (typeof onActivate === "function") onActivate(id);
+      if (typeof onActivate === "function") onActivate(id, previousScroll);
     };
 
     items.forEach((item, index) => {
@@ -3132,7 +4919,9 @@ export const VEXT_DOCS_APP_JS: string = `
       button.id = unique;
       button.setAttribute("role", "tab");
       button.setAttribute("aria-controls", unique + "-panel");
-      button.textContent = item.label;
+      if (item.localize === false) button.textContent = item.label;
+      else labelUi(button, item.label);
+      if (item.icon) addControlIcon(button, item.icon);
       button.addEventListener("click", () => activate(item.id, false));
       button.addEventListener("keydown", (event) => {
         const current = tabs.findIndex((entry) => entry.id === item.id);
@@ -3159,14 +4948,19 @@ export const VEXT_DOCS_APP_JS: string = `
     });
 
     activate(initialId || (tabs[0] && tabs[0].id), false);
-    return { element: wrapper, activate };
+    return { element: wrapper, tablist, panels, activate };
   };
 
+  let fileDescriptionId = 0;
   const createMultipartEditor = (entry, panel, restored) => {
     const schema = resolveSchema(entry && entry.schema) || {};
     const required = new Set(Array.isArray(schema.required) ? schema.required : []);
     const fields = [];
     const unsupported = [];
+    const draftLabel = labelUi(document.createElement("small"), "Request draft");
+    draftLabel.className = "vext-docs-file-summary";
+    panel.appendChild(draftLabel);
+    const markEdited = () => labelUi(draftLabel, "Request draft edited");
     const binary = (item) => item && item.type === "string" && item.format === "binary";
     for (const [name, property] of Object.entries(schema.properties || {})) {
       const multiple = property && property.type === "array" && binary(property.items);
@@ -3180,20 +4974,48 @@ export const VEXT_DOCS_APP_JS: string = `
       input.name = name;
       input.required = required.has(name);
       if (multiple) input.multiple = true;
+      input.addEventListener("input", markEdited);
       if (!file) {
         const saved = restored && Object.prototype.hasOwnProperty.call(restored, name) ? restored[name] : undefined;
-        input.value = typeof saved === "string" ? saved : String(property.default ?? "");
-        input.placeholder = String(property.example ?? property.type);
+        input.value = typeof saved === "string" ? saved : "";
+        input.placeholder = String(property.example ?? property.default ?? property.type);
       }
-      panel.appendChild(wrapControl(name + (input.required ? " (required)" : ""), input));
+      const label = wrapControl(name, input);
+      if (input.required) {
+        const marker = document.createElement("span");
+        marker.className = "vext-docs-required-marker";
+        marker.setAttribute("aria-hidden", "true");
+        marker.textContent = "*";
+        label.firstElementChild.appendChild(marker);
+      }
+      panel.appendChild(label);
+      if (file) {
+        const selected = labelUi(document.createElement("small"), "No file selected");
+        selected.className = "vext-docs-file-summary";
+        selected.setAttribute("role", "status");
+        selected.id = "vext-docs-file-status-" + ++fileDescriptionId;
+        input.setAttribute("aria-describedby", selected.id);
+        input.addEventListener("change", () => {
+          const names = Array.from(input.files, ({name, size}) => name + " · " + size + " B").join(", ");
+          labelUi(selected, names ? () => names : "No file selected");
+        });
+        panel.appendChild(selected);
+      }
       fields.push(input);
     }
     const note = document.createElement("p");
-    note.textContent = "The browser sets the multipart boundary. Reselect files after restoring history.";
-    if (unsupported.length) note.textContent += " Unsupported fields: " + unsupported.join(", ");
+    labelUi(note, "The browser sets the multipart boundary. Reselect files after restoring history.");
+    if (unsupported.length) labelUi(note, () => translateUi("The browser sets the multipart boundary. Reselect files after restoring history.") +
+      " " + uiMessage("Unsupported fields: {0}", unsupported.join(", "))());
     panel.appendChild(note);
     return {
       snapshot: () => Object.fromEntries(fields.filter(input => input.type !== "file").map(input => [input.name, input.value])),
+      fill(value) {
+        for (const field of fields) {
+          if (field.type !== "file") field.value = Object.hasOwn(value || {}, field.name) ? text(value[field.name]) : "";
+        }
+        markEdited();
+      },
       body(validate) {
         if (!fields.length || Array.from(required).some(name => !fields.some(input => input.name === name))) {
           throw new Error("Cannot encode this multipart schema. Use a client that supports its required fields.");
@@ -3202,7 +5024,7 @@ export const VEXT_DOCS_APP_JS: string = `
         for (const input of fields) {
           const file = input.type === "file";
           if (validate && input.required && (file ? !input.files.length : !input.value.trim())) {
-            throw new Error("Required field: " + input.name);
+            throw uiError("Required field: {0}", input.name);
           }
           if (file) {
             for (const item of input.files) data.append(input.name, item);
@@ -3213,32 +5035,231 @@ export const VEXT_DOCS_APP_JS: string = `
     };
   };
 
-  const createTryItOut = (method, path, operation) => {
+  const createSimpleJsonForm = (schema, textarea, commit) => {
+    const region = document.createElement("div");
+    const form = document.createElement("div");
+    form.className = "vext-docs-tryout-panel-grid";
+    const error = document.createElement("p");
+    const raw = textarea.parentElement;
+    const restoreRaw = () => {
+      form.hidden = true;
+      raw.hidden = false;
+      textarea.focus();
+    };
+    const scalar = (item) => ["string", "integer", "number", "boolean"].includes(resolveSchema(item)?.type);
+    const shape = resolveSchema(schema);
+    const supportsObject = (item) => item && item.type === "object" && item.properties &&
+      !item.oneOf && !item.anyOf && !item.allOf && !item.patternProperties;
+    const fields = Object.entries(shape?.properties || {}).filter(([, item]) => !resolveSchema(item)?.readOnly);
+    const supported = supportsObject(shape) && fields.length <= 50 && fields.every(([, item]) =>
+      scalar(item) || item.type === "array" && supportsObject(resolveSchema(item.items)) &&
+        Object.values(resolveSchema(item.items).properties).every(scalar));
+
+    const open = createSecondaryButton("JSON form", () => {
+      let draft;
+      try { draft = JSON.parse(textarea.value); } catch { draft = null; }
+      if (!supported || !draft || typeof draft !== "object" || Array.isArray(draft) ||
+        formatResponseBody(textarea.value, "application/json") === textarea.value &&
+        JSON.stringify(draft, null, 2) !== textarea.value ||
+        fields.some(([key, item]) => item.type === "array" && Object.hasOwn(draft, key) &&
+          (!Array.isArray(draft[key]) || draft[key].length > 50 ||
+            draft[key].some((value) => !value || typeof value !== "object" || Array.isArray(value))))) {
+        labelUi(error, "This body stays in the raw editor because a form could change its content.");
+        return;
+      }
+      error.textContent = "";
+      const sync = () => {
+        textarea.value = JSON.stringify(draft, null, 2);
+        commit();
+      };
+      const control = (parent, key, target, field) => {
+        const schema = resolveSchema(field);
+        if (target[key] !== undefined && target[key] !== null &&
+          typeof target[key] !== (schema.type === "integer" ? "number" : schema.type)) return;
+        const choices = schema.enum || (schema.type === "boolean" ? [true, false] : null);
+        const input = choices ? document.createElement("select") : document.createElement("input");
+        if (choices) {
+          input.appendChild(new Option(translateUi("Not selected"), ""));
+          choices.forEach((value) => input.appendChild(new Option(text(value), JSON.stringify(value))));
+          input.value = target[key] === undefined ? "" : JSON.stringify(target[key]);
+        } else {
+          input.type = schema.type === "integer" || schema.type === "number" ? "number" : "text";
+          if (schema.type === "number") input.step = "any";
+          input.value = text(target[key]);
+        }
+        input.addEventListener("input", () => {
+          if (choices && !input.value || input.type === "number" && input.value === "") delete target[key];
+          else target[key] = choices ? JSON.parse(input.value) : input.type === "number" ? Number(input.value) : input.value;
+          sync();
+        });
+        parent.appendChild(wrapControl(key, input));
+      };
+      const render = () => {
+        clear(form);
+        form.appendChild(createSecondaryButton("Raw body", restoreRaw));
+        for (const [key, schema] of fields) {
+          if (schema.type !== "array") {
+            control(form, key, draft, schema);
+            continue;
+          }
+          const group = createDetail(key);
+          const items = draft[key] || [];
+          items.forEach((item, index) => {
+            const row = document.createElement("fieldset");
+            const label = document.createElement("legend");
+            label.textContent = key + "[" + index + "]";
+            row.appendChild(label);
+            for (const [name, field] of Object.entries(resolveSchema(schema.items).properties)) {
+              if (!resolveSchema(field).readOnly) control(row, name, item, field);
+            }
+            row.appendChild(createSecondaryButton("Remove", () => {
+              items.splice(index, 1);
+              sync();
+              render();
+            }));
+            group.appendChild(row);
+          });
+          const add = createSecondaryButton("Add row", () => {
+            if (!Object.hasOwn(draft, key)) draft[key] = items;
+            items.push({});
+            sync();
+            render();
+          });
+          add.disabled = items.length >= 50;
+          group.appendChild(add);
+          form.appendChild(group);
+        }
+      };
+      render();
+      form.hidden = false;
+      raw.hidden = true;
+      form.querySelector("button")?.focus();
+    });
+    form.hidden = true;
+    error.setAttribute("role", "status");
+    region.append(open, error, form);
+    return region;
+  };
+
+  const createTryItOut = (method, path, operation, readerHost) => {
     const methodName = method.toUpperCase();
-    const operationKey = methodName + " " + path;
+    const operationKey = operationIdentity(method, path);
+    const sourceId = state.activeSourceId;
     const details = document.createElement("details");
     details.className = "vext-docs-tryout";
+    details.readerHost = readerHost;
+    details.dataset.operation = operationAnchorId(method, path);
     const summary = document.createElement("summary");
-    summary.textContent = "Try it out";
+    addControlIcon(labelUi(summary, "Back to docs"), "close");
     details.appendChild(summary);
 
+    let returnLocation;
+    const rememberReaderPosition = () => {
+      if (!details.open) returnLocation = { node: document.activeElement, top: contentEl.scrollTop };
+    };
+    summary.addEventListener("click", rememberReaderPosition);
+    details.openFromReader = () => {
+      rememberReaderPosition();
+      details.open = true;
+      syncConsolePlacement(details);
+    };
+    details.closeForReading = () => {
+      returnLocation = null;
+      details.open = false;
+      syncConsolePlacement(details);
+    };
     let initialized = false;
+    const bodyMedia = new Set(Object.keys(operation.requestBody?.content || {}));
+    const editableMember = ({ parameter, media }) => media
+      ? !["GET", "HEAD"].includes(methodName) && bodyMedia.has(media) &&
+        (supportedBodyType(media) || bodyMediaType(media) === "multipart/form-data")
+      : parameter?.in === "path" || parameter?.in === "query" && !isAuthLikeQuery(parameter.name) ||
+        parameter?.in === "header" && !isAuthLikeHeader(parameter.name);
+    const allowedExample = (example) => example.available && example.members.length > 0 && example.members.every(editableMember);
+    let lastResponse = operationDrafts.get(operationKey)?.lastResponse || null;
+    let exampleResultView = operationDrafts.get(operationKey)?.exampleResultView || "";
+    const showExampleResult = (actions) => {
+      actions.querySelector("[data-example-result]")?.remove();
+      if (!lastResponse?.example || !lastResponse.request) return;
+      const received = lastResponse;
+      const result = document.createElement("section");
+      result.dataset.exampleResult = "";
+      const heading = document.createElement("p");
+      heading.textContent = received.example + " · " + received.statusLine + " · " + received.elapsed + "ms";
+      const select = (view) => {
+        exampleResultView = view;
+        showExampleResult(actions);
+        actions.querySelector("[data-example-result] [aria-pressed=true]")?.focus({preventScroll: true});
+      };
+      const request = createSecondaryButton("View request", () => select("request"));
+      const response = createSecondaryButton("View result", () => select("response"));
+      request.setAttribute("aria-pressed", String(exampleResultView === "request"));
+      response.setAttribute("aria-pressed", String(exampleResultView === "response"));
+      result.append(heading, request, response, createSecondaryButton("Open result in console", () => details.openTab("response")));
+      if (exampleResultView) {
+        const isRequest = exampleResultView === "request";
+        const body = isRequest ? received.request.body : received.body;
+        const target = document.createElement("p");
+        target.textContent = received.request.method + " " + received.request.url;
+        result.appendChild(target);
+        if (isRequest) result.appendChild(createBlock(formatHeaderLines(received.request.headers).join("\\n")));
+        if (body) {
+          result.appendChild(createBlock(body.slice(0, 12000)));
+          if (body.length > 12000 || isRequest && received.request.partialBody) {
+            result.appendChild(labelUi(document.createElement("p"), "Partial preview"));
+          }
+          if (!isRequest) result.appendChild(createCopyButton("Copy body", () => received.body));
+        } else {
+          result.appendChild(labelUi(document.createElement("p"), isRequest ? "No request body" :
+            typeof received.error === "function" ? received.error : received.binary ? () => received.binary : "No response body"));
+        }
+      }
+      actions.appendChild(result);
+    };
+    const syncExampleResults = () => {
+      readerHost.querySelectorAll("[data-example-controls]").forEach(showExampleResult);
+    };
     const buildTryItOutPanel = () => {
       if (initialized) return;
       initialized = true;
 
     const grid = document.createElement("div");
     grid.className = "vext-docs-tryout-grid";
+    const fixed = document.createElement("div");
+    fixed.className = "vext-docs-console-fixed";
+    fixed.appendChild(addControlIcon(labelUi(document.createElement("h2"), "Request console"), "terminal"));
+    fixed.firstElementChild.className = "vext-docs-console-title";
+    const consoleBody = document.createElement("div");
+    consoleBody.className = "vext-docs-console-body";
+    const environment = document.createElement("div");
+    environment.className = "vext-docs-console-environment";
+    consoleBody.appendChild(environment);
 
     const serverSelect = document.createElement("select");
     for (const option of getServerOptions()) {
       const item = document.createElement("option");
       item.value = option.value;
-      item.textContent = option.label;
+      if (option.label === "Same origin" || option.label === "Custom server...") labelUi(item, option.label);
+      else item.textContent = option.label;
       serverSelect.appendChild(item);
     }
     serverSelect.value = resolveInitialServerValue();
-    grid.appendChild(wrapControl("Server", serverSelect));
+    environment.appendChild(wrapControl("Server", serverSelect));
+    const serverSummary = document.createElement("div");
+    serverSummary.className = "vext-docs-console-summary";
+    const preferenceLink = (label, id, icon) => {
+      const button = createSecondaryButton(label, () => {
+        const panel = preferenceViews.get(id)?.panel;
+        if (panel) openPreference(panel, button);
+      });
+      return addControlIcon(button, icon);
+    };
+    const summaryServer = preferenceLink("Request server", "vext-docs-server-settings", "server");
+    const summaryAuth = getSupportedAuthSchemes().length
+      ? preferenceLink("Authorization", "vext-docs-auth", "lock")
+      : document.createElement("small");
+    labelUi(summaryServer, "Request server", "aria-label");
+    serverSummary.append(summaryServer, summaryAuth);
 
     const customServerInput = document.createElement("input");
     customServerInput.placeholder = "https://api.example.com";
@@ -3246,19 +5267,28 @@ export const VEXT_DOCS_APP_JS: string = `
     const customServerPanel = document.createElement("div");
     customServerPanel.className = "vext-docs-custom-server";
     const customServerTitle = document.createElement("strong");
-    customServerTitle.textContent = "Custom server";
+    labelUi(customServerTitle, "Custom server");
     customServerPanel.appendChild(customServerTitle);
     customServerPanel.appendChild(wrapControl("Base URL", customServerInput));
-    grid.appendChild(customServerPanel);
+    environment.appendChild(customServerPanel);
 
     const serverVariableInputs = new Map();
     const serverVariablesPanel = document.createElement("div");
     serverVariablesPanel.className = "vext-docs-server-vars";
-    grid.appendChild(serverVariablesPanel);
+    environment.appendChild(serverVariablesPanel);
 
-    const targetPreview = document.createElement("div");
+    const targetPreview = document.createElement("code");
     targetPreview.className = "vext-docs-tryout-target";
-    grid.appendChild(targetPreview);
+    const corsPreview = document.createElement("p");
+    environment.appendChild(corsPreview);
+    const consoleRoute = document.createElement("div");
+    consoleRoute.className = "vext-docs-console-route";
+    const methodBadge = document.createElement("span");
+    methodBadge.className = "vext-docs-method";
+    methodBadge.dataset.method = method.toLowerCase();
+    methodBadge.textContent = methodName;
+    consoleRoute.append(methodBadge, targetPreview);
+    fixed.appendChild(consoleRoute);
 
     const paramsPanel = document.createElement("div");
     paramsPanel.className = "vext-docs-tryout-panel-grid";
@@ -3266,9 +5296,10 @@ export const VEXT_DOCS_APP_JS: string = `
     for (const name of getPathParamNames(path, operation)) {
       const input = document.createElement("input");
       input.name = name;
+      input.required = true;
       input.placeholder = name;
       pathInputs.push(input);
-      paramsPanel.appendChild(wrapControl("Path " + name, input));
+      paramsPanel.appendChild(wrapControl(uiMessage("Path {0}", name), input));
     }
 
     const queryEditor = createKeyValueEditor(
@@ -3288,9 +5319,29 @@ export const VEXT_DOCS_APP_JS: string = `
       "No declared request headers. Add a row to send manual headers.",
     );
     const headersPanel = document.createElement("div");
+    const requirements = getOperationSecurity(operation);
+    const authSelection = document.createElement("select");
+    if (requirements.length > 1) {
+      const unselected = document.createElement("option");
+      unselected.value = "";
+      labelUi(unselected, "Choose an authorization option");
+      authSelection.appendChild(unselected);
+      requirements.forEach((requirement, index) => {
+        const option = document.createElement("option");
+        option.value = String(index);
+        if (!requirement || typeof requirement !== "object" || Array.isArray(requirement)) {
+          labelUi(option, "Unknown authorization option");
+        } else if (Object.keys(requirement).length) option.textContent = Object.keys(requirement).join(" + ");
+        else labelUi(option, "Anonymous");
+        authSelection.appendChild(option);
+        if (requirement && typeof requirement === "object" && !Array.isArray(requirement) && !Object.keys(requirement).length) authSelection.value = option.value;
+      });
+      headersPanel.appendChild(wrapControl("Authorization option", authSelection));
+    } else authSelection.appendChild(new Option("", "0"));
+    const chosenAuth = () => !requirements.length ? [] : selectedAuthSlots(requirements, Number.parseInt(authSelection.value, 10));
     headersPanel.className = "vext-docs-tryout-panel-grid";
     headersPanel.appendChild(headersEditor.element);
-    const headersAuthStatus = createHeadersAuthStatus(operation);
+    const headersAuthStatus = createHeadersAuthStatus(chosenAuth, () => authContext(resolveTargetServer()));
     headersPanel.appendChild(headersAuthStatus.element);
     if (hasTryItOutHookConfig()) headersPanel.appendChild(createHookNote());
 
@@ -3298,6 +5349,9 @@ export const VEXT_DOCS_APP_JS: string = `
     let contentTypeInput = null;
     let multipart = null;
     const bodyDrafts = new Map();
+    const bodyViews = new Map();
+    const examplesForBody = requestExamples(operation).filter(example =>
+      allowedExample(example) && example.members.some(({media}) => bodyMediaType(media) === "multipart/form-data"));
     const bodyEditor = document.createElement("div");
     bodyEditor.className = "vext-docs-tryout-panel-grid";
     const renderBody = (draft) => {
@@ -3306,32 +5360,67 @@ export const VEXT_DOCS_APP_JS: string = `
       bodyInput = null;
       multipart = null;
       if (bodyMediaType(type) === "multipart/form-data") {
-        multipart = createMultipartEditor(operation.requestBody.content[type], bodyEditor, draft);
+        let view = bodyViews.get(type);
+        if (!view) {
+          const element = document.createElement("div");
+          element.className = "vext-docs-request-fields";
+          view = { element, editor: createMultipartEditor(operation.requestBody.content[type], element, draft) };
+          const examples = examplesForBody.filter(example => example.members.some(({media}) => media === type));
+          if (examples.length) {
+            const exampleList = document.createElement("div");
+            exampleList.className = "vext-docs-body-examples";
+            exampleList.appendChild(labelUi(document.createElement("small"), "Load example"));
+            const choices = document.createElement("div");
+            for (const example of examples) {
+              const name = example.name === type ? "Documented example" : example.name;
+              choices.appendChild(createSecondaryButton(name, () => details.fillExample(example), example.name === type));
+            }
+            exampleList.appendChild(choices);
+            element.appendChild(exampleList);
+          }
+          const sendNote = labelUi(document.createElement("p"),
+            "Sending uploads the selected files to the chosen server. Check the target address before you send.");
+          sendNote.className = "vext-docs-upload-hint";
+          element.appendChild(addControlIcon(sendNote, "info"));
+          bodyViews.set(type, view);
+        }
+        bodyEditor.appendChild(view.element);
+        multipart = view.editor;
       } else {
         bodyInput = document.createElement("textarea");
         bodyInput.placeholder = buildBodyPlaceholder(operation, type);
-        bodyInput.value = typeof draft === "string" ? draft : bodyInput.placeholder;
+        bodyInput.value = typeof draft === "string" ? draft : "";
         bodyEditor.appendChild(wrapControl("Request body", bodyInput));
+        if (isJsonBodyType(type) && operation.requestBody?.content?.[type]?.schema) {
+          bodyEditor.appendChild(createSimpleJsonForm(operation.requestBody.content[type].schema, bodyInput, () => inputChanged()));
+        }
       }
     };
     const bodyPanel = document.createElement("div");
-    bodyPanel.className = "vext-docs-tryout-panel-grid";
+    bodyPanel.className = "vext-docs-tryout-panel-grid vext-docs-body-panel";
     if (!["get", "head"].includes(method.toLowerCase())) {
       contentTypeInput = document.createElement("select");
       const contentTypes = Object.keys(operation.requestBody && operation.requestBody.content || {});
-      for (const contentType of contentTypes.length ? contentTypes : ["application/json"]) {
+      for (const contentType of contentTypes.length ? contentTypes : ["", "application/json", "text/plain", "application/x-www-form-urlencoded"]) {
         const option = document.createElement("option");
         option.value = contentType;
-        option.textContent = contentType;
+        if (contentType) option.textContent = contentType; else labelUi(option, "No declared media type");
         contentTypeInput.appendChild(option);
       }
-      bodyPanel.appendChild(wrapControl("Content type", contentTypeInput));
+      if (contentTypes.length === 1) {
+        const bodyMedia = document.createElement("div");
+        bodyMedia.className = "vext-docs-body-media";
+        const badge = document.createElement("code");
+        badge.textContent = contentTypes[0];
+        bodyMedia.append(labelUi(document.createElement("strong"), "Request body"), badge);
+        bodyPanel.appendChild(bodyMedia);
+      } else bodyPanel.appendChild(wrapControl("Content type", contentTypeInput));
       bodyPanel.appendChild(bodyEditor);
       renderBody();
     } else {
       const emptyBody = document.createElement("p");
       emptyBody.className = "vext-docs-kv-empty";
-      emptyBody.textContent = "No request body for " + methodName + " requests.";
+      labelUi(emptyBody, uiMessage("No request body for {0} requests.", methodName));
       bodyPanel.appendChild(emptyBody);
     }
 
@@ -3339,28 +5428,30 @@ export const VEXT_DOCS_APP_JS: string = `
     actions.className = "vext-docs-tryout-actions";
     const button = document.createElement("button");
     button.type = "button";
-    button.textContent = "Send";
-    actions.appendChild(button);
+    labelUi(button, "Send");
+    button.className = "vext-docs-primary-button";
 
     const copyUrl = createCopyButton("Copy URL", () => {
       const request = collectRequest();
-      return request.displayUrl || request.target;
+      return displayRequest(request).displayUrl;
     });
-    actions.appendChild(copyUrl);
+    consoleRoute.appendChild(addControlIcon(copyUrl, "copy", true));
 
-    const copyResponse = createCopyButton("Copy response", () => result.textContent || "");
-    actions.appendChild(copyResponse);
+    const copyResponse = createCopyButton("Copy body", () => lastResponse?.body || "");
+    copyResponse.disabled = true;
 
     const status = document.createElement("span");
     status.className = "vext-docs-tryout-status";
     status.setAttribute("role", "status");
     status.setAttribute("aria-live", "polite");
-    actions.appendChild(status);
+    actions.append(status, addControlIcon(button, "play"));
 
-    const samples = createCodeSamplesSection();
-    const sampleBlocks = samples.blocks;
+    const samples = createCodeSamplesSection(() => displayRequest(collectRequest()));
 
-    const history = createRequestHistorySection(operationKey, restoreSnapshot);
+    const history = createRequestHistorySection(operationKey, () => authContext(resolveTargetServer()), (snapshot) => {
+      restoreSnapshot(snapshot);
+      tabs.activate(snapshot.pathValues?.length || snapshot.queryRows?.length ? "params" : "body", true);
+    });
 
     const responseToolbar = document.createElement("div");
     responseToolbar.className = "vext-docs-response-toolbar";
@@ -3375,53 +5466,88 @@ export const VEXT_DOCS_APP_JS: string = `
     responseToolbar.appendChild(prettyButton);
     responseToolbar.appendChild(rawButton);
 
-    const result = document.createElement("pre");
+    const result = document.createElement("section");
     result.className = "vext-docs-tryout-result";
-    result.textContent = "No request sent.";
-    let lastResponse = null;
+    labelUi(result, "No request sent.");
     let responseMode = "pretty";
     const responsePanel = document.createElement("div");
     responsePanel.className = "vext-docs-tryout-panel-grid";
+    responseToolbar.appendChild(copyResponse);
     responsePanel.appendChild(responseToolbar);
     responsePanel.appendChild(result);
 
     let updateConsole = () => {};
     const tabs = createTabs(
       [
-        { id: "params", label: "Params", content: paramsPanel },
+        ...(contentTypeInput ? [{ id: "body", label: "Body", content: bodyPanel }] :
+          [{ id: "params", label: "Params", content: paramsPanel }]),
         { id: "headers", label: "Headers", content: headersPanel },
-        { id: "body", label: "Body", content: bodyPanel },
+        ...(contentTypeInput ? [{ id: "params", label: "Params", content: paramsPanel }] : []),
         { id: "samples", label: "Samples", content: samples.element },
         { id: "history", label: "History", content: history.element },
         { id: "response", label: "Response", content: responsePanel },
       ],
-      "params",
+      pathInputs.length || getParameterRows(operation, "query").some(({required}) => required)
+        ? "params" : contentTypeInput ? "body" : "params",
       "vext-docs-tryout-tabs",
       (id) => {
         if (id === "headers") updateConsole();
+        samples.show(id === "samples");
+        actions.hidden = id === "history" || id === "response";
       },
     );
-    grid.appendChild(tabs.element);
-    grid.appendChild(actions);
+    details.selectTab = (id) => tabs.activate(id, true);
+    fixed.appendChild(tabs.tablist);
+    consoleBody.appendChild(tabs.panels);
+    grid.append(fixed, serverSummary, consoleBody, actions);
+    details.serverEnvironment = environment;
 
-    const collectRequest = (validate = false) => {
-      const auth = buildAuthParts(operation);
-      const queryParts = collectQueryParts(queryEditor.values(), queryEditor.rawInput.value, auth.query);
-      const serverUrl = serverSelect.value === CUSTOM_SERVER_VALUE
-        ? normalizeCustomServerUrl(customServerInput.value)
-        : resolveServerUrl(serverSelect.value, serverVariableInputs);
-      const target = buildTryItOutUrl(serverUrl, path, pathInputs, queryParts);
-      const manualHeaders = {
-        ...normalizeHeaders(headersEditor.valuesObject()),
-        ...normalizeHeaders(parseHeaders(headersEditor.rawInput.value)),
-      };
+    const resolveTargetServer = () => serverSelect.value === CUSTOM_SERVER_VALUE
+      ? normalizeCustomServerUrl(customServerInput.value)
+      : resolveServerUrl(serverSelect.value, serverVariableInputs);
+
+    const collectRequest = (validate = false, example = null) => {
+      const serverUrl = resolveTargetServer();
+      const scope = authContext(serverUrl);
+      const auth = buildAuthParts(chosenAuth(), scope);
+      let inputs = pathInputs;
+      let query = queryEditor.values();
+      let rawQuery = queryEditor.rawInput.value;
+      let manualHeaders;
+      let contentType = contentTypeInput?.value || "";
+      let body;
+      if (example) {
+        const params = new Map();
+        query = [];
+        rawQuery = "";
+        const headers = [];
+        contentType = "";
+        body = "";
+        for (const {parameter, media, value} of example.members) {
+          if (media) {
+            contentType = media;
+            body = encodeExampleBody(media, value);
+          } else if (parameter.in === "path") params.set(parameter.name, text(value));
+          else if (parameter.in === "query") query.push({
+            key: parameter.name, value: Array.isArray(value) ? value : text(value),
+            schema: parameter.schema, style: parameter.style, explode: parameter.explode, enabled: true, provided: true,
+          });
+          else if (parameter.in === "header") headers.push([parameter.name, text(value)]);
+        }
+        inputs = pathInputs.map(({name}) => ({name, value: params.get(name) || ""}));
+        manualHeaders = normalizeHeaders(Object.fromEntries(headers));
+      } else {
+        manualHeaders = { ...normalizeHeaders(headersEditor.valuesObject()), ...normalizeHeaders(parseHeaders(headersEditor.rawInput.value)) };
+        if (bodyInput && contentType && !supportedBodyType(contentType)) throw uiError("This console does not encode {0}. Use a client that supports this media type; no request was sent.", contentType);
+        body = multipart ? multipart.body(validate) : bodyInput ? bodyInput.value : "";
+      }
+      const queryParts = collectQueryParts(query, rawQuery, auth.query);
+      const target = buildTryItOutUrl(serverUrl, path, inputs, queryParts);
       const headers = { ...auth.headers, ...manualHeaders };
-      const contentType = contentTypeInput ? contentTypeInput.value : getRequestBodyContentType(operation);
-      if (bodyInput && !supportedBodyType(contentType)) throw new Error("This console does not encode " + contentType + ". Use a client that supports this media type; no request was sent.");
-      const body = multipart ? multipart.body(validate) : bodyInput ? bodyInput.value : "";
+      const hasBody = Boolean(body) || Boolean(example && contentType);
       let autoContentTypeHeader = false;
-      if (multipart) delete headers["content-type"];
-      else if (body && !headers["content-type"]) {
+      if (body instanceof FormData) delete headers["content-type"];
+      else if (hasBody && contentType && !headers["content-type"]) {
         headers["content-type"] = contentType;
         autoContentTypeHeader = true;
       }
@@ -3433,16 +5559,21 @@ export const VEXT_DOCS_APP_JS: string = `
         manualHeaders,
         autoContentTypeHeader,
         body,
+        hasBody,
         server: serverSelect.value,
         resolvedServer: serverUrl,
+        missingPath: inputs.find(({value}) => !value)?.name,
         displayUrl: resolveDisplayUrl(target),
+        exampleInputs: example ? { pathValues: inputs, queryRows: query, contentType } : null,
       };
     };
 
     const collectSnapshot = () => ({
       operationKey,
+      scope: authContext(resolveTargetServer()),
       server: serverSelect.value,
       customServer: customServerInput.value,
+      serverVariables: [...serverVariableInputs].map(([name, input]) => [name, input.value]),
       pathValues: pathInputs.map((input) => ({ name: input.name, value: input.value })),
       queryRows: queryEditor.snapshot(),
       queryRaw: queryEditor.rawInput.value,
@@ -3452,13 +5583,16 @@ export const VEXT_DOCS_APP_JS: string = `
       contentType: contentTypeInput ? contentTypeInput.value : "",
     });
 
-    function restoreSnapshot(snapshot) {
-      if (!snapshot || snapshot.operationKey !== operationKey) return;
-      const optionValues = Array.from(serverSelect.options).map((option) => option.value);
-      serverSelect.value = optionValues.includes(snapshot.server)
-        ? snapshot.server
-        : resolveInitialServerValue();
-      customServerInput.value = snapshot.customServer || customServerInput.value || customServerDefaultUrl();
+    function restoreSnapshot(snapshot, inMemory = false) {
+      if (!snapshot || snapshot.operationKey !== operationKey || !inMemory && snapshot.scope !== authContext(resolveTargetServer())) return;
+      details.invalidate();
+      if (inMemory) {
+        const optionValues = Array.from(serverSelect.options).map((option) => option.value);
+        serverSelect.value = optionValues.includes(snapshot.server)
+          ? snapshot.server
+          : resolveInitialServerValue();
+        customServerInput.value = snapshot.customServer || customServerInput.value || customServerDefaultUrl();
+      }
       for (const input of pathInputs) {
         const next = (snapshot.pathValues || []).find((entry) => entry.name === input.name);
         input.value = next ? next.value : "";
@@ -3469,26 +5603,101 @@ export const VEXT_DOCS_APP_JS: string = `
       headersEditor.rawInput.value = snapshot.headerRaw || "";
       if (contentTypeInput && Array.from(contentTypeInput.options).some(option => option.value === snapshot.contentType)) contentTypeInput.value = snapshot.contentType;
       if (contentTypeInput) {
+        bodyDrafts.clear();
+        bodyViews.clear();
+        for (const [media, draft] of snapshot.mediaDrafts || []) bodyDrafts.set(media, draft);
         previousType = contentTypeInput.value;
         renderBody(snapshot.body);
       }
-      renderCustomServer();
-      renderServerVariables();
+      if (inMemory) {
+        renderCustomServer();
+        renderServerVariables();
+        for (const [name, value] of snapshot.serverVariables || []) {
+          const input = serverVariableInputs.get(name);
+          if (input) input.value = value;
+        }
+      }
+      replacedDraft = null;
+      filled = [];
+      undoFill.hidden = true;
       updateConsole();
     }
 
+    const manualAuthPredicates = (slot) => ({
+      header: slot ? (key) => slot.where === "header" && text(key).toLowerCase() === slot.field : isAuthLikeHeader,
+      query: slot ? (key) => slot.where === "query" && key === slot.field : isAuthLikeQuery,
+    });
+    const hasRawHeader = (predicate, clearInvalid) => {
+      try {
+        return Object.keys(parseHeaders(headersEditor.rawInput.value)).some((key) => predicate(key));
+      } catch {
+        return clearInvalid && Boolean(headersEditor.rawInput.value.trim());
+      }
+    };
+    const hasRawQuery = (predicate) =>
+      Array.from(new URLSearchParams(queryEditor.rawInput.value).keys()).some(predicate);
+    details.hasManualAuth = (scope, slot) => {
+      if (scope && scope !== previousTarget) return false;
+      const { header, query } = manualAuthPredicates(slot);
+      return headersEditor.snapshot().some(({key}) => header(key)) ||
+        queryEditor.snapshot().some(({key}) => query(key)) ||
+        hasRawHeader(header, !slot) || hasRawQuery(query);
+    };
+    details.clearManualAuth = (scope, slot) => {
+      if (scope && scope !== previousTarget) return;
+      const { header, query } = manualAuthPredicates(slot);
+      headersEditor.removeKeys(header);
+      queryEditor.removeKeys(query);
+      // Keep unrelated values in raw input. An invalid whole header draft can only be cleared globally.
+      if (hasRawHeader(header, !slot)) headersEditor.rawInput.value = stripRawHeaders(headersEditor.rawInput.value, header);
+      if (hasRawQuery(query)) queryEditor.rawInput.value = filterRawQuery(queryEditor.rawInput.value, (key) => !query(key));
+      updateConsole();
+    };
+    let previousTarget;
     updateConsole = () => {
       try {
+        const scope = authContext(resolveTargetServer());
+        const oldTarget = previousTarget;
+        const changedTarget = oldTarget && oldTarget !== scope;
+        previousTarget = scope;
+        if (state.authTarget !== scope && (details.open || details.settingsOpen)) {
+          state.authTarget = scope;
+          renderAuthControls();
+        }
+        if (changedTarget) {
+          for (const {name} of getSupportedAuthSchemes()) writeStoredAuth(name, "", oldTarget);
+          replacedDraft = null;
+          undoFill.hidden = true;
+          details.clearManualAuth();
+          history.render();
+        }
         const request = collectRequest();
-        const cors = isCrossOriginUrl(request.resolvedServer || request.target) ? " Browser CORS rules apply." : " Same-origin request.";
-        targetPreview.textContent = "URL: " + (request.displayUrl || request.target) + "." + cors;
+        const cors = isCrossOriginUrl(request.resolvedServer || request.target) ? "Browser CORS rules apply." : "Same-origin request.";
+        const previewUrl = displayRequest(request).displayUrl;
+        uiBindings.delete(targetPreview);
+        const pathStart = previewUrl.indexOf("/", previewUrl.indexOf("://") + 3);
+        const pieces = pathStart < 0 ? [previewUrl] :
+          [previewUrl.slice(0, pathStart), ...previewUrl.slice(pathStart).split(/(?=[/?&#])/u)];
+        targetPreview.replaceChildren();
+        pieces.forEach((piece, index) => {
+          if (index) targetPreview.appendChild(document.createElement("wbr"));
+          targetPreview.append(piece);
+        });
+        labelUi(corsPreview, cors);
+        const target = new URL(request.resolvedServer || request.target, location.href);
+        const crossOrigin = target.origin !== location.origin;
+        labelUi(summaryServer, () => translateUi(crossOrigin ? "Request server" : "Same origin") + " · " + target.host);
+        const authSlots = chosenAuth();
+        const configured = authSlots?.length && authSlots.every(({name, slot}) => slot && readStoredAuth(name, scope));
+        labelUi(summaryAuth, !requirements.length || authSlots?.length === 0 ? "Public" : configured ? "Configured" : "Not configured");
         headersAuthStatus.render(request);
-        renderCodeSamples(sampleBlocks, request);
+        samples.refresh();
       } catch (error) {
-        targetPreview.textContent = error && error.message ? error.message : String(error);
+        labelUi(targetPreview, typeof error?.uiMessage === "function" ? error.uiMessage : text(error?.message || error));
         headersAuthStatus.render(null);
-        for (const block of Object.values(sampleBlocks)) block.textContent = "Fix request inputs to generate samples.";
+        samples.refresh();
       }
+      refreshAuthorization();
     };
 
     const renderServerVariables = () => {
@@ -3505,7 +5714,7 @@ export const VEXT_DOCS_APP_JS: string = `
       }
       serverVariablesPanel.hidden = false;
       const title = document.createElement("strong");
-      title.textContent = "Server variables";
+      labelUi(title, "Server variables");
       serverVariablesPanel.appendChild(title);
       for (const [name, variable] of entries) {
         const typed = variable && typeof variable === "object" ? variable : {};
@@ -3536,16 +5745,132 @@ export const VEXT_DOCS_APP_JS: string = `
     };
 
     const renderResponseResult = () => {
+      clear(result);
+      copyResponse.disabled = !lastResponse?.body;
       if (!lastResponse) {
-        result.textContent = "No request sent.";
+        labelUi(result, "No request sent.");
         return;
       }
-      result.textContent = formatTryOutResult(lastResponse, responseMode);
+      result.removeAttribute("data-vext-docs-l10n");
+      const heading = document.createElement("strong");
+      labelUi(heading, () => translateUi(lastResponse.statusLine) + (lastResponse.elapsed ? " (" + lastResponse.elapsed + "ms)" : ""));
+      result.appendChild(heading);
+      if (lastResponse.example) {
+        const example = document.createElement("p");
+        example.textContent = lastResponse.example;
+        result.appendChild(example);
+      }
+      if (lastResponse.request) {
+        const target = document.createElement("p");
+        target.textContent = lastResponse.request.method + " " + lastResponse.request.url;
+        result.appendChild(target);
+      }
+      if (lastResponse.body) {
+        result.appendChild(createBlock(responseMode === "pretty" ? lastResponse.prettyBody : lastResponse.body));
+      } else if (lastResponse.binary || lastResponse.error) {
+        const note = document.createElement("p");
+        labelUi(note, typeof lastResponse.error === "function" ? lastResponse.error : () => lastResponse.binary || lastResponse.error);
+        result.appendChild(note);
+      } else result.appendChild(labelUi(document.createElement("p"), "No response body"));
+      if (lastResponse.request) {
+        const trace = document.createElement("details");
+        const current = lastResponse;
+        const renderLines = () => [
+          translateUi("Request headers"), ...formatHeaderLines(current.request.headers), "",
+          translateUi("Response headers"), ...current.headers, "", ...current.diagnostics.map(translateUi),
+        ].join("\\n");
+        trace.append(labelUi(document.createElement("summary"), "Response details"),
+          labelUi(document.createElement("pre"), renderLines));
+        result.appendChild(trace);
+      }
     };
 
+    let replacedDraft = null;
+    let filled = [];
+
+    const changeMedia = (media) => {
+      if (media === previousType || !bodyMedia.has(media)) return;
+      bodyDrafts.set(previousType, multipart ? multipart.snapshot() : bodyInput.value);
+      contentTypeInput.value = media;
+      previousType = media;
+      renderBody(bodyDrafts.get(media));
+    };
+    const memberValue = ({ parameter, media }) => {
+      if (media) return media === contentTypeInput?.value ? multipart?.snapshot() ?? bodyInput.value : bodyDrafts.get(media) ?? "";
+      if (parameter.in === "path") return pathInputs.find((input) => input.name === parameter.name)?.value;
+      const editor = parameter.in === "query" ? queryEditor : headersEditor;
+      const name = parameter.in === "header" ? parameter.name.toLowerCase() : parameter.name;
+      return editor.snapshot().find(({key}) => (parameter.in === "header" ? key.toLowerCase() : key) === name);
+    };
+    const applyMember = ({ parameter, media }, value, restore = false) => {
+      if (media) {
+        changeMedia(media);
+        if (multipart) multipart.fill(value);
+        else bodyInput.value = restore ? value || "" : encodeExampleBody(media, value);
+        return "body";
+      }
+      if (parameter.in === "path") {
+        const input = pathInputs.find((item) => item.name === parameter.name);
+        if (input) input.value = text(value);
+        return "params";
+      }
+      const editor = parameter.in === "query" ? queryEditor : headersEditor;
+      const matches = (key) => parameter.in === "header" ? key.toLowerCase() === parameter.name.toLowerCase() : key === parameter.name;
+      const row = editor.rows.find(({key}) => matches(key.value));
+      const next = restore ? value : {value: Array.isArray(value) ? value.join(",") : text(value), enabled: value !== undefined, provided: value !== undefined};
+      if (row) {
+        editor.setValue(row, next?.value, next?.provided);
+        row.enabled.checked = row.enabled.disabled || Boolean(next?.enabled);
+      } else if (next?.enabled) editor.addRow({key: parameter.name, ...next});
+      return parameter.in === "header" ? "headers" : "params";
+    };
+    const undoFill = createSecondaryButton("Restore draft", () => {
+      if (!replacedDraft) return;
+      for (const {member, previous} of replacedDraft.values()) applyMember(member, previous, true);
+      replacedDraft = null;
+      filled = [];
+      undoFill.hidden = true;
+      updateConsole();
+    });
+    undoFill.hidden = true;
+    actions.appendChild(undoFill);
+    const fillExample = (example) => {
+      if (!allowedExample(example)) return;
+      details.invalidate();
+      const keyOf = (member) => member.media || member.parameter.in + ":" + member.parameter.name;
+      const selected = new Set(example.members.map(keyOf));
+      const previousFill = new Map(filled.map((entry) => [keyOf(entry.member), entry]));
+      const same = (value, previous) => JSON.stringify(value) === JSON.stringify(previous);
+      const backup = replacedDraft || new Map();
+      for (const entry of filled) {
+        if (selected.has(keyOf(entry.member))) continue;
+        if (same(memberValue(entry.member), entry.applied)) applyMember(entry.member, entry.previous, true);
+      }
+      const applied = [];
+      let tab = "params";
+      for (const member of example.members) {
+        const key = keyOf(member);
+        const current = memberValue(member);
+        const previous = previousFill.get(key);
+        if (!previous || !same(current, previous.applied)) backup.set(key, {member, previous: current});
+        tab = applyMember(member, member.value);
+        applied.push({ member, previous: backup.get(key)?.previous, applied: memberValue(member) });
+      }
+      replacedDraft = backup;
+      filled = applied;
+      undoFill.hidden = backup.size === 0;
+      updateConsole();
+      tabs.activate(tab, true);
+    };
+    details.fillExample = fillExample;
+
+    const inputChanged = () => {
+      details.invalidate();
+      updateConsole();
+    };
     const bindUpdate = (node) => {
-      node.addEventListener("input", updateConsole);
-      node.addEventListener("change", updateConsole);
+      node.addEventListener("input", inputChanged);
+      node.addEventListener("change", inputChanged);
     };
     serverSelect.addEventListener("change", () => {
       renderCustomServer();
@@ -3555,136 +5880,448 @@ export const VEXT_DOCS_APP_JS: string = `
     bindUpdate(serverSelect);
     bindUpdate(customServerInput);
     for (const input of pathInputs) bindUpdate(input);
-    queryEditor.onChange = updateConsole;
-    headersEditor.onChange = updateConsole;
+    bindUpdate(authSelection);
+    queryEditor.onChange = inputChanged;
+    headersEditor.onChange = inputChanged;
     bindUpdate(bodyEditor);
     // 监听绑定面板自身，切换操作移除DOM后即可回收，不在document保留旧面板闭包。
-    details.addEventListener(AUTH_CHANGE_EVENT, updateConsole);
+    details.addEventListener(AUTH_CHANGE_EVENT, inputChanged);
     let previousType = contentTypeInput && contentTypeInput.value;
     if (contentTypeInput) {
       contentTypeInput.addEventListener("change", () => {
-        bodyDrafts.set(previousType, multipart ? multipart.snapshot() : bodyInput.value);
-        previousType = contentTypeInput.value;
-        renderBody(bodyDrafts.get(previousType));
-        updateConsole();
+        const media = contentTypeInput.value;
+        if (bodyMedia.has(media)) changeMedia(media);
+        else {
+          bodyDrafts.set(previousType, bodyInput.value);
+          previousType = media;
+          renderBody(bodyDrafts.get(previousType));
+        }
+        inputChanged();
       });
     }
 
-    button.addEventListener("click", async () => {
+    let revision = 0;
+    let confirming = null;
+    let busy = false;
+    const cancelConfirmation = () => {
+      if (!confirming) return false;
+      const {row, unlock} = confirming;
+      confirming = null;
+      row.remove();
+      unlock(false);
+      return true;
+    };
+    details.invalidate = () => {
+      revision += 1;
+      cancelConfirmation();
+    };
+    details.cancelConfirmation = cancelConfirmation;
+
+    const requestInputProblem = (request, quick) => {
+      if (request.missingPath) return { tab: "params", field: request.missingPath, message: uiMessage("Required path parameter: {0}", request.missingPath) };
+      const url = new URL(request.target, location.href);
+      for (const parameter of operation.parameters || []) {
+        const {name, in: where, schema} = parameter;
+        if (where === "cookie" && parameter.required && quick) {
+          return { tab: "headers", message: "This example needs a browser-managed cookie. Use manual Send." };
+        }
+        if (where !== "query" && where !== "header") continue;
+        const value = where === "query" ? url.searchParams.get(name) : request.headers[name.toLowerCase()];
+        const tab = where === "header" ? "headers" : "params";
+        if (value == null && parameter.required) return { tab, field: name, message: uiMessage(where === "header" ? "Required header parameter: {0}" : "Required query parameter: {0}", name) };
+        if (value == null || !schema || schema.type === "array") continue;
+        let typed = value;
+        if (schema.type === "integer" || schema.type === "number") typed = value.trim() ? Number(value) : NaN;
+        if (schema.type === "boolean" && ["true", "false"].includes(value)) typed = value === "true";
+        const problem = knownValueProblem(typed, schema, name);
+        if (problem) return { tab, field: name, message: problem };
+      }
+      if (operation.requestBody?.required && !request.hasBody && !request.body) return { tab: "body", message: "A request body is required." };
+      const contentType = request.headers["content-type"];
+      if (request.body && isJsonBodyType(contentType) && typeof request.body === "string") {
+        let value;
+        try { value = JSON.parse(request.body); }
+        catch { return { tab: "body", message: "Invalid JSON request body." }; }
+        const entry = operation.requestBody?.content?.[bodyMediaType(contentType)] || operation.requestBody?.content?.[contentType];
+        const problem = knownValueProblem(value, entry?.schema, "Body");
+        if (problem) return { tab: "body", message: problem };
+      }
+      if (quick) {
+        const message = authInputProblem(chosenAuth(), request, url);
+        if (message) return { tab: "headers", message };
+      }
+      return null;
+    };
+
+    const waitForConfirmation = (actions, method, url, changes) => new Promise((resolve) => {
+      const row = document.createElement("div");
+      row.className = "vext-docs-example-confirm";
+      const target = document.createElement("code");
+      target.textContent = method + " " + url;
+      row.appendChild(target);
+      if (changes.length) {
+        const disclosure = document.createElement("details");
+        disclosure.open = true;
+        disclosure.appendChild(labelUi(document.createElement("summary"), "The request hook changed the query or body."));
+        for (const [label, before, after] of changes) {
+          disclosure.append(labelUi(document.createElement("strong"), label));
+          for (const [caption, value] of [["Before Hook", before], ["After Hook", after]]) {
+            disclosure.append(labelUi(document.createElement("p"), caption), createBlock(value.slice(0, 2400)));
+          }
+        }
+        row.appendChild(disclosure);
+      }
+      const confirm = createSecondaryButton("", () => {
+        if (confirming?.row !== row) return;
+        confirming = null;
+        row.remove();
+        resolve(true);
+      });
+      labelUi(confirm, () => (language === "zh-CN" ? "确认发送 " : "Confirm send ") + method);
+      const cancel = createSecondaryButton("Cancel", cancelConfirmation);
+      row.append(confirm, cancel);
+      actions.appendChild(row);
+      confirming = { row, unlock: resolve };
+      row.addEventListener("keydown", (event) => {
+        if (event.key === "Escape") {
+          event.stopPropagation();
+          cancelConfirmation();
+        }
+      });
+      cancel.focus();
+    });
+
+    const send = async (example = null, actions = null, trigger = null) => {
+      if (busy || !details.isConnected || !canTryOperation(method, path, operation)) return;
+      busy = true;
       button.disabled = true;
-      status.textContent = "Sending...";
+      if (trigger) trigger.disabled = true;
+      readerHost.querySelectorAll("[data-example-result]").forEach((node) => node.remove());
+      const feedback = example ? labelUi(actions.querySelector("[data-example-feedback]"), "Sending...") : status;
+      labelUi(feedback, "Sending...");
+      const startedRevision = revision;
+      const isCurrent = () => details.isConnected && revision === startedRevision && canTryOperation(method, path, operation);
       const hookDiagnostics = [];
-      const snapshot = collectSnapshot();
-      const upload = Boolean(multipart);
+      const hookContext = { method: methodName, path, operation, source: activeSource() };
+      const securitySchemes = getSecuritySchemes();
+      let historyEntry;
+      let outcome;
+      let secrets = [];
+      let attempted = false;
+      let restoreTrigger = false;
       try {
-        const request = await applyBeforeRequestHook(
-          collectRequest(true),
-          { method: methodName, path, operation },
-          hookDiagnostics,
-        );
+        if (example && (!runtimeConfigReady || hookScriptFailed || !allowedExample(example))) {
+          throw new Error("Example verification is unavailable.");
+        }
+        const original = collectRequest(true, example);
+        const snapshot = original.exampleInputs ? {
+          ...original.exampleInputs,
+          operationKey,
+          scope: authContext(original.resolvedServer),
+        } : collectSnapshot();
+        secrets = requestSecrets(original);
+        if (original.missingPath) {
+          const problem = requestInputProblem(original, Boolean(example));
+          throw Object.assign(new Error(problem.message()), { tab: problem.tab, field: problem.field, uiMessage: problem.message });
+        }
+        const request = await applyBeforeRequestHook(original, hookContext, hookDiagnostics, Boolean(example));
+        if (!isCurrent()) return;
+        const originalUrl = new URL(original.target, location.href);
+        const actualUrl = new URL(request.target, location.href);
+        const changedTarget = originalUrl.origin !== actualUrl.origin || originalUrl.pathname !== actualUrl.pathname;
+        if (example && (changedTarget || original.method !== request.method)) {
+          throw new Error("The request hook changed the method or operation URL. Use manual Send.");
+        }
+        if (changedTarget) {
+          request.headers = Object.fromEntries(Object.entries(request.headers).filter(([key, value]) =>
+            !isAuthLikeHeader(key) && maskSecrets(value, secrets) === text(value)));
+          actualUrl.search = filterRawQuery(actualUrl.search, (key) =>
+            !isAuthLikeQuery(key) && actualUrl.searchParams.getAll(key).every((value) => maskSecrets(value, secrets) === value));
+          request.target = actualUrl.href;
+          const bodyValues = request.body instanceof FormData ? [...request.body.values()].filter((value) => typeof value === "string") : [request.body];
+          if (maskSecrets(actualUrl.pathname, secrets) !== actualUrl.pathname ||
+            bodyValues.some((value) => maskSecrets(value, secrets) !== text(value))) {
+            throw new Error("The request hook changed the target while the request still contains credentials.");
+          }
+        }
+        // Capture the sending source's credential projection before waiting for confirmation or a response.
+        secrets = [...new Set([...secrets, ...requestSecrets(request)])].sort((a, b) => b.length - a.length);
+        const projected = displayRequest(request, secrets);
+        const actualTarget = projected.displayUrl;
+        const problem = requestInputProblem(request, Boolean(example));
+        if (problem) {
+          const message = typeof problem.message === "function" ? problem.message : uiMessage(problem.message);
+          const error = new Error(message());
+          error.uiMessage = message;
+          error.tab = problem.tab;
+          error.field = problem.field;
+          throw error;
+        }
+        const changes = [];
+        if (example && actualUrl.search !== originalUrl.search) {
+          changes.push(["Query parameters", new URL(displayRequest(original, secrets).target).search, new URL(actualTarget).search]);
+        }
+        if (example && request.body !== original.body) {
+          changes.push(["Request body", maskSecrets(original.body, secrets), text(projected.body)]);
+        }
+        if (example && (!["GET", "HEAD"].includes(request.method) || request.server === CUSTOM_SERVER_VALUE ||
+          actualUrl.origin !== location.origin || changes.length)) {
+          labelUi(feedback, "Confirm the request below.");
+          if (!await waitForConfirmation(actions, request.method, actualTarget, changes) || !isCurrent()) {
+            labelUi(feedback, "Not sent.");
+            restoreTrigger = isCurrent();
+            return;
+          }
+        }
         // Hooks and manual headers must not override the browser-generated boundary.
         if (request.body instanceof FormData) delete request.headers["content-type"];
         const init = { method: request.method, headers: request.headers };
-        if (request.body) init.body = request.body;
+        if (example || requestSecrets(request).length) init.redirect = "error";
+        if (request.hasBody || request.body) init.body = request.body;
+        if (!details.isConnected) return;
+        init.headers = new Headers(init.headers);
+        const requestDetails = {
+          method: request.method,
+          url: actualTarget,
+          headers: projected.headers,
+          body: typeof projected.body === "string" ? projected.body.slice(0, 12000) : "",
+          partialBody: typeof projected.body === "string" && projected.body.length > 12000,
+        };
+        const recoverable = !changedTarget && request.method === original.method
+          ? safeHistoryInput({
+            ...snapshot,
+            queryRows: actualUrl.search === originalUrl.search ? snapshot.queryRows : [],
+          }, secrets) : null;
+        historyEntry = {
+          operationKey,
+          scope: authContext(request.resolvedServer),
+          method: request.method,
+          url: actualTarget,
+          time: new Date().toISOString(),
+          example: maskSecrets(example?.name, secrets),
+          input: recoverable && (recoverable.pathValues.length || recoverable.queryRows.length ||
+            recoverable.body && Object.keys(recoverable.body).length) ? recoverable : null,
+        };
         const startedAt = performance.now();
+        attempted = true;
         const response = await fetch(request.target, init);
         const elapsed = Math.round(performance.now() - startedAt);
-        const responseText = await response.text();
+        outcome = { status: response.status, elapsed };
+        const media = response.headers.get("content-type") || "";
+        const type = bodyMediaType(media);
+        const isText = !type || isJsonBodyType(type) || type.startsWith("text/") ||
+          type === "application/xml" || type === "application/javascript" || type.endsWith("+xml");
+        const hasBody = request.method !== "HEAD" && ![204, 205, 304].includes(response.status);
+        const binary = hasBody && !isText ? await response.blob() : null;
+        const responseText = hasBody && !binary ? await response.text() : "";
         const responseHeaders = [];
         response.headers.forEach((value, key) => {
-          responseHeaders.push(key + ": " + value);
+          responseHeaders.push(key + ": " + formatHeaderPreviewValue(key, value, securitySchemes));
         });
-        lastResponse = {
-          statusLine: response.status + " " + response.statusText,
-          url: request.displayUrl || request.target,
-          request: {
-            method: request.method,
-            url: request.displayUrl || request.target,
-            headers: request.headers,
-          },
+        const statusLine = response.status + " " + maskSecrets(response.statusText, secrets);
+        const binaryDescription = binary ? media + " · " + binary.size + " bytes" : "";
+        let received = {
+          statusLine,
+          url: actualTarget,
+          request: { ...requestDetails, headers: { ...requestDetails.headers } },
           elapsed,
+          example: example?.name,
           headers: responseHeaders,
           body: responseText,
-          prettyBody: formatResponseBody(responseText),
+          prettyBody: formatResponseBody(responseText, media),
+          binary: binaryDescription,
           error: "",
           diagnostics: hookDiagnostics,
         };
-        lastResponse = await applyAfterResponseHook(
-          lastResponse,
+        received = await applyAfterResponseHook(
+          received,
           request,
-          { method: methodName, path, operation },
+          hookContext,
           hookDiagnostics,
         );
-        lastResponse.diagnostics = hookDiagnostics;
-        pushRequestHistory({
-          operationKey,
-          method: request.method,
-          url: request.displayUrl || request.target,
-          status: response.status,
-          elapsed,
-          time: new Date().toISOString(),
-          bodySummary: upload ? "" : summarizeBody(responseText),
-          input: snapshot,
-        });
+        received.body = maskSecrets(received.body, secrets);
+        received.prettyBody = formatResponseBody(received.body, media);
+        if (received.statusLine !== statusLine) received.statusLine = maskSecrets(received.statusLine, secrets);
+        received.request = requestDetails;
+        received.url = actualTarget;
+        received.example = historyEntry.example;
+        received.elapsed = elapsed;
+        received.binary = maskSecrets(received.binary, secrets);
+        received.error = maskSecrets(received.error, secrets);
+        received.headers = responseHeaders.map((line) => maskSecrets(line, secrets));
+        received.diagnostics = hookDiagnostics.map((line) => maskSecrets(line, secrets));
+        if (!details.isConnected) return;
+        lastResponse = received;
+        exampleResultView = "";
         history.render();
         renderResponseResult();
-        tabs.activate("response", false);
-        status.textContent = "Done.";
+        if (!example) tabs.activate("response", false);
+        labelUi(feedback, example ? () => received.statusLine : "Done.");
+        syncExampleResults();
       } catch (error) {
-        const message = error && error.message ? error.message : String(error);
-        let request = null;
-        let target = "";
-        try {
-          request = collectRequest();
-          target = request.displayUrl || request.target;
-        } catch {
-          target = "";
-        }
-        lastResponse = {
-          statusLine: "Request failed",
-          url: target,
-          request: request
-            ? {
-              method: request.method,
-                url: request.displayUrl || request.target,
-                headers: request.headers,
-              }
-            : null,
+        if (!attempted && !isCurrent()) return;
+        const describeError = () => maskSecrets(attempted
+          ? translateUi("The browser did not receive a response.")
+          : error?.uiMessage?.() || translateUi(text(error?.message)), secrets);
+        if (attempted && !outcome) outcome = { status: "ERR", elapsed: 0 };
+        if (!details.isConnected) return;
+        if (attempted) lastResponse = {
+          statusLine: attempted ? "Request failed." : "Not sent.",
+          request: outcome ? { method: historyEntry.method, url: historyEntry.url, headers: {} } : null,
+          example: historyEntry?.example,
           elapsed: 0,
           headers: [],
-          body: message,
-          prettyBody: message,
-          error: message,
-          diagnostics: hookDiagnostics,
+          body: "",
+          prettyBody: "",
+          error: describeError,
+          diagnostics: [],
         };
-        pushRequestHistory({
-          operationKey,
-          method: methodName,
-          url: target || path,
-          status: "ERR",
-          elapsed: 0,
-          time: new Date().toISOString(),
-          bodySummary: upload ? "" : message,
-          input: snapshot,
-        });
-        history.render();
         renderResponseResult();
-        tabs.activate("response", false);
-        status.textContent = "Request failed.";
+        if (attempted && !example) tabs.activate("response", false);
+        if (error.tab) {
+          if (example) details.openFromReader();
+          tabs.activate(error.tab, true);
+          const editor = error.tab === "params" ? queryEditor : headersEditor;
+          const row = error.field && editor.rows.find(({key}) => key.value.toLowerCase() === error.field.toLowerCase());
+          const control = (error.field && pathInputs.find(({name}) => name === error.field)) || row?.value ||
+            (error.tab === "body" ? bodyInput || bodyEditor.querySelector("input[required]") :
+              error.tab === "headers" && authSelection.isConnected ? authSelection : null);
+          control?.focus();
+        }
+        labelUi(feedback, () => translateUi(attempted ? "Request failed." : "Not sent.") + " " + describeError());
+        if (example && details.open) labelUi(status, () => translateUi("Not sent.") + " " + describeError());
       } finally {
+        busy = false;
         button.disabled = false;
+        if (trigger) trigger.disabled = false;
+        if (outcome && historyEntry) pushRequestHistory({ ...historyEntry, ...outcome });
+        if (details.isConnected) {
+          history.render();
+          syncExampleResults();
+        }
+        if (restoreTrigger && trigger?.isConnected) trigger.focus();
       }
-    });
+    };
+    details.verifyExample = send;
+    button.addEventListener("click", () => send());
 
+      details.saveDraft = () => {
+        if (state.activeSourceId !== sourceId) return;
+        try {
+          const snapshot = collectSnapshot();
+          // Retain the ordinary inputs in memory. Neither credentials nor File objects travel with them.
+          snapshot.headerRows = snapshot.headerRows.filter(({key}) => !isAuthLikeHeader(key));
+          snapshot.headerRaw = stripRawHeaders(snapshot.headerRaw);
+          snapshot.queryRows = snapshot.queryRows.filter(({key}) => !isAuthLikeQuery(key));
+          snapshot.queryRaw = filterRawQuery(snapshot.queryRaw, (key) => !isAuthLikeQuery(key));
+          snapshot.mediaDrafts = [...bodyDrafts];
+          snapshot.lastResponse = lastResponse;
+          snapshot.exampleResultView = exampleResultView;
+          operationDrafts.set(operationKey, snapshot);
+        } catch {
+          // A partial server URL cannot define a restoration context.
+        }
+      };
       details.appendChild(grid);
       renderCustomServer();
       renderServerVariables();
+      const saved = operationDrafts.get(operationKey);
+      if (saved) {
+        restoreSnapshot(saved, true);
+        lastResponse = saved.lastResponse || null;
+        exampleResultView = saved.exampleResultView || "";
+        renderResponseResult();
+        syncExampleResults();
+      }
       updateConsole();
       history.render();
     };
 
+    details.invalidate = () => {};
+    details.moveServerControls = (target) => {
+      details.settingsOpen = true;
+      buildTryItOutPanel();
+      const environment = details.serverEnvironment;
+      const home = environment.parentElement;
+      target.appendChild(environment);
+      return () => {
+        details.settingsOpen = false;
+        home.prepend(environment);
+      };
+    };
+    details.exampleActions = (actions, example) => {
+      if (!allowedExample(example)) {
+        actions.appendChild(labelUi(document.createElement("small"), "This example is read-only."));
+        return;
+      }
+      const regions = example.members.map(({parameter, media}) => media || parameter.in + " " + parameter.name);
+      const location = document.createElement("small");
+      location.textContent = regions.join(" · ");
+      if (!example.media || location.textContent !== example.media || (example.name && example.name !== example.media)) {
+        actions.appendChild(location);
+      }
+      actions.appendChild(createSecondaryButton("Use in console", () => {
+        details.openFromReader();
+        buildTryItOutPanel();
+        details.fillExample(example);
+      }));
+      const feedback = document.createElement("span");
+      feedback.dataset.exampleFeedback = "";
+      feedback.setAttribute("role", "status");
+      if (example.members.some(({media}) => bodyMediaType(media) === "multipart/form-data")) {
+        labelUi(feedback, "Select files in the console before sending.");
+      } else if (runtimeConfigReady && !hookScriptFailed) {
+        const run = createSecondaryButton("Verify example", () => {
+          buildTryItOutPanel();
+          details.verifyExample(example, actions, run);
+        });
+        run.classList.add("vext-docs-primary-button");
+        actions.appendChild(addControlIcon(run, "play"));
+      }
+      actions.dataset.exampleControls = "";
+      actions.appendChild(feedback);
+      showExampleResult(actions);
+    };
+    details.openTab = (id) => {
+      details.openFromReader();
+      buildTryItOutPanel();
+      details.selectTab(id);
+    };
+    details.addEventListener("keydown", (event) => {
+      if (event.key === "Escape" && details.open) {
+        event.stopPropagation();
+        if (details.cancelConfirmation?.()) return;
+        details.open = false;
+      }
+    });
     details.addEventListener("toggle", () => {
-      if (details.open) buildTryItOutPanel();
+      if (!details.isConnected) return;
+      syncConsolePlacement(details);
+      if (details.open) {
+        buildTryItOutPanel();
+        details.dispatchEvent(new Event(AUTH_CHANGE_EVENT));
+        if (!wideConsole.matches) {
+          const heading = readerHost.querySelector(".vext-docs-operation-header");
+          if (heading) {
+            const anchor = contentEl.scrollTop + heading.getBoundingClientRect().bottom - contentEl.getBoundingClientRect().top;
+            const hint = details.querySelector(".vext-docs-upload-hint");
+            // Wrapped help can be scrolled into view without moving the initial editor position.
+            const extraHelp = hint ? Math.max(0, hint.getBoundingClientRect().height - parseFloat(getComputedStyle(hint).lineHeight)) : 0;
+            const scrollLimit = contentEl.scrollHeight - contentEl.clientHeight - extraHelp;
+            contentEl.scrollTop = Math.min(anchor, Math.max(0, scrollLimit));
+          }
+          details.querySelector('[role="tab"][aria-selected="true"]')?.focus({preventScroll: true});
+        }
+      } else if (returnLocation) {
+        const {node, top} = returnLocation;
+        returnLocation = null;
+        const focus = node?.isConnected && !details.contains(node) ? node
+          : readerHost.querySelector(".vext-docs-operation-route .vext-docs-primary-button");
+        focus?.focus({preventScroll: true});
+        requestAnimationFrame(() => {
+          if (details.isConnected && !details.open && !activeConsole) contentEl.scrollTop = top;
+        });
+      }
     });
     return details;
   };
@@ -3701,7 +6338,7 @@ export const VEXT_DOCS_APP_JS: string = `
     const details = document.createElement("details");
     details.className = "vext-docs-metadata";
     const summary = document.createElement("summary");
-    summary.textContent = "Metadata";
+    labelUi(summary, "Metadata");
     details.appendChild(summary);
     details.appendChild(badges);
     return details;
@@ -3710,17 +6347,18 @@ export const VEXT_DOCS_APP_JS: string = `
   const wrapControl = (labelText, control) => {
     const label = document.createElement("label");
     const span = document.createElement("span");
-    span.textContent = labelText;
+    labelUi(span, labelText);
     label.appendChild(span);
     label.appendChild(control);
     return label;
   };
 
-  const createSecondaryButton = (label, onClick) => {
+  const createSecondaryButton = (label, onClick, localize = true) => {
     const button = document.createElement("button");
     button.type = "button";
     button.className = "vext-docs-secondary-button";
-    button.textContent = label;
+    if (localize) labelUi(button, label);
+    else button.textContent = label;
     button.addEventListener("click", onClick);
     return button;
   };
@@ -3837,11 +6475,11 @@ export const VEXT_DOCS_APP_JS: string = `
       const input = variableInputs.get(name);
       const value = input ? text(input.value).trim() : text(variable.default).trim();
       if (!value) {
-        throw new Error("Server variable " + name + " requires a value.");
+        throw uiError("Server variable {0} requires a value.", name);
       }
       const allowed = Array.isArray(variable.enum) ? variable.enum.map((item) => text(item)) : [];
       if (allowed.length > 0 && !allowed.includes(value)) {
-        throw new Error("Server variable " + name + " must be one of: " + allowed.join(", "));
+        throw uiError("Server variable {0} must be one of: {1}", name, allowed.join(", "));
       }
       return encodeURIComponent(value);
     });
@@ -3879,7 +6517,7 @@ export const VEXT_DOCS_APP_JS: string = `
     const section = document.createElement("div");
     section.className = "vext-docs-kv-section";
     const title = document.createElement("strong");
-    title.textContent = titleText;
+    labelUi(title, titleText);
     section.appendChild(title);
 
     const rowsWrap = document.createElement("div");
@@ -3888,7 +6526,7 @@ export const VEXT_DOCS_APP_JS: string = `
 
     const empty = document.createElement("p");
     empty.className = "vext-docs-kv-empty";
-    empty.textContent = emptyText || "No declared values. Add a row to send manual values.";
+    labelUi(empty, emptyText || "No declared values. Add a row to send manual values.");
     section.appendChild(empty);
 
     const editor = {
@@ -3900,36 +6538,70 @@ export const VEXT_DOCS_APP_JS: string = `
         empty.hidden = this.rows.length > 0;
       },
       values() {
-        return this.rows
-          .map((row) => ({ key: row.key.value.trim(), value: row.value.value }))
-          .filter((row) => row.key || row.value);
+        return this.snapshot().filter((row) => row.key && row.enabled && row.provided);
       },
       valuesObject() {
-        const object = {};
-        for (const row of this.values()) {
-          if (row.key) object[row.key] = row.value;
-        }
-        return object;
+        return Object.fromEntries(this.values().map(({key, value}) => [key, value]));
       },
       snapshot() {
-        return this.values();
+        return this.rows.map((row) => ({
+          ...row.definition,
+          key: row.key.value.trim(),
+          value: row.value.value,
+          enabled: row.enabled.checked,
+          provided: row.value.tagName === "SELECT" ? row.value.selectedIndex > 0 :
+            Boolean(row.value.value || !row.definition.required || row.definition.provided),
+        }));
       },
       restore(rows) {
-        while (rowsWrap.firstChild) rowsWrap.removeChild(rowsWrap.firstChild);
+        clear(rowsWrap);
         this.rows = [];
-        const nextRows = Array.isArray(rows) && rows.length > 0 ? rows : [];
-        for (const row of nextRows) this.addRow(row.key || "", row.value || "");
+        const incoming = rows || [];
+        const saved = new Map(incoming.map((row) => [row.key, row]));
+        for (const row of initialRows) this.addRow({ ...row, ...saved.get(row.key) });
+        for (const row of incoming) if (!initialRows.some((initial) => initial.key === row.key)) this.addRow(row);
         this.refreshEmpty();
       },
-      addRow(key, value) {
+      removeKeys(matches) {
+        for (const row of this.rows) {
+          if (!matches(row.key.value.trim())) continue;
+          row.enabled.checked = row.enabled.disabled;
+          this.setValue(row, "", false);
+        }
+      },
+      setValue(row, value = "", provided = false) {
+        row.definition.provided = provided;
+        row.value.value = value;
+        if (row.value.tagName === "SELECT" && value === "" && provided) {
+          const emptyChoice = Array.from(row.value.options).findIndex((option, index) => index > 0 && option.value === "");
+          if (emptyChoice !== -1) row.value.selectedIndex = emptyChoice;
+        }
+      },
+      addRow(definition) {
+        const {key, value, required, schema, placeholder} = definition;
         const rowEl = document.createElement("div");
         rowEl.className = "vext-docs-kv-row";
+        const enabled = document.createElement("input");
+        enabled.type = "checkbox";
+        enabled.checked = definition.enabled ?? (Boolean(required) || Boolean(value));
+        enabled.disabled = Boolean(required);
+        labelUi(enabled, key ? uiMessage("Include {0}", key) : "Include value", "aria-label");
         const keyInput = document.createElement("input");
-        keyInput.placeholder = "name";
+        labelUi(keyInput, "name", "placeholder");
         keyInput.value = key || "";
-        const valueInput = document.createElement("input");
-        valueInput.placeholder = "value";
-        valueInput.value = value || "";
+        keyInput.readOnly = Boolean(schema);
+        const choices = schema?.enum || (schema?.type === "boolean" ? [true, false] : null);
+        const valueInput = choices ? document.createElement("select") : document.createElement("input");
+        if (key) valueInput.setAttribute("aria-label", key);
+        else labelUi(valueInput, "value", "aria-label");
+        if (choices) {
+          valueInput.appendChild(labelUi(new Option("", ""), "Not selected"));
+          for (const choice of choices) valueInput.appendChild(new Option(String(choice), String(choice)));
+        } else if (placeholder) valueInput.placeholder = placeholder;
+        else labelUi(valueInput, "value", "placeholder");
+        valueInput.required = Boolean(required);
+        const row = { element: rowEl, key: keyInput, value: valueInput, enabled, definition: { ...definition } };
+        this.setValue(row, value, definition.provided);
         const remove = createSecondaryButton("Remove", () => {
           rowEl.remove();
           editor.rows = editor.rows.filter((row) => row.element !== rowEl);
@@ -3940,29 +6612,35 @@ export const VEXT_DOCS_APP_JS: string = `
           if (editor.onChange) editor.onChange();
         };
         keyInput.addEventListener("input", notify);
-        valueInput.addEventListener("input", notify);
+        valueInput.addEventListener("input", () => {
+          row.definition.provided = Boolean(valueInput.value);
+          if (!required) enabled.checked = choices ? valueInput.selectedIndex > 0 : valueInput.value !== "";
+          notify();
+        });
+        enabled.addEventListener("change", notify);
+        rowEl.appendChild(enabled);
         rowEl.appendChild(keyInput);
         rowEl.appendChild(valueInput);
         rowEl.appendChild(remove);
         rowsWrap.appendChild(rowEl);
-        editor.rows.push({ element: rowEl, key: keyInput, value: valueInput });
+        editor.rows.push(row);
         editor.refreshEmpty();
       },
     };
 
     const seedRows = Array.isArray(initialRows) && initialRows.length > 0 ? initialRows : [];
-    for (const row of seedRows) editor.addRow(row.key || "", row.value || "");
+    for (const row of seedRows) editor.addRow(row);
     editor.refreshEmpty();
 
     const add = createSecondaryButton("Add row", () => {
-      editor.addRow("", "");
+      editor.addRow({ key: "", value: "" });
       if (editor.onChange) editor.onChange();
     });
     section.appendChild(add);
 
     const raw = document.createElement("details");
     const rawSummary = document.createElement("summary");
-    rawSummary.textContent = rawLabel;
+    labelUi(rawSummary, rawLabel);
     raw.appendChild(rawSummary);
     editor.rawInput.placeholder = rawPlaceholder || "";
     editor.rawInput.addEventListener("input", () => {
@@ -3977,28 +6655,75 @@ export const VEXT_DOCS_APP_JS: string = `
     Boolean(headers && Object.prototype.hasOwnProperty.call(headers, String(key || "").toLowerCase()))
   );
 
-  const isAuthLikeHeader = (key) => {
+  const isAuthLikeHeader = (key, schemes = getSecuritySchemes()) => {
     const lower = String(key || "").toLowerCase();
     return lower === "authorization" ||
       lower === "cookie" ||
       lower === "set-cookie" ||
       lower.includes("token") ||
       lower.includes("secret") ||
-      lower.includes("api-key");
+      lower.includes("api-key") ||
+      Object.values(schemes).some((scheme) => scheme?.type === "apiKey" &&
+        scheme.in === "header" && text(scheme.name).toLowerCase() === lower);
   };
 
-  const formatHeaderPreviewValue = (key, value) => {
+  const formatHeaderPreviewValue = (key, value, schemes) => {
     const raw = text(value);
-    if (!raw || !isAuthLikeHeader(key)) return raw;
+    if (!raw || !isAuthLikeHeader(key, schemes)) return raw;
     return raw.toLowerCase().startsWith("bearer ") ? "Bearer ***" : "***";
   };
 
+  const isAuthLikeQuery = (key) => /(?:^|[-_])(?:token|secret|key|signature|password)(?:$|[-_])/iu.test(key) ||
+    Object.values(getSecuritySchemes()).some((scheme) => scheme?.type === "apiKey" && scheme.in === "query" && scheme.name === key);
+
+  const stripRawHeaders = (raw, sensitive = isAuthLikeHeader) => {
+    try {
+      const clean = Object.fromEntries(Object.entries(parseHeaders(raw)).filter(([key]) => !sensitive(key)));
+      return Object.keys(clean).length ? JSON.stringify(clean) : "";
+    } catch {
+      return "";
+    }
+  };
+
+  const maskedUrl = (value) => {
+    const url = new URL(value, window.location.href);
+    url.username = "";
+    url.password = "";
+    url.hash = "";
+    url.search = filterRawQuery(url.search, () => true, (part, key) =>
+      isAuthLikeQuery(key) ? encodeURIComponent(key) + "=***" : part);
+    return url.href;
+  };
+
+  const displayRequest = (request, secrets = requestSecrets(request)) => {
+    const target = maskSecrets(maskedUrl(request.target), secrets);
+    let body = request.body;
+    if (typeof body === "string") body = maskSecrets(body, secrets);
+    else if (body instanceof FormData) {
+      const projected = new FormData();
+      for (const [key, value] of body) {
+        projected.append(key, typeof value !== "string" ? value :
+          isAuthLikeQuery(key) ? "***" : maskSecrets(value, secrets));
+      }
+      body = projected;
+    }
+    return {
+      ...request,
+      target,
+      displayUrl: target,
+      headers: Object.fromEntries(Object.entries(request.headers || {}).map(([key, value]) =>
+        [key, maskSecrets(formatHeaderPreviewValue(key, value), secrets)])),
+      body,
+    };
+  };
+
   const formatEffectiveHeadersPreview = (request) => {
-    if (!request) return "Fix request inputs to preview effective headers.";
+    if (!request) return translateUi("Fix request inputs to preview effective headers.");
     const headers = request.headers && typeof request.headers === "object" ? request.headers : {};
     const entries = Object.entries(headers).sort(([left], [right]) => left.localeCompare(right));
-    if (entries.length === 0) return "(none)";
-    return entries.map(([key, value]) => {
+    if (entries.length === 0) return translateUi("(none)");
+    const projected = displayRequest(request);
+    return entries.map(([key]) => {
       const source = [];
       if (hasOwnHeader(request.manualHeaders, key)) {
         source.push(hasOwnHeader(request.authHeaders, key) ? "manual override" : "manual");
@@ -4007,37 +6732,40 @@ export const VEXT_DOCS_APP_JS: string = `
       } else if (request.autoContentTypeHeader && String(key).toLowerCase() === "content-type") {
         source.push("auto");
       }
-      return key + ": " + formatHeaderPreviewValue(key, value) + (source.length > 0 ? " (" + source.join(", ") + ")" : "");
+      return key + ": " + projected.headers[key] + (source.length > 0 ? " (" + source.map(translateUi).join(", ") + ")" : "");
     }).join("\\n");
   };
 
-  const createHeadersAuthStatus = (operation) => {
+  const createHeadersAuthStatus = (chosen, targetScope) => {
     const note = document.createElement("div");
     note.className = "vext-docs-auth-note";
     const title = document.createElement("strong");
-    title.textContent = "Auth and effective headers";
+    labelUi(title, "Auth and effective headers");
     note.appendChild(title);
     const list = document.createElement("ul");
     note.appendChild(list);
     const previewLabel = document.createElement("strong");
-    previewLabel.textContent = "Effective headers preview";
+    labelUi(previewLabel, "Effective headers preview");
     note.appendChild(previewLabel);
     const previewHelp = document.createElement("p");
-    previewHelp.textContent = "Configure credentials in Authorize. Auth-like values are masked in this preview.";
+    labelUi(previewHelp, "Manual header rows or raw JSON override auto auth headers. Auth-like values are masked in this preview.");
     note.appendChild(previewHelp);
     const preview = document.createElement("pre");
     preview.className = "vext-docs-effective-headers";
     note.appendChild(preview);
     const render = (request) => {
       clear(list);
-      for (const line of describeAuthInjection(operation)) {
-        const item = document.createElement("li");
-        item.textContent = line;
-        list.appendChild(item);
+      const scope = request ? targetScope() : "";
+      const slots = chosen();
+      for (const line of describeAuthInjection(slots, scope)) {
+        list.appendChild(labelUi(document.createElement("li"), line));
       }
-      preview.textContent = formatEffectiveHeadersPreview(request);
+      if (request) {
+        const problem = authInputProblem(slots, request, new URL(request.target, location.href));
+        if (problem) list.appendChild(labelUi(document.createElement("li"), problem));
+      }
+      labelUi(preview, () => formatEffectiveHeadersPreview(request));
     };
-    render(null);
     return { element: note, render };
   };
 
@@ -4062,11 +6790,11 @@ export const VEXT_DOCS_APP_JS: string = `
     const note = document.createElement("div");
     note.className = "vext-docs-hook-note";
     const title = document.createElement("strong");
-    title.textContent = "Request hook";
+    labelUi(title, "Request hook");
     note.appendChild(title);
     const body = document.createElement("p");
     const name = config.tryItOut && config.tryItOut.hookGlobal ? config.tryItOut.hookGlobal : "VextDocsHooks";
-    body.textContent = "Browser-side hook global: window." + name + ". Hook changes are reflected in diagnostics and sent request headers.";
+    labelUi(body, uiMessage("Browser-side hook global: window.{0}. Hook changes are reflected in diagnostics and sent request headers.", name));
     note.appendChild(body);
     return note;
   };
@@ -4086,7 +6814,10 @@ export const VEXT_DOCS_APP_JS: string = `
     if (typeof patch.method === "string") next.method = patch.method.toUpperCase();
     if (typeof patch.target === "string") next.target = patch.target;
     if (typeof patch.displayUrl === "string") next.displayUrl = patch.displayUrl;
-    if (typeof patch.body === "string" && !(request.body instanceof FormData)) next.body = patch.body;
+    if (typeof patch.body === "string" && !(request.body instanceof FormData)) {
+      next.body = patch.body;
+      next.hasBody = true;
+    }
     if (patch.headers && typeof patch.headers === "object") {
       next.headers = {
         ...next.headers,
@@ -4096,7 +6827,7 @@ export const VEXT_DOCS_APP_JS: string = `
     return next;
   };
 
-  const applyBeforeRequestHook = async (request, context, diagnostics) => {
+  const applyBeforeRequestHook = async (request, context, diagnostics, strict = false) => {
     const hooks = getTryItOutHooks();
     if (!hooks || typeof hooks.beforeRequest !== "function") return request;
     try {
@@ -4105,14 +6836,15 @@ export const VEXT_DOCS_APP_JS: string = `
         operation: context.operation,
         method: context.method,
         path: context.path,
-        source: activeSource(),
+        source: context.source,
       });
       if (result) {
         diagnostics.push("beforeRequest hook applied.");
       }
       return applyHookRequestPatch(request, result);
     } catch (error) {
-      diagnostics.push("beforeRequest hook failed: " + (error && error.message ? error.message : String(error)));
+      if (strict) throw new Error("The request hook failed.");
+      diagnostics.push("beforeRequest hook failed.");
       return request;
     }
   };
@@ -4127,7 +6859,7 @@ export const VEXT_DOCS_APP_JS: string = `
         operation: context.operation,
         method: context.method,
         path: context.path,
-        source: activeSource(),
+        source: context.source,
       });
       if (result && typeof result === "object") {
         if (Array.isArray(result.diagnostics)) {
@@ -4140,20 +6872,29 @@ export const VEXT_DOCS_APP_JS: string = `
         }
       }
       return response;
-    } catch (error) {
-      diagnostics.push("afterResponse hook failed: " + (error && error.message ? error.message : String(error)));
+    } catch {
+      diagnostics.push("afterResponse hook failed.");
       return response;
     }
   };
 
-  const createCodeSamplesSection = () => {
+  const createCodeSamplesSection = (getRequest) => {
     const section = document.createElement("div");
     section.className = "vext-docs-code-samples";
     const title = document.createElement("strong");
-    title.textContent = "Code samples";
+    labelUi(title, "Code samples");
     section.appendChild(title);
-    const blocks = {};
+    const blocks = new Map();
     const sampleTabs = [];
+    let active = "";
+    let visible = false;
+    const render = (key) => {
+      const block = blocks.get(key);
+      try { block.textContent = renderCodeSample(key, getRequest()); }
+      catch { labelUi(block, "Fix request inputs to generate samples."); return ""; }
+      block.removeAttribute("data-vext-docs-l10n");
+      return block.textContent;
+    };
     for (const [key, label] of [["curl", "cURL"], ["browserFetch", "Browser fetch"], ["nodeFetch", "Node fetch"], ["axios", "Axios"]]) {
       const sample = document.createElement("div");
       sample.className = "vext-docs-code-sample";
@@ -4162,39 +6903,62 @@ export const VEXT_DOCS_APP_JS: string = `
       const name = document.createElement("strong");
       name.textContent = label;
       const pre = document.createElement("pre");
-      pre.textContent = "";
-      header.appendChild(name);
-      header.appendChild(createCopyButton("Copy " + label, () => pre.textContent || ""));
-      sample.appendChild(header);
-      sample.appendChild(pre);
+      header.append(name, createCopyButton(uiMessage("Copy {0}", label), () => render(key)));
+      sample.append(header, pre);
       sampleTabs.push({ id: key, label, content: sample });
-      blocks[key] = pre;
+      blocks.set(key, pre);
     }
-    section.appendChild(createTabs(sampleTabs, "curl", "vext-docs-sample-tabs").element);
-    return { element: section, blocks };
+    const refresh = () => { if (visible && active) render(active); };
+    section.appendChild(createTabs(sampleTabs, "curl", "vext-docs-sample-tabs", (id) => {
+      if (active && active !== id) {
+        blocks.get(active).removeAttribute("data-vext-docs-l10n");
+        blocks.get(active).textContent = "";
+      }
+      active = id;
+      refresh();
+    }).element);
+    section.appendChild(labelUi(document.createElement("p"), "Running copied code sends a real request."));
+    return { element: section, refresh, show: (show) => { visible = show; refresh(); } };
   };
 
-  const createRequestHistorySection = (operationKey, restore) => {
+  const createRequestHistorySection = (operationKey, currentScope, restore) => {
     const section = document.createElement("div");
     section.className = "vext-docs-history";
     const title = document.createElement("strong");
-    title.textContent = "Request history";
+    labelUi(title, "Request history");
     section.appendChild(title);
+    const matches = (entry) => entry.operationKey === operationKey && entry.scope === currentScope();
+    let cleared = [];
     const clearButton = createSecondaryButton("Clear history", () => {
-      writeRequestHistory(readRequestHistory().filter((entry) => entry.operationKey !== operationKey));
+      const entries = readRequestHistory();
+      cleared = entries.filter(matches);
+      writeRequestHistory(entries.filter((entry) => !matches(entry)));
       render();
     });
-    section.appendChild(clearButton);
+    const undo = createSecondaryButton("Undo clear", () => {
+      writeRequestHistory([...readRequestHistory(), ...cleared.filter(matches)].sort((a, b) => b.time.localeCompare(a.time)));
+      cleared = [];
+      render();
+    });
+    section.append(clearButton, undo);
     const list = document.createElement("ul");
     list.className = "vext-docs-history-list";
     section.appendChild(list);
 
     const render = () => {
       clear(list);
-      const items = readRequestHistory().filter((entry) => entry.operationKey === operationKey).slice(0, 20);
+      let items;
+      try {
+        items = readRequestHistory().filter(matches).slice(0, 20);
+        undo.hidden = !cleared.some(matches);
+      } catch {
+        items = [];
+        undo.hidden = true;
+      }
+      clearButton.disabled = items.length === 0;
       if (items.length === 0) {
         const empty = document.createElement("li");
-        empty.textContent = "No history yet.";
+        labelUi(empty, "No history yet.");
         list.appendChild(empty);
         return;
       }
@@ -4202,10 +6966,15 @@ export const VEXT_DOCS_APP_JS: string = `
         const li = document.createElement("li");
         const button = document.createElement("button");
         button.type = "button";
-        button.textContent = [entry.method, entry.url, entry.status, entry.elapsed + "ms", formatHistoryTime(entry.time)].filter(Boolean).join(" · ");
-        button.title = entry.bodySummary || "";
+        button.textContent = [entry.example, entry.method, entry.url, entry.status, entry.elapsed + "ms", formatHistoryTime(entry.time)].filter(Boolean).join(" · ");
+        const explanation = entry.input
+          ? "Restores eligible inputs. Body text, raw inputs, headers and files are excluded."
+          : "This entry has no safely restorable inputs.";
+        labelUi(button, explanation, "title");
+        button.disabled = !entry.input;
         button.addEventListener("click", () => restore(entry.input));
         li.appendChild(button);
+        li.appendChild(labelUi(document.createElement("small"), explanation));
         list.appendChild(li);
       }
     };
@@ -4226,7 +6995,7 @@ export const VEXT_DOCS_APP_JS: string = `
     const fromSpec = Array.isArray(operation.parameters)
       ? operation.parameters.filter((param) => param.in === "path").map((param) => param.name)
       : [];
-    return fromSpec.length > 0 ? fromSpec : extractPathParams(path);
+    return [...new Set([...fromSpec, ...extractPathParams(path)])];
   };
 
   const getParameterRows = (operation, location) => {
@@ -4235,7 +7004,12 @@ export const VEXT_DOCS_APP_JS: string = `
       : [];
     const rows = params.map((param) => ({
       key: param.name,
-      value: text(sampleFromSchema(param.schema)),
+      value: "",
+      required: param.required === true,
+      schema: param.schema || {},
+      style: param.style,
+      explode: param.explode,
+      placeholder: text(param.example ?? param.schema?.example ?? param.schema?.default ?? ""),
     }));
     return rows;
   };
@@ -4246,8 +7020,39 @@ export const VEXT_DOCS_APP_JS: string = `
       : [];
     if (queryParams.length === 0) return "page=1&limit=20";
     return queryParams
-      .map((param) => param.name + "=" + encodeURIComponent(sampleFromSchema(param.schema)))
+      .map((param) => param.name + "=" + encodeURIComponent(text(sampleFromSchema(param.schema))))
       .join("&");
+  };
+
+  const knownValueProblem = (value, schema, label, budget = { remaining: 300 }, depth = 0) => {
+    if (budget.remaining-- <= 0 || depth > 12) return "";
+    const field = resolveSchema(schema);
+    if (!field || field.$ref || field.readOnly || value === null && field.nullable) return "";
+    if (Object.hasOwn(field, "const") && !Object.is(value, field.const) ||
+      Array.isArray(field.enum) && !field.enum.includes(value)) return uiMessage("Invalid value: {0}", label);
+    if (field.type === "object" || field.properties && !field.type) {
+      if (!value || typeof value !== "object" || Array.isArray(value)) return uiMessage("Expected an object: {0}", label);
+      for (const key of field.required || []) {
+        if (!resolveSchema(field.properties?.[key])?.readOnly && !Object.hasOwn(value, key)) return uiMessage("Required field: {0}", label + "." + key);
+      }
+      for (const [key, item] of Object.entries(value)) {
+        if (!Object.hasOwn(field.properties || {}, key)) continue;
+        const error = knownValueProblem(item, field.properties[key], label + "." + key, budget, depth + 1);
+        if (error) return error;
+      }
+    } else if (field.type === "array") {
+      if (!Array.isArray(value) || value.length < field.minItems || value.length > field.maxItems) return uiMessage("Invalid array: {0}", label);
+      for (let index = 0; index < value.length && budget.remaining > 0; index += 1) {
+        const error = knownValueProblem(value[index], field.items, label + "[" + index + "]", budget, depth + 1);
+        if (error) return error;
+      }
+    } else if (field.type === "string" && (typeof value !== "string" || value.length < field.minLength || value.length > field.maxLength) ||
+      field.type === "boolean" && typeof value !== "boolean" ||
+      field.type === "integer" && !Number.isInteger(value) ||
+      (field.type === "number" || field.type === "integer") && (!Number.isFinite(value) || value < field.minimum || value > field.maximum)) {
+      return uiMessage("Invalid {0}: {1}", field.type, label);
+    }
+    return "";
   };
 
   const bodyMediaType = (contentType) => String(contentType || "").split(";")[0].trim().toLowerCase();
@@ -4262,7 +7067,8 @@ export const VEXT_DOCS_APP_JS: string = `
   const buildBodyPlaceholder = (operation, contentType) => {
     const content = operation.requestBody && operation.requestBody.content || {};
     const entry = content[contentType || getRequestBodyContentType(operation)] || {};
-    const example = entry.example !== undefined ? entry.example : entry.schema ? sampleFromSchema(entry.schema) : { name: "Vext" };
+    const example = entry.example !== undefined ? entry.example : sampleFromSchema(entry.schema);
+    if (example === undefined) return "";
     if (isJsonBodyType(contentType)) return JSON.stringify(example, null, 2);
     if (bodyMediaType(contentType) === "application/x-www-form-urlencoded" && example && typeof example === "object") {
       const form = new URLSearchParams();
@@ -4283,38 +7089,58 @@ export const VEXT_DOCS_APP_JS: string = `
     return first ? first.contentType : "application/json";
   };
 
-  const sampleFromSchema = (schema) => {
-    schema = resolveSchema(schema);
-    if (!schema || typeof schema !== "object") return "";
+  const sampleFromSchema = (value, refs = new Set(), budget = { remaining: 250 }, depth = 0) => {
+    if (!value || depth > 8 || budget.remaining <= 0 || value.$ref && refs.has(value.$ref)) return undefined;
+    const schema = resolveSchema(value, refs, budget);
+    if (!schema || schema.$ref || schema.oneOf || schema.anyOf || schema.allOf) return undefined;
+    const next = value.$ref ? new Set(refs).add(value.$ref) : refs;
     if (schema.example !== undefined) return schema.example;
+    if (schema.const !== undefined) return schema.const;
     if (schema.default !== undefined) return schema.default;
     if (Array.isArray(schema.enum) && schema.enum.length > 0) return schema.enum[0];
-    if (schema.$ref) return {};
-    if (schema.type === "array") return [sampleFromSchema(schema.items)];
-    if (schema.type === "integer" || schema.type === "number") return 0;
-    if (schema.type === "boolean") return true;
-    if (schema.properties && typeof schema.properties === "object") {
-      const value = {};
-      for (const [key, child] of Object.entries(schema.properties)) {
-        value[key] = sampleFromSchema(child);
-      }
-      return value;
+    if (schema.type === "array") {
+      const item = sampleFromSchema(schema.items, next, budget, depth + 1);
+      return item === undefined ? undefined : [item];
     }
-    return schema.type === "string" || !schema.type ? "string" : "";
+    if (schema.properties) {
+      const entries = [];
+      for (const [key, child] of Object.entries(schema.properties)) {
+        if (child.readOnly) continue;
+        const sample = sampleFromSchema(child, next, budget, depth + 1);
+        if (sample === undefined) return undefined;
+        entries.push([key, sample]);
+      }
+      return Object.fromEntries(entries);
+    }
+    if (schema.type === "integer" || schema.type === "number") return schema.minimum ?? 0;
+    if (schema.type === "boolean") return false;
+    return schema.type === "string" ? "string" : undefined;
   };
+
+  const filterRawQuery = (raw, keep, replace = (part) => part) => text(raw).replace(/^\\?/u, "").split("&")
+    .filter(Boolean).flatMap((part) => {
+      const [key] = new URLSearchParams(part).keys();
+      return key !== undefined && keep(key) ? [replace(part, key)] : [];
+    }).join("&");
 
   const collectQueryParts = (rows, rawQuery, authQuery) => {
     const queryParts = [];
+    const rawNames = new Set(new URLSearchParams(rawQuery).keys());
+    const manualNames = new Set(rawNames);
     for (const row of rows || []) {
-      if (!row.key) continue;
-      queryParts.push(encodeURIComponent(row.key) + "=" + encodeURIComponent(row.value || ""));
+      if (!row.key || isAuthLikeQuery(row.key) && rawNames.has(row.key)) continue;
+      manualNames.add(row.key);
+      const values = row.schema?.type === "array" && (!row.style || row.style === "form")
+        ? (Array.isArray(row.value) ? row.value : row.value.split(","))
+        : [row.value];
+      const encoded = values.map((value) => encodeURIComponent(text(value)));
+      const key = encodeURIComponent(row.key) + "=";
+      if (row.schema?.type === "array" && row.explode === false) queryParts.push(key + encoded.join(","));
+      else for (const value of encoded) queryParts.push(key + value);
     }
-    const trimmedQuery = text(rawQuery).trim().replace(/^\\?/u, "");
-    if (trimmedQuery) queryParts.push(trimmedQuery);
-    if (Array.isArray(authQuery)) {
-      for (const [name, value] of authQuery) {
-        queryParts.push(encodeURIComponent(name) + "=" + encodeURIComponent(value));
-      }
+    if (rawQuery) queryParts.push(rawQuery.replace(/^\\?/u, ""));
+    for (const [name, value] of authQuery || []) {
+      if (!manualNames.has(name)) queryParts.push(encodeURIComponent(name) + "=" + encodeURIComponent(value));
     }
     return queryParts;
   };
@@ -4322,8 +7148,10 @@ export const VEXT_DOCS_APP_JS: string = `
   const buildTryItOutUrl = (server, path, pathInputs, queryParts) => {
     let target = path;
     for (const input of pathInputs) {
+      if (input.value === "") continue;
       const encoded = encodeURIComponent(input.value);
-      target = target.replace("{" + input.name + "}", encoded).replace(":" + input.name, encoded);
+      target = target.split("/").map((segment) => segment === ":" + input.name
+        ? encoded : segment.replaceAll("{" + input.name + "}", encoded)).join("/");
     }
     target = joinServerAndPath(server, target);
     const joined = queryParts.filter(Boolean).join("&");
@@ -4332,7 +7160,9 @@ export const VEXT_DOCS_APP_JS: string = `
 
   const parseHeaders = (value) => {
     if (!value.trim()) return {};
-    const parsed = JSON.parse(value);
+    let parsed;
+    try { parsed = JSON.parse(value); }
+    catch { throw new Error("Invalid raw headers JSON."); }
     if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
       throw new Error("Headers must be a JSON object.");
     }
@@ -4340,56 +7170,68 @@ export const VEXT_DOCS_APP_JS: string = `
   };
 
   const normalizeHeaders = (headers) => {
-    const normalized = {};
-    for (const [key, value] of Object.entries(headers)) {
-      normalized[String(key).toLowerCase()] = value;
-    }
-    return normalized;
+    return Object.fromEntries(Object.entries(headers).map(([key, value]) => [key.toLowerCase(), text(value)]));
   };
 
-  const formatResponseBody = (body) => {
+  const encodeExampleBody = (media, value) => {
+    if (isJsonBodyType(media)) return JSON.stringify(value, null, 2);
+    if (typeof value === "string") return value;
+    if (bodyMediaType(media) === "application/x-www-form-urlencoded" && value && typeof value === "object" && !Array.isArray(value)) {
+      const form = new URLSearchParams();
+      for (const [key, valueOrList] of Object.entries(value)) {
+        for (const item of Array.isArray(valueOrList) ? valueOrList : [valueOrList]) {
+          if (item && typeof item === "object") throw new Error("Cannot encode a nested form value.");
+          form.append(key, text(item));
+        }
+      }
+      return form.toString();
+    }
+    throw new Error("This media requires a text value.");
+  };
+
+  const formatResponseBody = (body, media) => {
+    if (!isJsonBodyType(media) || body.length > 200000) return body;
     try {
-      return JSON.stringify(JSON.parse(body), null, 2);
+      const pretty = JSON.stringify(JSON.parse(body), null, 2);
+      // Only change whitespace between tokens. This preserves wide numbers,
+      // duplicate keys and strings when JSON.parse cannot round-trip them.
+      const significant = (value) => value.match(/"(?:[^"\\\\]|\\\\.)*"|[^\\s]/gu)?.join("");
+      return significant(pretty) === significant(body) ? pretty : body;
     } catch {
       return body;
     }
   };
 
-  const formatTryOutResult = (response, mode) => {
-    const body = mode === "raw" ? response.body : response.prettyBody;
-    const request = response.request || {};
-    const requestHeaders = formatHeaderLines(request.headers);
-    const lines = [
-      response.statusLine + (response.elapsed ? " (" + response.elapsed + "ms)" : ""),
-      request.method && request.url ? "Request: " + request.method + " " + request.url : response.url ? "URL: " + response.url : "",
-      response.error ? "Error: " + response.error : "",
-      "",
-      "Request headers:",
-      requestHeaders.length > 0 ? requestHeaders.join("\\n") : "(none)",
-      "",
-      "Response headers:",
-      response.headers && response.headers.length > 0 ? response.headers.join("\\n") : "(none)",
-      "",
-      "Diagnostics:",
-      response.diagnostics && response.diagnostics.length > 0 ? response.diagnostics.join("\\n") : "(none)",
-      "",
-      mode === "raw" ? "Raw body:" : "Body:",
-      body || "(empty)",
-    ];
-    return lines
-      .filter((line, index, list) => line !== "" || (list[index - 1] !== "" && list[index + 1] !== ""))
-      .join("\\n");
+  const formatHeaderLines = (headers) => Object.entries(headers || {}).map(([key, value]) => key + ": " + text(value));
+
+  const requestSecrets = (request) => {
+    const values = Object.entries(request.headers).filter(([key]) => isAuthLikeHeader(key)).map(([, value]) => text(value));
+    for (const [key, value] of new URL(request.target, location.href).searchParams) if (isAuthLikeQuery(key)) values.push(value);
+    return [...new Set(values.flatMap((value) => [value, value.replace(/^Bearer /iu, "")]).filter(Boolean))].sort((a, b) => b.length - a.length);
   };
 
-  const formatHeaderLines = (headers) => {
-    if (!headers || typeof headers !== "object") return [];
-    return Object.entries(headers).map(([key, value]) => key + ": " + text(value));
-  };
+  const maskSecrets = (value, secrets) => secrets.reduce((current, secret) => {
+    const encoded = encodeURIComponent(secret.toWellFormed());
+    const form = new URLSearchParams([["", secret]]).toString().slice(1);
+    return current.replaceAll(secret, "***").replaceAll(encoded, "***").replaceAll(form, "***");
+  }, text(value));
 
-  const summarizeBody = (body) => {
-    const compactBody = text(body).replace(/\\s+/gu, " ").trim();
-    return compactBody.length > 160 ? compactBody.slice(0, 157) + "..." : compactBody;
-  };
+  const safeHistoryInput = (snapshot, secrets) => ({
+    operationKey: snapshot.operationKey,
+    scope: snapshot.scope,
+    pathValues: snapshot.pathValues.filter(({value}) => maskSecrets(value, secrets) === value),
+    queryRows: snapshot.queryRows.filter(({key, enabled, provided}) => key && enabled && provided !== false).map(({key, value, enabled, provided}) => ({
+      key,
+      value: Array.isArray(value) ? value.join(",") : text(value),
+      enabled,
+      provided,
+    })).filter(({ key, value }) => !isAuthLikeQuery(key) && maskSecrets(value, secrets) === value),
+    contentType: snapshot.contentType,
+    body: snapshot.body && typeof snapshot.body === "object"
+      ? Object.fromEntries(Object.entries(snapshot.body).filter(([key, value]) =>
+        !isAuthLikeQuery(key) && typeof value === "string" && value.length <= 256 && maskSecrets(value, secrets) === value))
+      : "",
+  });
 
   const formatHistoryTime = (value) => {
     try {
@@ -4402,7 +7244,7 @@ export const VEXT_DOCS_APP_JS: string = `
   const readRequestHistory = () => {
     try {
       const parsed = JSON.parse(localStorage.getItem(REQUEST_HISTORY_STORAGE_KEY) || "[]");
-      return Array.isArray(parsed) ? parsed : [];
+      return Array.isArray(parsed) ? parsed.filter((entry) => entry && typeof entry.scope === "string") : [];
     } catch {
       return [];
     }
@@ -4417,16 +7259,13 @@ export const VEXT_DOCS_APP_JS: string = `
   };
 
   const pushRequestHistory = (entry) => {
-    const next = [entry, ...readRequestHistory().filter((item) => item.operationKey !== entry.operationKey || item.url !== entry.url || item.time !== entry.time)];
+    const next = [entry, ...readRequestHistory()];
     writeRequestHistory(next);
   };
 
-  const renderCodeSamples = (blocks, request) => {
-    blocks.curl.textContent = createCurlSample(request);
-    blocks.browserFetch.textContent = createBrowserFetchSample(request);
-    blocks.nodeFetch.textContent = createNodeFetchSample(request);
-    blocks.axios.textContent = createAxiosSample(request);
-    if (request.body instanceof FormData) {
+  const renderCodeSample = (key, request) => {
+    let code = {curl: createCurlSample, browserFetch: createBrowserFetchSample, nodeFetch: createNodeFetchSample, axios: createAxiosSample}[key](request);
+    if (key !== "curl" && request.body instanceof FormData) {
       const lines = ["const form = new FormData();"];
       let index = 0;
       for (const [name, value] of request.body) {
@@ -4434,43 +7273,30 @@ export const VEXT_DOCS_APP_JS: string = `
         lines.push("form.append(" + JSON.stringify(name) + ", " + part + ");");
       }
       if (index) lines.unshift("// Supply the selected File objects in files[].");
-      for (const block of [blocks.browserFetch, blocks.nodeFetch, blocks.axios]) {
-        block.textContent = lines.join("\\n") + "\\n" + block.textContent;
-      }
+      code = lines.join("\\n") + "\\n" + code;
     }
     if (hasTryItOutHookConfig()) {
-      const note = "\\n\\n// Note: a browser-side Vext Docs request hook may modify the runtime request.";
-      blocks.browserFetch.textContent += note;
-      blocks.nodeFetch.textContent += note;
-      blocks.axios.textContent += note;
-      blocks.curl.textContent += "\\n\\n# Note: a browser-side Vext Docs request hook may modify the runtime request.";
+      code += "\\n\\n" + (key === "curl" ? "#" : "//") + " Note: a browser-side Vext Docs request hook may modify the runtime request.";
     }
+    return code;
   };
+
+  const bodyExpression = (body) => body instanceof FormData ? "form" : JSON.stringify(body);
 
   const jsonLiteral = (value) => JSON.stringify(value, null, 2);
-
-  const bodyExpression = (body, contentType) => {
-    if (!body) return "";
-    if (body instanceof FormData) return "form";
-    if (!isJsonBodyType(contentType)) return JSON.stringify(body);
-    try {
-      return "JSON.stringify(" + jsonLiteral(JSON.parse(body)) + ")";
-    } catch {
-      return JSON.stringify(body);
-    }
-  };
+  const shellArgument = (value) => "'" + text(value).replaceAll("'", "'" + '"' + "'" + '"' + "'") + "'";
 
   const createCurlSample = (request) => {
-    const lines = ["curl -X " + request.method + " " + JSON.stringify(request.displayUrl || request.target)];
+    const lines = ["curl --globoff -X " + request.method + " " + shellArgument(request.displayUrl || request.target)];
     for (const [key, value] of Object.entries(request.headers || {})) {
-      lines.push("-H " + JSON.stringify(key + ": " + value));
+      lines.push("-H " + shellArgument(key + ": " + value));
     }
     if (request.body instanceof FormData) {
       for (const [name, value] of request.body) {
         const textPart = typeof value === "string";
-        lines.push((textPart ? "--form-string " : "-F ") + JSON.stringify(name + "=" + (textPart ? value : "@/path/to/file")));
+        lines.push((textPart ? "--form-string " : "-F ") + shellArgument(name + "=" + (textPart ? value : "@/path/to/file")));
       }
-    } else if (request.body) lines.push("--data-raw " + JSON.stringify(request.body));
+    } else if (request.body) lines.push("--data-raw " + shellArgument(request.body));
     return lines.join(" \\\\\\n  ");
   };
 
@@ -4479,8 +7305,7 @@ export const VEXT_DOCS_APP_JS: string = `
     if (Object.keys(request.headers || {}).length > 0) {
       lines.push("  headers: " + indentMultiline(jsonLiteral(request.headers), 2) + ",");
     }
-    const body = bodyExpression(request.body, request.headers["content-type"]);
-    if (body) lines.push("  body: " + body + ",");
+    if (request.hasBody || request.body) lines.push("  body: " + bodyExpression(request.body) + ",");
     lines.push("});");
     return lines.join("\\n");
   };
@@ -4503,13 +7328,7 @@ export const VEXT_DOCS_APP_JS: string = `
       lines.push("  headers: " + indentMultiline(jsonLiteral(request.headers), 2) + ",");
     }
     if (request.body instanceof FormData) lines.push("  data: form,");
-    else if (request.body) {
-      try {
-        lines.push("  data: " + indentMultiline(jsonLiteral(isJsonBodyType(request.headers["content-type"]) ? JSON.parse(request.body) : request.body), 2) + ",");
-      } catch {
-        lines.push("  data: " + JSON.stringify(request.body) + ",");
-      }
-    }
+    else if (request.body) lines.push("  data: " + JSON.stringify(request.body) + ",");
     lines.push("});");
     return lines.join("\\n");
   };
@@ -4523,6 +7342,22 @@ export const VEXT_DOCS_APP_JS: string = `
     const item = document.createElement("article");
     item.className = "vext-docs-code-item";
     item.id = codeAnchorId(doc);
+    const crumb = document.createElement("nav");
+    crumb.className = "vext-docs-code-crumb";
+    labelUi(crumb, "Documentation sections", "aria-label");
+    const overview = createSecondaryButton("Overview", () => {
+      state.view = "overview";
+      state.anchor = "";
+      history.pushState(null, "", linkForAnchor(""));
+      render();
+      panelEl.querySelector("h2")?.focus({preventScroll: true});
+    });
+    const kind = VIEW_FILTERS.find(([value]) => doc.kind === value)?.[1] || doc.kind;
+    crumb.appendChild(overview);
+    const category = document.createElement("span");
+    labelUi(category, () => " / " + translateUi(kind));
+    crumb.appendChild(category);
+    item.appendChild(crumb);
 
     const title = document.createElement("h2");
     title.className = "vext-docs-code-title";
@@ -4554,7 +7389,7 @@ export const VEXT_DOCS_APP_JS: string = `
       const section = document.createElement("div");
       section.className = "vext-docs-code-section";
       const label = document.createElement("strong");
-      label.textContent = "Usage";
+      labelUi(label, "Usage");
       section.appendChild(label);
       section.appendChild(createCopyButton("Copy usage", () => usage));
       section.appendChild(createBlock(usage));
@@ -4565,7 +7400,7 @@ export const VEXT_DOCS_APP_JS: string = `
       const section = document.createElement("div");
       section.className = "vext-docs-code-section";
       const label = document.createElement("strong");
-      label.textContent = "Parameters";
+      labelUi(label, "Parameters");
       section.appendChild(label);
       const table = createDataTable(
         ["Name", "Type", "Optional", "Description"],
@@ -4583,14 +7418,14 @@ export const VEXT_DOCS_APP_JS: string = `
     if (doc.returns && (doc.returns.type || doc.returns.description)) {
       const returns = document.createElement("p");
       returns.className = "vext-docs-code-section";
-      returns.textContent = "Returns: " + [doc.returns.type, doc.returns.description].filter(Boolean).join(" - ");
+      labelUi(returns, uiMessage("Returns: {0}", [doc.returns.type, doc.returns.description].filter(Boolean).join(" - ")));
       item.appendChild(returns);
     }
 
     if (Array.isArray(doc.throws) && doc.throws.length > 0) {
       const throwsEl = document.createElement("p");
       throwsEl.className = "vext-docs-code-section";
-      throwsEl.textContent = "Throws: " + doc.throws.map((entry) => [entry.type, entry.description].filter(Boolean).join(" - ")).join("; ");
+      labelUi(throwsEl, uiMessage("Throws: {0}", doc.throws.map((entry) => [entry.type, entry.description].filter(Boolean).join(" - ")).join("; ")));
       item.appendChild(throwsEl);
     }
 
@@ -4598,7 +7433,7 @@ export const VEXT_DOCS_APP_JS: string = `
       const section = document.createElement("div");
       section.className = "vext-docs-code-section";
       const label = document.createElement("strong");
-      label.textContent = "Examples";
+      labelUi(label, "Examples");
       section.appendChild(label);
       for (const example of doc.examples) {
         const pre = document.createElement("pre");
@@ -4687,17 +7522,34 @@ export const VEXT_DOCS_APP_JS: string = `
     };
   };
 
+  const cachedOperations = new WeakMap();
   const flattenOperations = (spec) => {
+    if (spec && cachedOperations.has(spec)) return cachedOperations.get(spec);
     const paths = spec && spec.paths && typeof spec.paths === "object" ? spec.paths : {};
     const operations = [];
     for (const [path, methods] of Object.entries(paths)) {
       if (!methods || typeof methods !== "object") continue;
       for (const [method, operation] of Object.entries(methods)) {
-        if (!HTTP_METHODS.includes(method)) continue;
-        const op = operation || {};
+        if (!HTTP_METHODS.includes(method) || !operation || typeof operation !== "object") continue;
+        const parameters = new Map();
+        for (const parameter of [...(Array.isArray(methods.parameters) ? methods.parameters : []),
+          ...(Array.isArray(operation.parameters) ? operation.parameters : [])]) {
+          const resolved = parameter?.$ref ? resolveLocalRef(parameter.$ref) : parameter;
+          if (!resolved?.name || !resolved.in) continue;
+          const name = resolved.in === "header" ? String(resolved.name).toLowerCase() : resolved.name;
+          parameters.set(resolved.in + ":" + name, resolved);
+        }
+        const op = {
+          ...operation,
+          parameters: [...parameters.values()],
+          requestBody: operation.requestBody?.$ref ? resolveLocalRef(operation.requestBody.$ref) : operation.requestBody,
+          responses: Object.fromEntries(Object.entries(operation.responses || {}).map(([status, response]) =>
+            [status, response?.$ref ? resolveLocalRef(response.$ref) : response])),
+        };
         operations.push({ method, path, operation: op, kind: getOperationKind(op, path) });
       }
     }
+    if (spec && typeof spec === "object") cachedOperations.set(spec, operations);
     return operations;
   };
 
@@ -4745,11 +7597,24 @@ export const VEXT_DOCS_APP_JS: string = `
     ], state.query));
   };
 
+  const operationResponseAnchor = (anchor) => anchor.match(/^(.*)-response-([0-9]{3}|[1-5]XX|default)$/iu);
+
+  const operationsForAnchor = (anchor, operations = flattenOperations(state.spec)) => {
+    if (!anchor) return [];
+    const matches = ({method, path}, id) => {
+      const legacy = legacyOperationAnchor(method, path);
+      return legacy === id || id.startsWith(legacy + "~") && operationAnchorId(method, path, operations) === id;
+    };
+    const exact = operations.filter((item) => matches(item, anchor));
+    if (exact.length) return exact;
+    const response = operationResponseAnchor(anchor);
+    return response ? operations.filter((item) => matches(item, response[1])) : [];
+  };
+
   const viewForAnchor = (anchor) => {
     if (!anchor) return "";
-    for (const item of flattenOperations(state.spec)) {
-      if (operationAnchorId(item.method, item.path) === anchor) return item.kind;
-    }
+    const operations = operationsForAnchor(anchor);
+    if (operations.length > 0) return operations[0].kind;
     for (const item of state.codeDocs.items || []) {
       if (codeAnchorId(item) === anchor) return item.kind;
     }
@@ -4810,7 +7675,13 @@ export const VEXT_DOCS_APP_JS: string = `
     return "vext-docs-" + view + "-" + (slug || "section");
   };
 
-  const operationAnchorId = (method, path) => sectionId("operation", method + "-" + path);
+  const legacyOperationAnchor = (method, path) => sectionId("operation", method + "-" + path);
+  const operationAnchorId = (method, path, operations = flattenOperations(state.spec)) => {
+    const anchor = legacyOperationAnchor(method, path);
+    if (!operations.some((item) => item.path !== path && legacyOperationAnchor(item.method, item.path) === anchor)) return anchor;
+    const encodedPath = Array.from(new TextEncoder().encode(path), (byte) => byte.toString(16).padStart(2, "0")).join("");
+    return anchor + "~" + encodedPath;
+  };
   const codeAnchorId = (doc) => {
     if (!isDeclaredModel(doc)) return sectionId("code", doc.id || doc.title || "item");
     const bytes = new TextEncoder().encode(doc.id);
@@ -5057,10 +7928,11 @@ export const VEXT_DOCS_APP_JS: string = `
     return root.children;
   };
 
-  const renderOperations = (operations) => {
-    const anchorIndex = state.anchor
-      ? operations.findIndex((item) => operationAnchorId(item.method, item.path) === state.anchor)
-      : -1;
+  const renderOperations = (operations, selected, retainedArticle) => {
+    const anchorIndex = operations.indexOf(selected);
+    const anchor = state.anchor;
+    const anchorStatus = [operationAnchorId(selected.method, selected.path), legacyOperationAnchor(selected.method, selected.path)].includes(anchor)
+      ? undefined : operationResponseAnchor(anchor)?.[2];
     let renderedCount = Math.min(operations.length, OPERATION_RENDER_CHUNK_SIZE);
     if (anchorIndex >= renderedCount) {
       renderedCount = Math.min(operations.length, anchorIndex + 1);
@@ -5069,7 +7941,9 @@ export const VEXT_DOCS_APP_JS: string = `
     const appendRange = (from, to) => {
       for (let index = from; index < to; index += 1) {
         const item = operations[index];
-        panelEl.appendChild(createOperation(item.method, item.path, item.operation));
+        if (retainedArticle && item === selected) continue;
+        const article = createOperation(item.method, item.path, item.operation, item === selected ? anchorStatus : undefined);
+        panelEl.insertBefore(article, retainedArticle && index < anchorIndex ? retainedArticle : null);
       }
     };
 
@@ -5078,7 +7952,7 @@ export const VEXT_DOCS_APP_JS: string = `
       const button = document.createElement("button");
       button.type = "button";
       button.className = "vext-docs-load-more";
-      button.textContent = "Load " + Math.min(OPERATION_RENDER_CHUNK_SIZE, operations.length - renderedCount) + " more operations";
+      labelUi(button, uiMessage("Load {0} more operations", Math.min(OPERATION_RENDER_CHUNK_SIZE, operations.length - renderedCount)));
       button.addEventListener("click", () => {
         const from = renderedCount;
         renderedCount = Math.min(operations.length, renderedCount + OPERATION_RENDER_CHUNK_SIZE);
@@ -5092,6 +7966,40 @@ export const VEXT_DOCS_APP_JS: string = `
 
     appendRange(0, renderedCount);
     appendLoadMore();
+  };
+
+  const updateReadingMode = (button) => {
+    if (!button) return;
+    button.hidden = state.view !== "backend-api" && state.view !== "frontend-route";
+    button.setAttribute("aria-pressed", String(state.continuous));
+    labelUi(button, state.continuous ? "Single operation" : "Continuous reading");
+  };
+
+  const changeOperationReadingMode = () => {
+    const operations = flattenOperations(state.spec).filter(({kind}) => kind === state.view);
+    const [selected] = operationsForAnchor(state.anchor, operations);
+    const id = selected && operationAnchorId(selected.method, selected.path);
+    const article = id && document.getElementById(id);
+    if (!article || article.parentElement !== panelEl) {
+      render();
+      return;
+    }
+    const top = article.getBoundingClientRect().top;
+    // Keep the current article mounted, including the browser-owned file input.
+    for (const console of operationConsoles()) {
+      if (console.dataset.operation === id) continue;
+      console.saveDraft?.();
+      console.invalidate();
+      console.open = false;
+      syncConsolePlacement(console);
+    }
+    for (const child of Array.from(panelEl.children)) {
+      if (child !== article) child.remove();
+    }
+    renderOperations(state.continuous ? operations : [selected], selected, article);
+    renderOutline();
+    // The preference panel restores this position when it closes.
+    preferenceScroll += article.getBoundingClientRect().top - top;
   };
 
   const groupCodeItems = (items, view) => {
@@ -5127,8 +8035,11 @@ export const VEXT_DOCS_APP_JS: string = `
 
   const scrollToAnchor = () => {
     if (!state.anchor) return;
-    const target = document.getElementById(state.anchor);
-    if (target) target.scrollIntoView({ block: "start" });
+    const match = operationsForAnchor(state.anchor);
+    const anchor = match.length === 1 ? operationAnchorId(match[0].method, match[0].path) : state.anchor;
+    const target = document.getElementById(anchor);
+    if (target && (state.continuous || !target.matches(".vext-docs-operation"))) target.scrollIntoView({ block: "start" });
+    else if (target) contentEl.scrollTop = 0;
   };
 
   const ensureElementId = (element, prefix) => {
@@ -5141,17 +8052,22 @@ export const VEXT_DOCS_APP_JS: string = `
   const renderOutline = () => {
     if (!outlineEl) return;
     clear(outlineEl);
-    if (state.view === "overview") {
+    if (state.view === "overview" || state.loading ||
+        (state.view === "backend-api" || state.view === "frontend-route") && !state.continuous) {
       outlineEl.hidden = true;
       return;
     }
     outlineEl.hidden = false;
     const title = document.createElement("p");
     title.className = "vext-docs-outline-title";
-    title.textContent = "On this page";
+    labelUi(title, "On this page");
     outlineEl.appendChild(title);
-    const candidates = Array.from(panelEl.querySelectorAll(
-      ".vext-docs-operation .vext-docs-path, .vext-docs-detail h3, details.vext-docs-tryout > summary, .vext-docs-code-title, .vext-docs-code-section strong, .vext-docs-section-heading",
+    const active = operationsForAnchor(state.anchor);
+    const scope = active.length === 1
+      ? document.getElementById(operationAnchorId(active[0].method, active[0].path)) || panelEl
+      : panelEl;
+    const candidates = Array.from(scope.querySelectorAll(
+      ".vext-docs-operation .vext-docs-path, .vext-docs-reader-bar > .vext-docs-tablist [role=tab], .vext-docs-detail h3, details.vext-docs-tryout > summary, .vext-docs-code-title, .vext-docs-code-section strong, .vext-docs-section-heading",
     ));
     const seen = new Set();
     for (const element of candidates) {
@@ -5162,16 +8078,20 @@ export const VEXT_DOCS_APP_JS: string = `
       const link = document.createElement("a");
       link.className = "vext-docs-outline-link";
       link.href = "#" + id;
-      link.textContent = label;
-      link.addEventListener("click", () => {
-        state.anchor = id;
+      const localized = uiBindings.get(element)?.get("text");
+      if (localized) labelUi(link, localized);
+      else link.textContent = label;
+      link.addEventListener("click", (event) => {
+        event.preventDefault();
+        if (element.matches("[role=tab]")) element.click();
+        element.scrollIntoView({ block: "start" });
       });
       outlineEl.appendChild(link);
     }
     if (outlineEl.childNodes.length === 1) {
       const empty = document.createElement("span");
       empty.className = "vext-docs-outline-link";
-      empty.textContent = "No sections";
+      labelUi(empty, "No sections");
       outlineEl.appendChild(empty);
     }
   };
@@ -5184,11 +8104,13 @@ export const VEXT_DOCS_APP_JS: string = `
     return span;
   };
 
-  const appendBranchContent = (row, node, onToggle) => {
+  const appendNavToggle = (row, key, label, expanded, onToggle) => {
     const toggle = document.createElement("button");
     toggle.type = "button";
     toggle.className = "vext-docs-nav-caret-button";
-    toggle.setAttribute("aria-label", "Toggle " + node.label);
+    toggle.dataset.navToggle = key;
+    toggle.setAttribute("aria-expanded", String(expanded));
+    labelUi(toggle, () => uiMessage("Toggle {0}", typeof label === "function" ? label() : label)(), "aria-label");
     toggle.addEventListener("click", (event) => {
       event.stopPropagation();
       onToggle();
@@ -5198,13 +8120,16 @@ export const VEXT_DOCS_APP_JS: string = `
     caret.setAttribute("aria-hidden", "true");
     toggle.appendChild(caret);
     row.appendChild(toggle);
+  };
+
+  const appendBranchContent = (row, node) => {
     appendHighlightedText(row, "vext-docs-nav-label" + (node.dynamic ? " vext-docs-nav-param" : ""), node.label);
     appendNavText(row, "vext-docs-nav-count", String(node.count));
   };
 
   const appendLeafContent = (button, node) => {
     if (node.method) {
-      appendNavText(button, "vext-docs-nav-method", node.method);
+      appendNavText(button, "vext-docs-nav-method", node.method).dataset.method = node.method.toLowerCase();
     } else {
       const spacer = document.createElement("span");
       spacer.className = "vext-docs-nav-leaf-spacer";
@@ -5215,22 +8140,17 @@ export const VEXT_DOCS_APP_JS: string = `
   };
 
   const appendTopLevelNavContent = (button, group, hasTree) => {
-    if (hasTree) {
-      const caret = document.createElement("span");
-      caret.className = "vext-docs-nav-caret";
-      caret.setAttribute("aria-hidden", "true");
-      button.appendChild(caret);
-    } else {
+    if (!hasTree) {
       const spacer = document.createElement("span");
       spacer.className = "vext-docs-nav-caret-spacer";
       spacer.setAttribute("aria-hidden", "true");
       button.appendChild(spacer);
     }
-    appendHighlightedText(button, "vext-docs-nav-label", group.label);
+    labelUi(appendNavText(button, "vext-docs-nav-label", ""), group.label);
     appendNavText(button, "vext-docs-nav-count", String(group.count));
   };
 
-  const renderNavTree = (nodes, parent, view, depth) => {
+  const renderNavTree = (nodes, parent, view, depth, activeAnchor, collapsedBranches) => {
     if (nodes.length === 0) return;
     const wrap = document.createElement("div");
     wrap.className = depth === 0 ? "vext-docs-nav-tree" : "vext-docs-nav-children";
@@ -5239,7 +8159,7 @@ export const VEXT_DOCS_APP_JS: string = `
       const button = document.createElement("button");
       button.type = "button";
       button.className = isLeaf ? "vext-docs-nav-leaf vext-docs-nav-child" : "vext-docs-nav-branch";
-      if (isLeaf && state.anchor === node.anchorId) {
+      if (isLeaf && activeAnchor === node.anchorId) {
         button.setAttribute("aria-current", "location");
       }
 
@@ -5249,36 +8169,34 @@ export const VEXT_DOCS_APP_JS: string = `
         button.setAttribute("aria-label", fullLabel);
         appendLeafContent(button, node);
         button.addEventListener("click", () => {
+        if (state.view === view && activeAnchor === node.anchorId) {
+            closeMobileNavigation();
+            scrollToAnchor();
+            return;
+          }
+          state.view = view;
           state.anchor = node.anchorId;
-          if (history.replaceState) history.replaceState(null, "", linkForAnchor(node.anchorId));
+          history.pushState(null, "", linkForAnchor(node.anchorId));
           closeMobileNavigation();
           render();
         });
       } else {
         const collapsedKey = view + ":" + node.key;
-        const isCollapsed = !state.query.trim() && state.collapsedNav.has(collapsedKey);
+        const isCollapsed = collapsedBranches.has(collapsedKey);
         const row = document.createElement("div");
         row.className = "vext-docs-nav-branch";
         row.setAttribute("aria-expanded", isCollapsed ? "false" : "true");
         row.title = node.label + " (" + node.count + ")";
-        const toggleBranch = () => {
-          if (state.collapsedNav.has(collapsedKey)) {
-            state.collapsedNav.delete(collapsedKey);
-          } else {
-            state.collapsedNav.add(collapsedKey);
-          }
-          renderNav();
-        };
-        appendBranchContent(row, node, toggleBranch);
+        appendNavToggle(row, "branch:" + collapsedKey, node.label, !isCollapsed, () => {
+          toggleNavItem(collapsedBranches, collapsedKey);
+        });
+        appendBranchContent(row, node);
         row.addEventListener("click", () => {
-          if (state.collapsedNav.has(collapsedKey)) {
-            state.collapsedNav.delete(collapsedKey);
-            renderNav();
-          }
+          if (isCollapsed) toggleNavItem(collapsedBranches, collapsedKey);
         });
         wrap.appendChild(row);
         if (!isCollapsed) {
-          renderNavTree(node.children, wrap, view, depth + 1);
+          renderNavTree(node.children, wrap, view, depth + 1, activeAnchor, collapsedBranches);
         }
         continue;
       }
@@ -5287,79 +8205,124 @@ export const VEXT_DOCS_APP_JS: string = `
     parent.appendChild(wrap);
   };
 
+  const toggleNavItem = (collapsed, key) => {
+    if (collapsed.has(key)) collapsed.delete(key);
+    else collapsed.add(key);
+    renderNav();
+  };
+
   const renderNav = () => {
+    const priorScroll = navEl.scrollTop;
+    const focusedToggle = navEl.contains(document.activeElement) && document.activeElement.dataset.navToggle;
     clear(navEl);
     const operations = flattenOperations(state.spec);
-    const backendOperations = visibleOperations("backend-api");
-    const frontendOperations = visibleOperations("frontend-route");
+    const matchesAnchor = operationsForAnchor(state.anchor, operations);
+    const activeAnchor = matchesAnchor.length === 1
+      ? operationAnchorId(matchesAnchor[0].method, matchesAnchor[0].path, operations) : state.anchor;
     const groups = [
-      { view: "overview", label: "Overview", count: operations.length + ((state.codeDocs.items || []).length), tree: [] },
-      { view: "backend-api", label: "HTTP API", count: backendOperations.length },
-      { view: "frontend-route", label: "Pages", count: frontendOperations.length },
-      { view: "service", label: "Services", count: visibleCodeItems("service").length },
-      { view: "utils", label: "Utils", count: visibleCodeItems("utils").length },
-      { view: "model", label: "Models", count: visibleCodeItems("model").length },
+      { view: "overview", label: "Overview", count: operations.length + (state.codeDocs.items || []).length },
+      { view: "backend-api", label: "HTTP API", count: visibleOperations("backend-api").length },
+      { view: "frontend-route", label: "Pages", count: visibleOperations("frontend-route").length },
+      ...codeViews().filter(([view]) => !OPTIONAL_CODE_VIEWS.some(([kind]) => kind === view) ||
+        flattenCodeItems(state.codeDocs, view).length > 0)
+        .map(([view, label]) => ({ view, label, count: visibleCodeItems(view).length })),
     ];
-    const componentCount = visibleCodeItems("component").length;
-    if (componentCount > 0) {
-      groups.push({ view: "component", label: "Components", count: componentCount });
+    const filtered = Boolean(state.query.trim() || state.searchScope !== "all");
+    const visibleGroups = groups.filter(({view,count}) => view === "overview" ||
+      ((state.searchScope === "all" || state.searchScope === view) && (!filtered || count > 0)));
+    const collapseGroups = filtered ? state.collapsedSearchGroups : state.collapsedGroups;
+    const collapsedBranches = filtered ? state.collapsedSearchNav : state.collapsedNav;
+    const visibleCategories = visibleGroups.filter(({view, count}) => view !== "overview" && count > 0);
+    const matches = visibleCategories.reduce((sum, {count}) => sum + count, 0);
+    searchToolsEl.querySelector("[data-nav-count]").textContent = String(matches);
+    const collapse = searchToolsEl.querySelector("[data-nav-collapse]");
+    const collapseAll = visibleCategories.some(({view}) => !collapseGroups.has(view));
+    collapse.disabled = !visibleCategories.length;
+    collapse.setAttribute("aria-expanded", String(collapseAll));
+    labelUi(collapse, collapseAll ? "Collapse all" : "Expand all");
+    collapse.onclick = () => {
+      for (const {view} of visibleCategories) {
+        if (collapseAll) collapseGroups.add(view);
+        else collapseGroups.delete(view);
+      }
+      if (collapseAll) collapseGroups.add("more");
+      else collapseGroups.delete("more");
+      renderNav();
+    };
+    if (filtered && !matches) {
+      const empty = document.createElement("div");
+      empty.className = "vext-docs-nav-empty";
+      empty.appendChild(labelUi(document.createElement("p"), "No matching documentation"));
+      const clearSearch = createSecondaryButton("Clear search", () => {
+        state.query = "";
+        resetFilteredNavigation();
+        if (!visibleCategories.length && !getNavTree(state.searchScope).length) state.searchScope = "all";
+        syncSearchInputs("", null);
+        updateSearchFilterButtons();
+        renderNav();
+        searchEl.focus();
+      });
+      clearSearch.className = "vext-docs-nav-empty-clear";
+      empty.appendChild(clearSearch);
+      navEl.appendChild(empty);
+      return;
     }
-    const jobCount = visibleCodeItems("job").length;
-    if (jobCount > 0) {
-      groups.push({ view: "job", label: "Jobs", count: jobCount });
+    const optional = visibleGroups.filter(({view}) => OPTIONAL_CODE_VIEWS.some(([kind]) => kind === view));
+    let more = null;
+    if (optional.length) {
+      more = document.createElement("details");
+      more.open = !collapseGroups.has("more");
+      const summary = document.createElement("summary");
+      labelUi(summary, "More documentation");
+      more.appendChild(summary);
+      more.addEventListener("toggle", () => {
+        if (!more.isConnected) return;
+        if (more.open) collapseGroups.delete("more");
+        else collapseGroups.add("more");
+      });
     }
-    const pluginCount = visibleCodeItems("plugin").length;
-    if (pluginCount > 0) {
-      groups.push({ view: "plugin", label: "Plugins", count: pluginCount });
-    }
-    const middlewareCount = visibleCodeItems("middleware").length;
-    if (middlewareCount > 0) {
-      groups.push({ view: "middleware", label: "Middlewares", count: middlewareCount });
-    }
-    for (const group of groups) {
+    for (const group of visibleGroups) {
+      const parent = optional.includes(group) ? more : navEl;
       const button = document.createElement("button");
       button.type = "button";
       button.className = "vext-docs-nav-button";
       const hasTree = group.view !== "overview" && group.count > 0;
       const isCurrent = state.view === group.view;
-      const isCollapsed = hasTree && !state.query.trim() && state.collapsedGroups.has(group.view);
-      const isExpanded = hasTree && isCurrent && !isCollapsed;
+      const isCollapsed = hasTree && collapseGroups.has(group.view);
+      const isExpanded = hasTree && !isCollapsed;
       appendTopLevelNavContent(button, group, hasTree);
+      let row = button;
       if (hasTree) {
-        button.setAttribute("aria-expanded", isExpanded ? "true" : "false");
-        button.setAttribute(
-          "aria-label",
-          (isExpanded ? "Collapse " : "Expand ") + group.label,
-        );
+        row = document.createElement("div");
+        row.className = "vext-docs-nav-category";
+        appendNavToggle(row, "category:" + group.view, () => translateUi(group.label), isExpanded, () => {
+          toggleNavItem(collapseGroups, group.view);
+        });
+        row.appendChild(button);
       }
       if (isCurrent) button.setAttribute("aria-current", "page");
       button.addEventListener("click", () => {
         if (state.view === group.view) {
-          if (hasTree) {
-            if (state.collapsedGroups.has(group.view)) {
-              state.collapsedGroups.delete(group.view);
-            } else {
-              state.collapsedGroups.add(group.view);
-            }
-            renderNav();
-          }
+          if (hasTree && isCollapsed) toggleNavItem(collapseGroups, group.view);
+          else closeMobileNavigation();
           return;
         }
         state.view = group.view;
-        state.searchScope = group.view === "overview" ? "all" : group.view;
         state.anchor = "";
-        state.collapsedGroups.delete(group.view);
+        collapseGroups.delete(group.view);
+        history.pushState(null, "", linkForAnchor(""));
         render();
         if (!hasTree || group.view === "overview") closeMobileNavigation();
       });
-      navEl.appendChild(button);
+      parent.appendChild(row);
 
-      if (isCurrent && !isCollapsed) {
-        const tree = getNavTree(group.view);
-        renderNavTree(tree, navEl, group.view, 0);
-      }
+      if (isExpanded) renderNavTree(getNavTree(group.view), parent, group.view, 0, activeAnchor, collapsedBranches);
     }
-    applyAutoSidebarWidth();
+    if (more && more.children.length > 1) navEl.appendChild(more);
+    navEl.scrollTop = priorScroll;
+    if (focusedToggle) {
+      navEl.querySelector('[data-nav-toggle="' + CSS.escape(focusedToggle) + '"]')?.focus({preventScroll: true});
+    }
   };
 
   const getNavTree = (view) => {
@@ -5373,13 +8336,23 @@ export const VEXT_DOCS_APP_JS: string = `
   };
 
   const render = () => {
-    clear(panelEl);
+    for (const console of operationConsoles()) {
+      console.saveDraft?.();
+      console.invalidate();
+    }
+    clearDocumentPanel();
     panelEl.setAttribute("aria-busy", "false");
     if (rootEl) rootEl.setAttribute("data-vext-docs-view", state.view);
     panelEl.setAttribute("data-vext-docs-view", state.view);
+    updateReadingMode(document.getElementById("vext-docs-reading-mode"));
+    renderPreferenceTabs();
     updateSearchFilterButtons();
     renderNav();
 
+    if (state.anchor && !viewForAnchor(state.anchor)) {
+      renderEmpty("This documentation entry is unavailable.");
+      return;
+    }
     if (state.view === "overview") {
       const overview = document.createElement("div");
       overview.className = "vext-docs-code-item";
@@ -5392,15 +8365,15 @@ export const VEXT_DOCS_APP_JS: string = `
       const operations = flattenOperations(state.spec);
       const currentSource = activeSource();
       if (currentSource && hasMultipleSources()) {
-        appendBadge(meta, "source: " + currentSource.label);
+        labelUi(appendBadge(meta, ""), uiMessage("Source: {0}", currentSource.label));
       }
-      appendBadge(meta, "OpenAPI source: " + config.specPublicPath);
-      appendBadge(meta, "asset: " + (config.assetVersion || "dev"));
-      appendBadge(meta, "access: " + (config.accessMode || "off"));
+      labelUi(appendBadge(meta, ""), uiMessage("OpenAPI source: {0}", config.specPublicPath));
+      labelUi(appendBadge(meta, ""), uiMessage("Asset: {0}", config.assetVersion || "dev"));
+      labelUi(appendBadge(meta, ""), uiMessage("Access: {0}", config.accessMode || "off"));
       overview.appendChild(meta);
       const desc = document.createElement("p");
       desc.className = "vext-docs-code-desc";
-      desc.textContent = "Browse API operations and standard JSDoc entries generated from this Vext application.";
+      labelUi(desc, "Browse API operations and standard JSDoc entries generated from this Vext application.");
       overview.appendChild(desc);
       const cards = document.createElement("div");
       cards.className = "vext-docs-overview-grid";
@@ -5411,26 +8384,26 @@ export const VEXT_DOCS_APP_JS: string = `
         const strong = document.createElement("strong");
         strong.textContent = String(count);
         const span = document.createElement("span");
-        span.textContent = label;
-        card.appendChild(strong);
-        card.appendChild(span);
+        span.className = "vext-docs-overview-label";
+        labelUi(span, label);
+        addControlIcon(span, "file");
+        card.append(span, strong);
         card.addEventListener("click", () => {
           state.view = view;
-          state.searchScope = view === "overview" ? "all" : view;
           state.anchor = "";
+          history.pushState(null, "", linkForAnchor(""));
           render();
         });
         cards.appendChild(card);
       };
-      createOverviewCard("backend-api", "HTTP API", operations.filter((item) => item.kind === "backend-api").length);
-      createOverviewCard("frontend-route", "Pages", operations.filter((item) => item.kind === "frontend-route").length);
-      createOverviewCard("service", "Services", flattenCodeItems(state.codeDocs, "service").length);
-      createOverviewCard("utils", "Utils", flattenCodeItems(state.codeDocs, "utils").length);
-      createOverviewCard("model", "Models", flattenCodeItems(state.codeDocs, "model").length);
-      createOverviewCard("component", "Components", flattenCodeItems(state.codeDocs, "component").length);
-      createOverviewCard("job", "Jobs", flattenCodeItems(state.codeDocs, "job").length);
-      createOverviewCard("plugin", "Plugins", flattenCodeItems(state.codeDocs, "plugin").length);
-      createOverviewCard("middleware", "Middlewares", flattenCodeItems(state.codeDocs, "middleware").length);
+      for (const [view, label] of VIEW_FILTERS.slice(1)) {
+        const count = view === "backend-api" || view === "frontend-route"
+          ? operations.filter((item) => item.kind === view).length
+          : flattenCodeItems(state.codeDocs, view).length;
+        createOverviewCard(view, label, count);
+      }
+      const optionalCount = OPTIONAL_CODE_VIEWS.reduce((total, [view]) => total + flattenCodeItems(state.codeDocs, view).length, 0);
+      if (optionalCount) createOverviewCard("more", "More documentation", optionalCount);
       overview.appendChild(cards);
       renderProjectCommands(overview);
       panelEl.appendChild(overview);
@@ -5439,20 +8412,40 @@ export const VEXT_DOCS_APP_JS: string = `
     }
 
     if (state.view === "backend-api" || state.view === "frontend-route") {
-      const operations = visibleOperations(state.view);
+      const operations = flattenOperations(state.spec).filter(({kind}) => kind === state.view);
 
       if (operations.length === 0) {
         renderEmpty("No documented operations found.");
         return;
       }
 
-      renderOperations(operations);
+      const matches = operationsForAnchor(state.anchor);
+      if (matches.length > 1) {
+        renderEmpty("Choose an operation for this link.");
+        for (const item of matches) {
+          panelEl.appendChild(createSecondaryButton(item.method.toUpperCase() + " " + item.path, () => {
+            state.view = item.kind;
+            state.anchor = operationAnchorId(item.method, item.path);
+            history.pushState(null, "", linkForAnchor(state.anchor));
+            render();
+          }));
+        }
+        return;
+      }
+      const selected = matches[0] || operations[0];
+      if (!state.anchor) {
+        state.anchor = operationAnchorId(selected.method, selected.path);
+        renderNav();
+      }
+      renderOperations(state.continuous ? operations : [selected], selected);
       renderOutline();
       window.requestAnimationFrame(scrollToAnchor);
       return;
     }
 
-    const codeItems = visibleCodeItems(state.view);
+    const codeItems = state.view === "more"
+      ? OPTIONAL_CODE_VIEWS.flatMap(([view]) => flattenCodeItems(state.codeDocs, view))
+      : flattenCodeItems(state.codeDocs, state.view);
 
     if (codeItems.length === 0) {
       renderEmpty("No Code JSDoc entries found.");
@@ -5478,7 +8471,7 @@ export const VEXT_DOCS_APP_JS: string = `
     panelEl.setAttribute("aria-busy", "false");
     const empty = document.createElement("div");
     empty.className = "vext-docs-empty";
-    empty.textContent = message;
+    labelUi(empty, message);
     panelEl.appendChild(empty);
     renderOutline();
   };
@@ -5514,8 +8507,9 @@ export const VEXT_DOCS_APP_JS: string = `
   };
 
   const renderLoadingState = () => {
+    for (const console of operationConsoles()) console.invalidate();
     panelEl.setAttribute("aria-busy", "true");
-    clear(panelEl);
+    clearDocumentPanel();
     const loading = document.createElement("div");
     loading.className = "vext-docs-loading";
     loading.setAttribute("aria-hidden", "true");
@@ -5528,13 +8522,16 @@ export const VEXT_DOCS_APP_JS: string = `
 
   let config = readConfig();
   if (!config) {
-    statusEl.textContent = "Failed to read docs configuration.";
+    labelUi(statusEl, "Failed to read docs configuration.");
     return;
   }
 
   const fetchJson = (url, label) =>
     fetch(url, { headers: { Accept: "application/json" } }).then((response) => {
-      if (!response.ok) throw new Error(label + " HTTP " + response.status);
+      if (!response.ok) {
+        const message = () => translateUi(label) + " HTTP " + response.status;
+        throw Object.assign(new Error(message()), {uiMessage: message});
+      }
       return response.json();
     });
 
@@ -5554,6 +8551,8 @@ export const VEXT_DOCS_APP_JS: string = `
     };
   };
 
+  let runtimeConfigReady = false;
+  let hookScriptFailed = false;
   const loadRuntimeConfig = () => {
     if (!config.endpoints || !config.endpoints.config) {
       return Promise.resolve();
@@ -5561,6 +8560,7 @@ export const VEXT_DOCS_APP_JS: string = `
     return fetchJson(config.endpoints.config, "Docs config")
       .then((runtimeConfig) => {
         mergeRuntimeConfig(runtimeConfig);
+        runtimeConfigReady = Boolean(runtimeConfig?.endpoints?.openapi && runtimeConfig?.ui);
       })
       .catch(() => {
         // The boot config is enough for legacy single-source pages.
@@ -5580,7 +8580,8 @@ export const VEXT_DOCS_APP_JS: string = `
       script.dataset.vextDocsHook = "true";
       script.onload = () => resolve();
       script.onerror = () => {
-        statusEl.textContent = "Docs hook script failed to load; Try it out will continue without hook changes.";
+        hookScriptFailed = true;
+        labelUi(statusEl, "Docs hook script failed to load; Try it out will continue without hook changes.");
         resolve();
       };
       document.head.appendChild(script);
@@ -5592,32 +8593,65 @@ export const VEXT_DOCS_APP_JS: string = `
     if (hashState.anchor) {
       state.anchor = hashState.anchor;
     }
-    const hashView = hashState.view || viewForAnchor(hashState.anchor);
+    const hashView = viewForAnchor(hashState.anchor) || hashState.view;
     if (hashView) {
       state.view = hashView;
-      state.searchScope = hashView;
     }
+  };
+
+  const closeSpecPreview = () => {
+    const panel = document.getElementById("vext-docs-spec-preview");
+    if (!panel) return;
+    clear(panel);
+    panel.hidden = true;
+    document.getElementById("vext-docs-active-spec")?.setAttribute("aria-expanded", "false");
   };
 
   const updateLoadedStatus = () => {
     const source = activeSource();
     const prefix = source && hasMultipleSources() ? source.label + " · " : "";
-    statusEl.textContent = prefix + "OpenAPI source: " + config.specPublicPath;
+    labelUi(statusEl, () => prefix + (language === "zh-CN" ? "OpenAPI 来源 " : "OpenAPI source: ") + config.specPublicPath);
+    statusEl.classList.add("vext-docs-status-ready");
+    const link = document.getElementById("vext-docs-active-spec");
+    if (link) {
+      link.href = endpointUrl(config.endpoints.openapi);
+      link.hidden = false;
+    }
   };
 
   const loadDocsForActiveSource = (hashState) => {
     const sourceId = state.activeSourceId;
-    statusEl.textContent = "Loading documentation...";
+    const sequence = ++state.loadSequence;
+    const isCurrent = () => sequence === state.loadSequence && sourceId === state.activeSourceId;
+    state.loading = true;
+    statusEl.classList.remove("vext-docs-status-ready");
+    state.spec = null;
+    closeSpecPreview();
+    state.codeDocs = { items: [] };
+    renderAuthControls();
+    labelUi(statusEl, "Loading documentation...");
+    const link = document.getElementById("vext-docs-active-spec");
+    if (link) link.hidden = true;
     renderLoadingState();
     return Promise.all([
       fetchJson(endpointUrl(config.endpoints.openapi), "OpenAPI"),
       fetchJson(endpointUrl(config.endpoints.code), "Code docs"),
     ])
       .then(([spec, codeDocs]) => {
-        if (sourceId !== state.activeSourceId) return;
+        if (!isCurrent()) return;
+        state.loading = false;
         state.spec = spec;
         state.codeDocs = codeDocs || { items: [] };
         applyHashState(hashState);
+        const visible = new Set(flattenOperations(state.spec).map(({method, path}) => operationIdentity(method, path)));
+        for (const memory of [operationReading, operationDrafts]) {
+          for (const key of memory.keys()) {
+            if (JSON.parse(key)[0] === sourceId && !visible.has(key)) memory.delete(key);
+          }
+        }
+        if (!state.anchor && state.view === "service" && !flattenCodeItems(state.codeDocs, "service").length) {
+          state.view = codeViews().find(([view]) => flattenCodeItems(state.codeDocs, view).length > 0)?.[0] || state.view;
+        }
         captureSourceState();
         updateLoadedStatus();
         renderAuthControls();
@@ -5627,13 +8661,15 @@ export const VEXT_DOCS_APP_JS: string = `
         window.requestAnimationFrame(scrollToAnchor);
       })
       .catch((error) => {
-        clear(panelEl);
+        if (!isCurrent()) return;
+        clearDocumentPanel();
         panelEl.setAttribute("aria-busy", "false");
-        statusEl.textContent = "Failed to load documentation.";
+        labelUi(statusEl, "Failed to load documentation.");
         const errorEl = document.createElement("div");
         errorEl.className = "vext-docs-error";
-        errorEl.textContent = error && error.message ? error.message : String(error);
+        labelUi(errorEl, error?.uiMessage || "Could not read the current documentation.");
         panelEl.appendChild(errorEl);
+        panelEl.appendChild(createSecondaryButton("Retry documentation", () => loadDocsForActiveSource(hashState)));
         renderOutline();
       });
   };
@@ -5650,29 +8686,78 @@ export const VEXT_DOCS_APP_JS: string = `
       null;
     state.activeSourceId = defaultSource ? defaultSource.id : "all";
     applySourceState(state.activeSourceId);
+    if (hashState.source && !requestedSource) {
+      state.anchor = hashState.anchor || "unavailable-source";
+      return false;
+    }
     if (hashState.view) {
       state.view = hashState.view;
-      state.searchScope = hashState.view === "overview" ? "all" : hashState.view;
     }
+    return true;
   };
 
-  const initialHashState = parseHashState();
+  let sourcesReady = false;
   setupSidebarResize();
   setupMobileNavigation();
   setupOutline();
+  window.addEventListener("hashchange", () => {
+    if (!sourcesReady) return;
+    const next = parseHashState();
+    if (next.source && next.source !== state.activeSourceId) {
+      if (!state.sources.some(({id}) => id === next.source)) {
+        ++state.loadSequence;
+        state.loading = true;
+    statusEl.classList.remove("vext-docs-status-ready");
+        clearActiveAuth();
+        state.spec = null;
+        closeSpecPreview();
+        const specLink = document.getElementById("vext-docs-active-spec");
+        if (specLink) specLink.hidden = true;
+        state.codeDocs = { items: [] };
+        renderAuthControls();
+        clearDocumentPanel();
+        renderNavLoading();
+        renderEmpty("This documentation entry is unavailable.");
+        return;
+      }
+      captureSourceState();
+      for (const console of operationConsoles()) console.saveDraft?.();
+      clearActiveAuth();
+      state.activeSourceId = next.source;
+      applySourceState(next.source);
+      renderSourceSwitcher();
+      loadDocsForActiveSource(next);
+      return;
+    }
+    if (state.loading) {
+      loadDocsForActiveSource(next);
+      return;
+    }
+    state.anchor = next.anchor;
+    state.view = next.view || viewForAnchor(next.anchor) || "overview";
+    render();
+  });
 
   loadRuntimeConfig()
     .then(() => {
       return loadTryItOutHookScript();
     })
     .then(() => {
-      initializeSources(initialHashState);
+      const initialHashState = parseHashState();
+      const sourceAvailable = initializeSources(initialHashState);
       setupUiControls();
+      setupConsoleDock();
+      sourcesReady = true;
+      if (!sourceAvailable) {
+        clearDocumentPanel();
+        renderEmpty("This documentation entry is unavailable.");
+        return;
+      }
       return loadDocsForActiveSource(initialHashState);
     })
     .catch((error) => {
-      clear(panelEl);
-      statusEl.textContent = "Failed to load documentation.";
+      clearDocumentPanel();
+      labelUi(statusEl, "Failed to load documentation.");
       const errorEl = document.createElement("div");
       errorEl.className = "vext-docs-error";
       errorEl.textContent = error && error.message ? error.message : String(error);

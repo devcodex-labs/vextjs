@@ -132,7 +132,7 @@ Invoke-RestMethod -Uri 'http://127.0.0.1:3000/users?page=1.5'
 
 ## 阅读文档界面与多文档面
 
-默认 Vext Docs UI 会把 HTTP API、Pages、Services、Utils、Models、已发现的 Components、Plugins、Middlewares 作为顶层入口，当前选中的顶层入口可以收缩/展开自己的左侧导航树。
+默认 Vext Docs UI 会把 HTTP API、Pages、Services、Utils、Models、已发现的 Components、Plugins、Middlewares 作为顶层入口。点击分类箭头可展开或收起目录，当前文档保持打开。点击分类名称可进入该分类。
 
 HTTP API 与 Pages 会：
 
@@ -142,6 +142,8 @@ HTTP API 与 Pages 会：
 - 把 `{id}` 这类动态 path 参数视为参数，而不是普通业务目录。
 
 响应状态会以横向 tab 展示，内容区不再重复展示状态标题；本地 schema `$ref` 会展开为真实字段，object schema 不再显示人工 `(root)` 行。桌面端左侧侧栏会固定在视口内并独立滚动，可根据可见导航标签自动加宽，也支持手动拖拽并持久化宽度，内置 docs 资产会带版本标记，避免浏览器缓存遮住 renderer 更新。
+
+复制字段路径时，含点号的字面字段使用 `items[]["a.b"]`，嵌套字段使用 `items[].a.b`。
 
 顶部 header 会把搜索、UI 控件、分类筛选与 Authorize 分成清晰行；Overview 工作台会展示统计和 package 启动/build/验证命令。右侧 API/code/model/plugin/middleware 条目会使用独立 item shell 分隔，长页面连续阅读时更容易区分。
 
@@ -153,17 +155,19 @@ Locales / Config / Styles / Preload 静态源码文档仍是可选高级来源�
 
 路由级 `docs.tags` 已废弃并会被忽略，同时输出 warning；operation tags 会从路由 path/source 自动推断，并收进折叠 Metadata，不再作为主要 badge 铺开。
 
-`x-tagGroups` 仅在显式配置 `openapi.tagGroups` 时作为原始 OpenAPI vendor extension 输出；内置文档导航不依赖它。存在 OpenAPI security schemes 时，UI 会展示接口鉴权状态，并提供全局 Authorize 控件供同源 Try it out 合并使用。
+`x-tagGroups` 仅在显式配置 `openapi.tagGroups` 时作为原始 OpenAPI vendor extension 输出；内置文档导航不依赖它。存在 OpenAPI security schemes 时，UI 会展示接口鉴权状态，并提供全局 Authorize。凭据按 Docs 根、来源、实际服务基址和方案隔离，支持 Bearer、Header API Key 和 Query API Key。操作可继承根鉴权、显式覆盖或选择一种鉴权组合。
 
 文档页支持主题与密度控制、Overview 工作台、搜索快捷键、类别过滤、命中高亮、桌面右侧大纲、endpoint/link/response/usage/source path 复制按钮和导航深链。动态 path 参数仍弱化展示，但当中间动态段后面还有稳定子资源时会保留层级，例如 `/docs-nav/{id}/sdfs/sdfaf` 会保留参数节点与后续资源层级。
 
-Try it out 提供请求控制台。每个接口可展示 server 选择、完整 URL 预览与 Copy URL，并用 Params、Headers、Body、Samples、History、Response 标签页收纳输入、样例、历史和响应。Query/Header 没有声明字段时保持紧凑空态，仍支持 raw fallback；Header 行会从 OpenAPI `parameters[in=header]` 自动生成，包括 `validate.header`。Headers 标签页同时展示 auth 状态和最终有效 headers 预览，让 Authorize 自动注入的请求头与手动覆盖关系放在同一个位置确认。Samples 标签页包含 cURL/browser fetch/Node fetch/Axios 代码样例，固定 Response 标签页保留 pretty/raw body 模式，并同时展示实际发送的 request headers 与 response headers，方便确认请求到底携带了什么。Axios 只是示例文本，Vext 不会把 Axios 加入运行时依赖。
+Try it out 提供请求控制台。每个接口可展示 server 选择、完整 URL 预览与 Copy URL，并用 Body（可用时）、Headers、Params、Samples、History、Response 标签页收纳输入、样例、历史和响应。Query/Header 没有声明字段时保持紧凑空态，仍支持 raw fallback；Header 行会从 OpenAPI `parameters[in=header]` 自动生成，包括 `validate.header`。Headers 标签页同时展示 auth 状态和最终有效 headers 预览，让 Authorize 自动注入的请求头与手动覆盖关系放在同一个位置确认。Samples 标签页包含 cURL/browser fetch/Node fetch/Axios 代码样例，固定 Response 标签页保留 pretty/raw body 模式，并同时展示实际发送的 request headers 与 response headers，方便确认请求到底携带了什么。Axios 只是示例文本，Vext 不会把 Axios 加入运行时依赖。
 
-小屏与大接口量场景支持响应式布局和按需渲染。移动端使用带同步搜索和分类筛选的抽屉导航，窄屏下生成字段表格会切换为带字段标签的卡片行，Try it out 内部控件只在打开接口控制台时创建，HTTP API 长列表会增量渲染并提供 Load more，同时保留 deep link 目标的首屏可达性。
+顶栏提供鉴权、语言和设置入口。打开目录可使用搜索与分类筛选。手机上目录会暂时替代阅读区，关闭后回到原页面。正文较窄时，字段名与类型位于说明上方。
+
+视口宽度达到 1280px 时，调试面板停靠在右侧。更窄时，调试面板在阅读区内展开，点击 **返回文档** 回到同一接口。调整视口时，调试面板随布局移动，并保留当前输入和已选文件。在设置中开启连续阅读后，文档会按批加载更多接口。切换阅读模式时保留当前接口的输入和已选文件。搜索会更新目录结果，当前接口保持打开。清空搜索后，目录恢复搜索前的展开状态。
 
 多版本 / 多文档面支持按 source 切换。当生成的 OpenAPI paths 中至少存在两个版本 source group，例如 `/api/v1/**`、`/api/v2/**`、`/api/beta/**`、`/v1/**`、`/v2/**`、`/beta/**` 时，Vext Docs 会自动展示有序的 `All / API v1 / API v2 / API Beta` 这类切换器。数字版本会排在 `alpha`、`beta`、`rc` 这类命名发布通道之前。
 
-每个 source 会分别读取过滤后的 `/_vext/docs/openapi.json?source=<id>`、`code.json?source=<id>`、`search.json?source=<id>` 数据，因此当前 source 拥有独立的 Overview 统计、导航树、搜索状态、权限过滤后的接口集合和 deep link。
+每个来源读取过滤后的 OpenAPI 和 Code JSDoc 数据。总览、目录、搜索和深链使用这份可见数据。其他客户端仍可访问按来源过滤的 `search.json` 端点。
 
 非 `All` source 默认只返回 OpenAPI 条目；只有该 source 显式配置 `code.include` / `code.exclude` 时，才会纳入 Code JSDoc 条目，避免全局 Services / Utils / Models 泄漏到单版本 API 文档面。既有单 source 的 `#anchor` 链接继续兼容；多 source 链接使用 `#source=<id>&view=<view>&id=<anchor>`。
 
@@ -174,6 +178,44 @@ Try it out 支持服务地址变量。OpenAPI `servers[].variables` 会在 serve
 项目也可以通过 `openapi.docs.tryItOut.hookScript` 与 `hookGlobal` 配置浏览器端请求 hook；`hookGlobal` 只是浏览器查找名，只有配置了 hook script 或运行时全局对象暴露 `beforeRequest` / `afterResponse` 时才显示 hook 提示。
 
 文档页会在 fetch 前后调用这些函数，合并 hook 返回的请求 header/body/URL 变更，并在 Response 标签页展示诊断信息。hook 只运行在浏览器文档页，Vext 不会为此 import 或执行后端项目代码。
+
+### 界面语言与示例
+
+`openapi.docs.ui.language` 默认是 `"en"`，设为 `"zh-CN"` 可使用简体中文。读者可在页内切换语言，也可在设置中恢复跟随项目。个人偏好按站点与 Docs 根路径区分。切换界面语言不改变应用 locale、业务文案或请求头。
+
+在已有路由的 `docs.request` 中声明示例。示例投影到 OpenAPI，不参与运行时校验，也不会自动填入请求编辑器。
+
+```typescript
+import type { RouteOptions } from "vextjs";
+
+const options = {
+  validate: { query: { kind: "string!", region: "string?" } },
+  docs: {
+    request: {
+      examples: {
+        local: {
+          summary: "查询本地条目",
+          value: { query: { kind: "city", region: "CN" } },
+        },
+        all: { summary: "查询全部条目", value: { query: { kind: "country" } } },
+      },
+    },
+    responses: {
+      200: { contentType: "application/json", example: { items: [] } },
+    },
+  },
+} satisfies RouteOptions;
+```
+
+单一已声明媒体的 Body 使用 `docs.request.body.example` 或 `examples`。独立参数使用 `docs.request.param`、`query`、`header` 或 `cookie` 中对应的已声明参数。具名示例中 `value` 必填，`summary` 和 `description` 可选。显式请求组可组合 Path、Query、普通 Header 和 Body。跨输入组合在 `x-vext-docs-request-groups` 中记录成员，原值只保存在 OpenAPI 标准字段。多媒体示例可通过 `openapi:afterGenerate` 添加。
+
+选择示例只预览。**填入调试**编辑示例指定的输入。**验证示例**用选中示例和当前服务、鉴权环境准备真实请求。写入请求、自定义服务、跨域目标和 Hook 实质改写需页内确认。上传必须手选文件后发送。最近 20 条历史只恢复符合条件的输入，持久化历史不保留凭据、Raw Header、响应正文或文件。
+
+示例区的**查看请求**和**查看结果**对应最近一次验证。切换示例后，仍会显示实际发送的示例名称。页内请求预览会遮蔽凭据。可选择**在调试区查看结果**，同时查看响应和诊断。快捷验证要求选中的鉴权组合齐全。如果组合中两个必需方案使用同一个请求头或查询字段，请选择其他组合或手动发送。
+
+顶栏的 **OpenAPI** 可在页内展开当前文档源的预览。选择**复制 OpenAPI**可复制完整的可见规范，选择**打开 OpenAPI JSON**可访问该文档源的规范端点。
+
+已有响应 schema 继续遵循响应包装规则。无 schema 时，响应示例表示完整传输正文。同一媒体同时声明单例和有效具名多例时，优先使用具名多例。
 
 ### 多文档面配置
 
@@ -314,6 +356,7 @@ export default {
         defaultView: "overview",
         theme: "system",
         density: "comfortable",
+        language: "en",
       },
       code: {
         enabled: "auto",

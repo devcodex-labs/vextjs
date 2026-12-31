@@ -155,6 +155,27 @@ export class SchemaConverter {
     };
   }
 
+  /**
+   * Project a declared wire parameter while retaining the original DSL key.
+   * A raw schema can describe structured inputs. An arbitrary nested DSL
+   * object does not specify an OpenAPI parameter encoding.
+   */
+  convertParameterField(
+    key: string,
+    field: unknown,
+  ): ConvertResult | undefined {
+    if (
+      typeof field === "string" ||
+      schemaAdapter.isDslBuilder(field) ||
+      (typeof field === "object" &&
+        field !== null &&
+        !Array.isArray(field) &&
+        isRawJsonSchemaFragment(field as Record<string, unknown>))
+    ) {
+      return this.convertValidateObject({ [key]: field });
+    }
+  }
+
   private normalizeFieldValue(value: unknown, _path: string): unknown {
     if (typeof value === "string" || schemaAdapter.isDslBuilder(value)) {
       return value;

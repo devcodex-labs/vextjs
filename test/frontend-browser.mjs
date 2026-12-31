@@ -17,6 +17,13 @@ import { bootstrap } from "../dist/lib/bootstrap.js";
 import { probeFrontendRouteAuth } from "./frontend-route-auth-browser.mjs";
 import { probeDevFrontendTargets } from "./frontend-dev-browser.mjs";
 import { writeUploadFixture, probeDocsUpload } from "./docs-upload-browser.mjs";
+import {
+  writeDocsExamplesFixture,
+  probeDocsAuthSlots,
+  probeDocsExamples,
+  probeDocsLateAuth,
+  probeDocsRawAuthorization,
+} from "./docs-examples-browser.mjs";
 
 const repository = fileURLToPath(new URL("../", import.meta.url));
 const root = await mkdtemp(path.join(tmpdir(), "vext-browser-consumer-"));
@@ -151,6 +158,7 @@ export default function Page(props) {
     `import {defineJob} from "vextjs"; const chooseName=()=>"runtime-name"; export default defineJob({name:chooseName(),cron:"* * * * *",enabled:false,handler(){}});`,
   );
   await writeUploadFixture(write);
+  await writeDocsExamplesFixture(write);
   const build = spawnSync(
     process.execPath,
     [path.join(repository, "dist/cli/index.js"), "build"],
@@ -326,7 +334,10 @@ export default function Page(props) {
     const errors = [];
     page.on("pageerror", (error) => errors.push(String(error)));
     await page.goto(base + "/docs", { waitUntil: "networkidle" });
-    await page.getByRole("button", { name: "Jobs", exact: true }).click();
+    await page
+      .locator(".vext-docs-overview-card")
+      .filter({ has: page.getByText("Jobs", { exact: true }) })
+      .click();
     await page
       .getByRole("heading", { name: "jobs.heartbeat", exact: true })
       .waitFor();
@@ -416,9 +427,30 @@ export default function Page(props) {
       status: "PASS",
     });
     await page.screenshot({ path: path.join(output, "docs-jobs.png") });
+    await page.getByRole("button", { name: "heartbeat", exact: true }).click();
+    assert.equal(
+      await property("jobs.heartbeat", "Task enabled").innerText(),
+      "not declared",
+    );
+    await page
+      .getByRole("button", { name: "Switch to Chinese", exact: true })
+      .click();
+    await article("jobs.heartbeat")
+      .getByText("定时任务（静态声明）", { exact: true })
+      .waitFor();
+    assert.equal(
+      await property("jobs.heartbeat", "任务已启用").innerText(),
+      "未声明",
+    );
+    assert.match(await article("jobs.heartbeat").innerText(), /0 0 \* \* \*/);
+    await page.screenshot({ path: path.join(output, "docs-jobs-zh.png") });
     await page.close();
   }
   observations.push(await probeDocsUpload(browser, base));
+  observations.push(await probeDocsExamples(browser, base));
+  observations.push(await probeDocsAuthSlots(browser, base));
+  observations.push(await probeDocsRawAuthorization(browser, base));
+  observations.push(await probeDocsLateAuth(browser, base));
   await runtime.serverHandle.close();
   await runtime.internals.shutdown(undefined, { skipExit: true });
   runtime = undefined;

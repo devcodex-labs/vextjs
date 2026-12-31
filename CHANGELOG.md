@@ -12,6 +12,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.6.0] - 2026-12-31
+
+- Read single operations and documented examples in Vext Docs. Set the
+  interface language to English or Simplified Chinese.
+- Define route request examples and verify them from the console with scoped
+  authorization and inline confirmation for writes.
+- Keep response examples on documented responses that have no schema.
+- See the [2.6.0 release notes](./changelogs/v2.6.0.md).
+
 ## [2.5.1] - 2026-12-30
 
 - Test multipart file uploads in Vext Docs with file pickers and form fields.

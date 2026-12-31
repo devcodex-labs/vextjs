@@ -14,6 +14,7 @@
  */
 
 import type {
+  RouteDocsInputExample,
   RouteOptions,
   VextOpenAPITagGroup,
   VextSchemaField,
@@ -237,7 +238,7 @@ export interface OpenAPIOperation {
   parameters?: OpenAPIParameter[];
   requestBody?: {
     required?: boolean;
-    content: Record<string, { schema: JsonSchema }>;
+    content: Record<string, OpenAPIRequestMedia>;
   };
   responses: Record<string, OpenAPIResponse>;
   security?: Array<Record<string, string[]>>;
@@ -247,7 +248,7 @@ export interface OpenAPIOperation {
 /**
  * OpenAPIParameter — 路由参数定义
  */
-export interface OpenAPIParameter {
+export interface OpenAPIParameter extends RouteDocsInputExample {
   name: string;
   in: "path" | "query" | "header" | "cookie";
   required?: boolean;
@@ -255,26 +256,16 @@ export interface OpenAPIParameter {
   description?: string;
 }
 
+export interface OpenAPIRequestMedia extends RouteDocsInputExample {
+  schema: JsonSchema;
+}
+
 /**
  * OpenAPIResponse — 单个状态码的响应定义
  */
 export interface OpenAPIResponse {
   description: string;
-  content?: Record<
-    string,
-    {
-      schema?: JsonSchema;
-      example?: unknown;
-      examples?: Record<
-        string,
-        {
-          summary?: string;
-          description?: string;
-          value: unknown;
-        }
-      >;
-    }
-  >;
+  content?: Record<string, RouteDocsInputExample & { schema?: JsonSchema }>;
   headers?: Record<
     string,
     {

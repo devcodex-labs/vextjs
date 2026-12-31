@@ -3083,3 +3083,173 @@ describe("OpenAPIGenerator", () => {
     });
   });
 });
+
+describe("Docs request and response examples", () => {
+  it("projects declared fields and body members without duplicating request groups", () => {
+    const doc = generate([
+      createRoute("POST", "/sample/:id", {
+        validate: {
+          param: { "id!": schemaAdapter.compileField("string:1-24") },
+          query: { "expanded!": { type: "boolean" } },
+          header: { "x-mode": "string?" },
+          body: { count: "integer!" },
+        },
+        docs: {
+          request: {
+            header: { "X-Mode": { example: "short" } },
+            examples: {
+              complete: {
+                summary: "Complete example",
+                value: {
+                  param: { id: "r1" },
+                  query: { expanded: false },
+                  body: { count: 0 },
+                },
+              },
+            },
+          },
+        },
+      }),
+    ]);
+    const operation = doc.paths["/sample/{id}"].post!;
+    const parameters = operation.parameters!;
+    expect(parameters).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          name: "id",
+          in: "path",
+          required: true,
+          schema: expect.objectContaining({ maxLength: 24 }),
+        }),
+        expect.objectContaining({
+          name: "expanded",
+          in: "query",
+          required: true,
+          examples: { complete: { summary: "Complete example", value: false } },
+        }),
+        expect.objectContaining({
+          name: "x-mode",
+          in: "header",
+          example: "short",
+        }),
+      ]),
+    );
+    expect(
+      operation.requestBody?.content["application/json"].examples?.complete
+        .value,
+    ).toEqual({ count: 0 });
+    expect(operation["x-vext-docs-request-groups"]).toEqual({
+      complete: {
+        param: ["id"],
+        query: ["expanded"],
+        body: "application/json",
+      },
+    });
+  });
+
+  it("rejects conflicting and undeclared request groups without a partial projection", () => {
+    const operation = generate([
+      createRoute("GET", "/sample", {
+        validate: { query: { mode: "string!", region: "string?" } },
+        docs: {
+          request: {
+            query: { mode: { examples: { conflict: { value: "default" } } } },
+            examples: {
+              conflict: {
+                value: { query: { mode: "expanded", region: "r1" } },
+              },
+              missing: {
+                value: { query: { mode: "expanded", undeclared: "x" } },
+              },
+            },
+          },
+        },
+      }),
+    ]).paths["/sample"].get!;
+    expect(operation.parameters).toEqual([
+      expect.objectContaining({
+        name: "mode",
+        examples: { conflict: { value: "default" } },
+      }),
+      expect.not.objectContaining({ examples: expect.anything() }),
+    ]);
+    expect(operation["x-vext-docs-request-groups"]).toBeUndefined();
+  });
+
+  it("preserves other request examples when header aliases are ambiguous", () => {
+    const operation = generate([
+      createRoute("GET", "/sample", {
+        validate: {
+          header: { "X-Example": "string" },
+          query: { mode: "string" },
+        },
+        docs: {
+          request: {
+            header: {
+              "X-Example": { example: "first" },
+              "x-example": { example: "second" },
+            },
+            query: {
+              mode: { example: "fallback", examples: { named: { value: "" } } },
+            },
+          },
+        },
+      }),
+    ]).paths["/sample"].get!;
+    expect(operation.parameters).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          in: "header",
+          name: "X-Example",
+        }),
+        expect.objectContaining({
+          in: "query",
+          name: "mode",
+          examples: { named: { value: "" } },
+        }),
+      ]),
+    );
+    expect(
+      operation.parameters?.find(({ in: where }) => where === "header"),
+    ).not.toHaveProperty("example");
+    expect(
+      operation.parameters?.find(({ in: where }) => where === "query"),
+    ).not.toHaveProperty("example");
+  });
+
+  it("keeps full wire examples without schemas, prefers named examples and excludes no-body examples", () => {
+    const doc = generate([
+      createRoute("GET", "/sample", {
+        docs: {
+          responses: {
+            200: {
+              contentType: "text/plain",
+              example: "old",
+              examples: { message: { value: "  text\n" } },
+            },
+            204: { description: "No content", example: { body: false } },
+            205: { example: null },
+            304: { example: 0 },
+            422: {
+              examples: { invalid: { value: undefined } },
+              example: { code: 422 },
+            },
+          },
+        },
+      }),
+      createRoute("HEAD", "/sample", {
+        docs: { responses: { 200: { example: "ignored" } } },
+      }),
+    ]);
+    const responses = doc.paths["/sample"].get!.responses;
+    expect(responses[200].content).toEqual({
+      "text/plain": { examples: { message: { value: "  text\n" } } },
+    });
+    expect(responses[422].content).toEqual({
+      "application/json": { example: { code: 422 } },
+    });
+    for (const status of [204, 205, 304])
+      expect(responses[status].content).toBeUndefined();
+    expect(doc.paths["/sample"].head!.responses[200].content).toBeUndefined();
+  });
+});

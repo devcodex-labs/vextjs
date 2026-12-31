@@ -1,9 +1,9 @@
 import type { ResolvedVextDocsConfig } from "../types.js";
 import {
   VEXT_BRAND_ASSET_VERSION,
-  renderVextDocsThemeVariables,
   renderVextMarkSvg,
 } from "../../brand/vext-brand.js";
+import { VEXT_DOCS_SHELL_CSS } from "./vext-assets.js";
 
 function escapeHtml(value: string): string {
   return value
@@ -23,15 +23,22 @@ function safeJson(value: unknown): string {
     .replace(/\u2029/g, "\\u2029");
 }
 
-function versionedAssetUrl(value: string): string {
+const DOCS_ASSET_VERSION = VEXT_BRAND_ASSET_VERSION + "-docs-v19";
+
+function versionedAssetUrl(
+  value: string,
+  version = DOCS_ASSET_VERSION,
+): string {
   const separator = value.includes("?") ? "&" : "?";
-  return `${value}${separator}v=${VEXT_BRAND_ASSET_VERSION}`;
+  return `${value}${separator}v=${version}`;
 }
 
-function renderCriticalBootScript(): string {
+function renderCriticalBootScript(pathname: string): string {
   return `<script id="vext-docs-critical-boot">
 (function () {
   try {
+    var language = localStorage.getItem(${safeJson("vext-docs-language:" + pathname)});
+    if (language === "en" || language === "zh-CN") document.documentElement.lang = language;
     var theme = localStorage.getItem("vext-docs-theme");
     if (theme === "system" || theme === "light" || theme === "dark") {
       document.documentElement.setAttribute("data-vext-docs-theme", theme);
@@ -47,80 +54,8 @@ function renderCriticalBootScript(): string {
 
 function renderCriticalStyle(): string {
   return `<style id="vext-docs-critical-style">
-:root {
-${renderVextDocsThemeVariables("light")}
-}
-:root[data-vext-docs-theme="dark"] {
-${renderVextDocsThemeVariables("dark")}
-}
-@media (prefers-color-scheme: dark) {
-  :root[data-vext-docs-theme="system"] {
-${renderVextDocsThemeVariables("dark")}
-  }
-}
-* {
-  box-sizing: border-box;
-}
-body {
-  margin: 0;
-  background: var(--vext-bg);
-  color: var(--vext-text);
-  font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-}
-.vext-docs-shell {
-  min-height: 100vh;
-  display: grid;
-  grid-template-columns: var(--vext-docs-sidebar-width, 280px) 8px minmax(0, 1fr);
-}
-.vext-docs-sidebar {
-  min-height: 100vh;
-  padding: 20px;
-  border-right: 1px solid var(--vext-line);
-  background: var(--vext-panel);
-}
-.vext-docs-brand {
-  display: flex;
-  gap: 10px;
-  align-items: center;
-  font-weight: 700;
-}
-.vext-docs-brand-mark {
-  width: 30px;
-  height: 30px;
-  flex: 0 0 auto;
-}
-.vext-docs-resizer {
-  width: 8px;
-}
-.vext-docs-content {
-  min-width: 0;
-  padding: 32px;
-}
-.vext-docs-header {
-  display: grid;
-  grid-template-columns: minmax(160px, 260px) minmax(180px, 1fr);
-  gap: 16px;
-  align-items: center;
-}
-.vext-docs-header h1 {
-  margin: 0;
-  font-size: 28px;
-  line-height: 1.15;
-}
-.vext-docs-search-input {
-  min-height: 40px;
-  border: 1px solid var(--vext-line);
-  border-radius: 8px;
-  background: var(--vext-panel);
-  color: var(--vext-text);
-}
-.vext-docs-panel {
-  min-height: 260px;
-  margin-top: 20px;
-  border: 1px solid var(--vext-line);
-  border-radius: 8px;
-  background: var(--vext-panel-soft);
-}
+${VEXT_DOCS_SHELL_CSS}
+.vext-docs-panel { min-height: 260px; }
 .vext-docs-nav-skeleton,
 .vext-docs-loading {
   display: grid;
@@ -158,25 +93,12 @@ body {
 .vext-docs-loading-line.is-medium {
   width: 55%;
 }
-@media (max-width: 760px) {
-  .vext-docs-shell {
-    display: block;
-  }
-  .vext-docs-sidebar {
-    min-height: auto;
-  }
-  .vext-docs-content {
-    padding: 20px;
-  }
-  .vext-docs-header {
-    grid-template-columns: 1fr;
-  }
-}
 </style>`;
 }
 
 export function renderVextDocsHTML(config: ResolvedVextDocsConfig): string {
   const title = config.ui.title;
+  const chinese = config.ui.language === "zh-CN";
   const boot = {
     title,
     docsPath: config.path,
@@ -186,28 +108,45 @@ export function renderVextDocsHTML(config: ResolvedVextDocsConfig): string {
     endpoints: config.publicEndpoints,
     ui: config.ui,
     tryItOut: config.tryItOut,
-    assetVersion: VEXT_BRAND_ASSET_VERSION,
+    assetVersion: DOCS_ASSET_VERSION,
     accessMode: config.access.mode,
     project: config.project,
   };
 
   return `<!doctype html>
-<html lang="en" data-vext-docs-theme="${escapeHtml(config.ui.theme)}" data-vext-docs-density="${escapeHtml(config.ui.density)}">
+<html lang="${chinese ? "zh-CN" : "en"}" data-vext-docs-theme="${escapeHtml(config.ui.theme)}" data-vext-docs-density="${escapeHtml(config.ui.density)}">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>${escapeHtml(title)}</title>
-  <link rel="icon" type="image/svg+xml" href="${escapeHtml(versionedAssetUrl(config.publicEndpoints.faviconSvg))}">
-  ${renderCriticalBootScript()}
+  <link rel="icon" type="image/svg+xml" href="${escapeHtml(versionedAssetUrl(config.publicEndpoints.faviconSvg, VEXT_BRAND_ASSET_VERSION))}">
+  ${renderCriticalBootScript(config.path)}
   ${renderCriticalStyle()}
   <link rel="stylesheet" href="${escapeHtml(versionedAssetUrl(config.publicEndpoints.styleCss))}">
 </head>
 <body>
-  <main id="vext-docs-root" class="vext-docs-shell">
-    <div id="vext-docs-sidebar-backdrop" class="vext-docs-sidebar-backdrop" hidden></div>
-    <aside id="vext-docs-sidebar" class="vext-docs-sidebar">
+  <div id="vext-docs-root" class="vext-docs-shell">
+    <header class="vext-docs-header">
+      <button id="vext-docs-mobile-nav-toggle" class="vext-docs-mobile-nav-toggle" type="button" aria-controls="vext-docs-sidebar" aria-expanded="false">${chinese ? "目录" : "Menu"}</button>
       <div class="vext-docs-brand">${renderVextMarkSvg({ className: "vext-docs-brand-mark", ariaHidden: true })}<span>Vext Docs</span></div>
-      <div id="vext-docs-mobile-sidebar-tools" class="vext-docs-mobile-sidebar-tools" aria-label="Mobile documentation tools"></div>
+      <span class="vext-docs-header-project">${escapeHtml(title)}${config.project?.version ? " · " + escapeHtml(config.project.version) : ""}</span>
+    </header>
+    <div class="vext-docs-layout">
+    <aside id="vext-docs-sidebar" class="vext-docs-sidebar">
+      <div class="vext-docs-sidebar-tools">
+        <div class="vext-docs-search-box">
+          <svg class="vext-docs-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="5.5"/><path d="m15 15 5 5"/></svg>
+          <input id="vext-docs-search" class="vext-docs-search-input" type="search" placeholder="${chinese ? "搜索文档、路径或方法" : "Search documentation, paths or methods"}" aria-label="${chinese ? "搜索文档" : "Search documentation"}">
+          <kbd aria-hidden="true">/</kbd>
+        </div>
+        <div class="vext-docs-nav-heading">
+          <span class="vext-docs-nav-heading-label"><span data-nav-title></span><small data-nav-count></small></span>
+          <span class="vext-docs-nav-heading-actions">
+            <button type="button" data-nav-collapse aria-controls="vext-docs-nav"></button>
+            <button type="button" class="vext-docs-sidebar-close">${chinese ? "返回文档" : "Back to docs"}</button>
+          </span>
+        </div>
+      </div>
       <nav id="vext-docs-nav" aria-label="Documentation sections">
         <div class="vext-docs-nav-skeleton" aria-hidden="true">
           <div class="vext-docs-nav-skeleton-line"></div>
@@ -219,13 +158,10 @@ export function renderVextDocsHTML(config: ResolvedVextDocsConfig): string {
       </nav>
     </aside>
     <div id="vext-docs-resizer" class="vext-docs-resizer" role="separator" aria-orientation="vertical" aria-label="Resize navigation" tabindex="0"></div>
-    <section class="vext-docs-content">
-      <header class="vext-docs-header">
-        <button id="vext-docs-mobile-nav-toggle" class="vext-docs-mobile-nav-toggle" type="button" aria-controls="vext-docs-sidebar" aria-expanded="false">Menu</button>
-        <h1>${escapeHtml(title)}</h1>
-        <input id="vext-docs-search" class="vext-docs-search-input" type="search" placeholder="Search" aria-label="Search documentation">
-      </header>
-      <div id="vext-docs-status" class="vext-docs-status">Loading documentation...</div>
+    <main class="vext-docs-content">
+      <div class="vext-docs-document">
+      <div id="vext-docs-preferences" class="vext-docs-preferences"></div>
+      <div id="vext-docs-status" class="vext-docs-status" role="status">${chinese ? "正在加载文档…" : "Loading documentation..."}</div>
       <div id="vext-docs-panel" class="vext-docs-panel" aria-busy="true">
         <div class="vext-docs-loading" aria-hidden="true">
           <div class="vext-docs-loading-card">
@@ -240,9 +176,12 @@ export function renderVextDocsHTML(config: ResolvedVextDocsConfig): string {
           </div>
         </div>
       </div>
-    </section>
-  </main>
-  <noscript><p class="vext-docs-noscript">JavaScript is required to browse this documentation.</p></noscript>
+      </div>
+    </main>
+    <aside id="vext-docs-console-dock" class="vext-docs-console-dock" hidden></aside>
+    </div>
+  </div>
+  <noscript><p class="vext-docs-noscript">${chinese ? "浏览此文档需要启用 JavaScript。" : "JavaScript is required to browse this documentation."}</p></noscript>
   <script id="vext-docs-config" type="application/json">${safeJson(boot)}</script>
   <script src="${escapeHtml(versionedAssetUrl(config.publicEndpoints.appJs))}" defer></script>
 </body>

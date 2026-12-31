@@ -120,6 +120,10 @@ export type {
   RouteOptions,
   RouteRecord,
   RouteDocsConfig,
+  RouteDocsExample,
+  RouteDocsInputExample,
+  RouteDocsRequestConfig,
+  RouteDocsRequestExample,
   VextResponseSchemaConfig,
   VextResponseSchemaDefinition,
   VextRouteResponsesConfig,
@@ -161,6 +165,8 @@ export type {
   ModelDocsParseStatus,
   ModelDocsParser,
   ModelDocsSourceEntry,
+  VextDocsUiConfig,
+  ResolvedVextDocsUiConfig,
   VextModelDocsSourceConfig,
 } from "./lib/docs/types.js";
 

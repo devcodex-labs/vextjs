@@ -7,6 +7,7 @@ export class DocsElement {
   textContent = "";
   className = "";
   id = "";
+  dataset: Record<string, string> = {};
 
   constructor(readonly tagName: string) {}
 
@@ -27,7 +28,7 @@ export class DocsElement {
 
 // Exercise the served renderer's functions before it attaches listeners or fetches.
 export function modelRenderer() {
-  const boot = "  const initialHashState = parseHashState();";
+  const boot = "  let sourcesReady = false;";
   const config = { endpoints: { source: "/_vext/docs/source" } };
   const window = { location: new URL("http://localhost/docs") };
   const context = {
@@ -36,6 +37,7 @@ export function modelRenderer() {
     URLSearchParams,
     TextEncoder,
     document: {
+      documentElement: { lang: "en" },
       createElement: (tag: string) => new DocsElement(tag),
       getElementById: (id: string) =>
         id === "vext-docs-config"

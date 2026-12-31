@@ -180,7 +180,8 @@ describe("registerDocsEndpoints", () => {
     )?.[1];
     expect(appAssetVersion).toBeTruthy();
     expect(styleAssetVersion).toBe(appAssetVersion);
-    expect(faviconAssetVersion).toBe(appAssetVersion);
+    expect(faviconAssetVersion).toBeTruthy();
+    expect(appAssetVersion).toBe(faviconAssetVersion + "-docs-v19");
     expect(response.body).toContain('"theme":"system"');
     expect(response.body).toContain('"density":"comfortable"');
     expect(response.body).toContain(`"assetVersion":"${appAssetVersion}"`);
@@ -189,7 +190,8 @@ describe("registerDocsEndpoints", () => {
     expect(response.body).toContain('class="vext-docs-loading"');
     expect(response.body).toContain('class="vext-docs-nav-skeleton"');
     expect(response.body).toContain('id="vext-docs-mobile-nav-toggle"');
-    expect(response.body).toContain('id="vext-docs-sidebar-backdrop"');
+    expect(response.body).toContain('id="vext-docs-console-dock"');
+    expect(response.body).not.toContain('id="vext-docs-sidebar-backdrop"');
     expect(response.body).toContain('"accessMode":"off"');
     expect(response.body).not.toContain("Scalar.createApiReference");
   });

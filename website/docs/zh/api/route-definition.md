@@ -752,6 +752,7 @@ interface RouteDocsConfig {
   deprecated?: boolean;
   security?: Array<Record<string, string[]>>;
   extensions?: Record<string, unknown>;
+  request?: RouteDocsRequestConfig;
   responses?: Record<string | number, ResponseConfig>;
 }
 ```
@@ -770,6 +771,8 @@ interface RouteDocsConfig {
 | `security`    | `array`            | 从 `auth` / middlewares 推断 | 安全方案覆盖                                                                                                               |
 | `extensions`  | `object`           | —                            | 自定义 `x-*` 扩展字段                                                                                                      |
 | `responses`   | `object`           | —                            | 响应定义                                                                                                                   |
+
+`RouteDocsRequestConfig`、`RouteDocsInputExample`、`RouteDocsRequestExample` 和 `RouteDocsExample` 描述请求示例、目标和可选元数据。路由配置片段见[界面语言与示例](/zh/guide/openapi#界面语言与示例)。
 
 `docs.access` 会写入 OpenAPI operation 的 `x-vext-docs-access` vendor extension，并在 Vext Docs 过滤阶段作为 `kind: "operation"` descriptor 的 `access` 字段传给 `openapi.docs.access.resolver`。字符串值通常用于角色、租户或分组标识；对象值可以携带 `roles`、`permissions`、`group`、`visible` 和 `tryItOut` metadata。这只是文档访问 metadata：隐藏 operation 或关闭 Try it out 不会为 route 增加认证或授权。
 

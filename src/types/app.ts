@@ -1768,6 +1768,36 @@ export type VextRouteResponsesConfig = Record<
   VextResponseSchemaConfig
 >;
 
+export interface RouteDocsExample<Value = unknown> {
+  summary?: string;
+  description?: string;
+  value: Value;
+}
+
+/** Values for one documented OpenAPI parameter or request media type. */
+export interface RouteDocsInputExample {
+  example?: unknown;
+  examples?: Record<string, RouteDocsExample>;
+}
+
+/** Selects values from the declared inputs of the same operation. */
+export interface RouteDocsRequestExample {
+  param?: Record<string, unknown>;
+  query?: Record<string, unknown>;
+  header?: Record<string, unknown>;
+  body?: unknown;
+}
+
+/** Docs-only values projected onto the existing OpenAPI request contract. */
+export interface RouteDocsRequestConfig {
+  param?: Record<string, RouteDocsInputExample & { description?: string }>;
+  query?: Record<string, RouteDocsInputExample & { description?: string }>;
+  header?: Record<string, RouteDocsInputExample & { description?: string }>;
+  cookie?: Record<string, RouteDocsInputExample & { description?: string }>;
+  body?: RouteDocsInputExample;
+  examples?: Record<string, RouteDocsExample<RouteDocsRequestExample>>;
+}
+
 /**
  * OpenAPI 文档配置（路由级）
  *
@@ -1814,6 +1844,9 @@ export interface RouteDocsConfig {
    */
   extensions?: Record<string, unknown>;
 
+  /** 请求示例只生成文档，不改变运行时校验或默认输入。 */
+  request?: RouteDocsRequestConfig;
+
   /**
    * 响应定义，映射到 OpenAPI operation.responses。
    * key 为 HTTP 状态码（数字或字符串）。
@@ -1832,14 +1865,7 @@ export interface RouteDocsConfig {
       /** 响应示例 */
       example?: unknown;
       /** 多个响应示例 */
-      examples?: Record<
-        string,
-        {
-          summary?: string;
-          description?: string;
-          value: unknown;
-        }
-      >;
+      examples?: Record<string, RouteDocsExample>;
       /** 响应头 */
       headers?: Record<
         string,

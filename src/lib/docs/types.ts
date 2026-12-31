@@ -215,6 +215,7 @@ export interface ResolvedVextDocsUiConfig {
   defaultView: VextDocsDefaultView;
   theme: VextDocsTheme;
   density: VextDocsDensity;
+  language: "en" | "zh-CN";
 }
 
 export interface ResolvedVextCodeDocsConfig {
@@ -275,6 +276,8 @@ export interface ResolvedVextDocsSource {
   default: boolean;
   auto?: boolean;
   operationCount?: number;
+  /** Effective permission for the visible Docs source. */
+  tryItOut?: boolean;
   access?: VextRouteDocsAccessConfig | string;
   code?: VextDocsSourceCodeFilterConfig;
 }
@@ -407,6 +410,8 @@ export interface VextDocsUiConfig {
   defaultView?: VextDocsDefaultView;
   theme?: VextDocsTheme;
   density?: VextDocsDensity;
+  /** Built-in Docs interface language. Defaults to English. */
+  language?: "en" | "zh-CN";
 }
 
 export interface VextDocsConfig {

@@ -557,11 +557,10 @@ async function resolveVisibleDocsSources(
   });
   const visible: ResolvedVextDocsSource[] = [];
   for (const source of resolveDocsSources(document, config)) {
-    if (
-      isNonEmptyDocsSource(source) &&
-      (await isVisibleDocsSource(config, source, request))
-    ) {
-      visible.push(source);
+    if (!isNonEmptyDocsSource(source)) continue;
+    const access = await resolveDocsSourceAccess(config, source, request);
+    if (access.visible) {
+      visible.push(access.tryItOut ? source : { ...source, tryItOut: false });
     }
   }
   return visible;
@@ -581,20 +580,16 @@ async function resolveSelectedDocsSource(
   return source ? { source, sources } : undefined;
 }
 
-async function isVisibleDocsSource(
+async function resolveDocsSourceAccess(
   config: ResolvedVextDocsConfig,
   source: ResolvedVextDocsSource,
   request?: VextDocsRequestContext,
-): Promise<boolean> {
-  if (
-    typeof source.access === "object" &&
-    source.access !== null &&
-    source.access.visible === false
-  ) {
-    return false;
-  }
+): Promise<{ visible: boolean; tryItOut: boolean }> {
+  const declared =
+    typeof source.access === "object" ? source.access : undefined;
+  if (declared?.visible === false) return { visible: false, tryItOut: false };
   if (!config.access.resolver || source.access === undefined) {
-    return true;
+    return { visible: true, tryItOut: declared?.tryItOut !== false };
   }
   const result = await resolveDocsAccess(
     config.access,
@@ -609,7 +604,10 @@ async function isVisibleDocsSource(
     },
     request,
   );
-  return result.visible;
+  return {
+    visible: result.visible,
+    tryItOut: result.tryItOut && declared?.tryItOut !== false,
+  };
 }
 
 function isNonEmptyDocsSource(source: ResolvedVextDocsSource): boolean {
