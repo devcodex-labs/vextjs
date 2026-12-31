@@ -23,7 +23,7 @@ function safeJson(value: unknown): string {
     .replace(/\u2029/g, "\\u2029");
 }
 
-const DOCS_ASSET_VERSION = VEXT_BRAND_ASSET_VERSION + "-docs-v19";
+const DOCS_ASSET_VERSION = VEXT_BRAND_ASSET_VERSION + "-docs-v20";
 
 function versionedAssetUrl(
   value: string,

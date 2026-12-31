@@ -12,6 +12,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.6.2] - 2026-12-31
+
+- Improve Vext Docs example selection, request editing, and response reading on
+  desktop and narrow screens. Keep the sent request and editable draft distinct.
+- Make native scrollbars easier to find and drag in overflowing response bodies
+  and code examples.
+- See the [2.6.2 release notes](./changelogs/v2.6.2.md).
+
 ## [2.6.1] - 2026-12-31
 
 - Preserve optional and readonly plugin extensions in generated `VextApp` types.

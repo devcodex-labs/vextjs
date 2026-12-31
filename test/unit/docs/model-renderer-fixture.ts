@@ -7,6 +7,11 @@ export class DocsElement {
   textContent = "";
   className = "";
   id = "";
+  classList = {
+    add: (name: string) => {
+      this.className = [this.className, name].filter(Boolean).join(" ");
+    },
+  };
   dataset: Record<string, string> = {};
 
   constructor(readonly tagName: string) {}
@@ -14,6 +19,19 @@ export class DocsElement {
   appendChild(child: DocsElement) {
     this.children.push(child);
     return child;
+  }
+
+  querySelectorAll(selector: string) {
+    return selector.split(", ").flatMap((branch) => {
+      const [, className, tag] = branch.split(" > ");
+      return this.children
+        .filter((child) =>
+          child.className.split(" ").includes(className!.slice(1)),
+        )
+        .flatMap((child) =>
+          child.children.filter((heading) => heading.tagName === tag),
+        );
+    });
   }
 
   setAttribute() {}

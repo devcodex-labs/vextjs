@@ -164,20 +164,20 @@ export async function probeDocsExamples(browser, base) {
     assert.equal(await page.evaluate(() => window.docsExampleHookCount), 0);
 
     await lookupExamples
-      .getByRole("button", { name: "Verify example", exact: true })
+      .getByRole("button", { name: "Send example request", exact: true })
       .click();
     await lookupExamples
-      .getByRole("button", { name: "View result", exact: true })
+      .getByRole("button", { name: "Response preview", exact: true })
       .first()
       .waitFor();
     await lookupExamples
       .getByRole("button", { name: "All entries", exact: true })
       .click();
     await lookupExamples
-      .getByRole("button", { name: "Verify example", exact: true })
+      .getByRole("button", { name: "Send example request", exact: true })
       .click();
     await lookupExamples
-      .getByRole("button", { name: "View result", exact: true })
+      .getByRole("button", { name: "Response preview", exact: true })
       .first()
       .waitFor();
     const first = await recorded();
@@ -189,13 +189,13 @@ export async function probeDocsExamples(browser, base) {
     );
     await lookupExamples.getByRole("button", { name: "Local entries" }).click();
     const inline = lookupExamples.locator("[data-example-result]");
-    await inline.getByRole("button", { name: "View request" }).click();
+    await inline.getByRole("button", { name: "Request" }).click();
     assert.match(await inline.innerText(), /All entries/);
     assert.match(await inline.innerText(), /category=country/);
     assert.doesNotMatch(await inline.innerText(), /region=CN/);
-    await inline.getByRole("button", { name: "View result" }).click();
+    await inline.getByRole("button", { name: "Response preview" }).click();
     assert.match(await inline.innerText(), /9007199254740993/);
-    await inline.getByRole("button", { name: "View request" }).click();
+    await inline.getByRole("button", { name: "Request" }).click();
     assert.match(await inline.innerText(), /category=country/);
     await lookupExamples
       .getByRole("button", { name: "Open result in console", exact: true })
@@ -220,7 +220,7 @@ export async function probeDocsExamples(browser, base) {
       .getByRole("button", { name: "Second value", exact: true })
       .click();
     await reader
-      .getByRole("button", { name: "Verify example", exact: true })
+      .getByRole("button", { name: "Send example request", exact: true })
       .click();
     await reader.getByRole("button", { name: "Cancel", exact: true }).click();
     assert.equal((await recorded()).length, 2);
@@ -228,13 +228,13 @@ export async function probeDocsExamples(browser, base) {
       .getByRole("button", { name: "Zero and false", exact: true })
       .click();
     await reader
-      .getByRole("button", { name: "Verify example", exact: true })
+      .getByRole("button", { name: "Send example request", exact: true })
       .click();
     await reader
       .getByRole("button", { name: "Confirm send POST", exact: true })
       .click();
     await reader
-      .getByRole("button", { name: "View result", exact: true })
+      .getByRole("button", { name: "Response preview", exact: true })
       .waitFor();
     const final = await recorded();
     assert.equal(final.length, 3);
@@ -425,7 +425,7 @@ export async function probeDocsAuthSlots(browser, base) {
         .getByRole("tab", { name: "Request examples", exact: true })
         .click();
       await reader
-        .getByRole("button", { name: "Verify example", exact: true })
+        .getByRole("button", { name: "Send example request", exact: true })
         .click();
       if (fixture.issue) {
         await reader
@@ -434,7 +434,9 @@ export async function probeDocsAuthSlots(browser, base) {
           .waitFor();
         assert.equal((await recorded()).length, originalLength);
       } else {
-        await reader.getByRole("button", { name: "View result" }).waitFor();
+        await reader
+          .getByRole("button", { name: "Response preview" })
+          .waitFor();
         const records = await recorded();
         assert.equal(records.length, originalLength + 1);
         assert.equal(records.at(-1).first, "fixture-slot-0");
@@ -511,7 +513,13 @@ export async function probeDocsRawAuthorization(
       page.setDefaultTimeout(6000);
       const button = (host, name) =>
         host.getByRole("button", { name, exact: true });
-      const tab = (host, name) => host.getByRole("tab", { name, exact: true });
+      const tab = (host, name) =>
+        host.getByRole("tab", {
+          name: ["Params", "Headers"].includes(name)
+            ? new RegExp("^" + name + "(?: \\(\\d+\\))?$")
+            : name,
+          exact: true,
+        });
       const multiple = action === "single" || action === "bulk-multiple";
       const sampleValue = "synthetic-header-a";
       const headers = {
@@ -615,7 +623,7 @@ export async function probeDocsRawAuthorization(
         if (action === "target") {
           await tab(article, "Request examples").click();
           await button(article, "All entries").click();
-          await button(article, "Verify example").click();
+          await button(article, "Send example request").click();
           const confirmation = article.locator(
             ".vext-docs-example-confirm:visible",
           );
@@ -838,7 +846,7 @@ export async function probeDocsLateAuth(browser, base) {
       (request) => new URL(request.url()).pathname === path,
     );
     await reader
-      .getByRole("button", { name: "Verify example", exact: true })
+      .getByRole("button", { name: "Send example request", exact: true })
       .click();
     await outgoing;
     const packet = await requestObserved;
@@ -871,7 +879,7 @@ export async function probeDocsLateAuth(browser, base) {
       hookSource: "first",
     });
     assert.equal(
-      await reader.getByRole("button", { name: "View result" }).count(),
+      await reader.getByRole("button", { name: "Response preview" }).count(),
       0,
     );
     return {

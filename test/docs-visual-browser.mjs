@@ -1167,7 +1167,7 @@ async function capture(
         );
         assert.equal(
           await code
-            .getByRole("button", { name: "复制用法", exact: true })
+            .getByRole("button", { name: "复制片段", exact: true })
             .count(),
           1,
         );

@@ -181,7 +181,7 @@ describe("registerDocsEndpoints", () => {
     expect(appAssetVersion).toBeTruthy();
     expect(styleAssetVersion).toBe(appAssetVersion);
     expect(faviconAssetVersion).toBeTruthy();
-    expect(appAssetVersion).toBe(faviconAssetVersion + "-docs-v19");
+    expect(appAssetVersion).toBe(faviconAssetVersion + "-docs-v20");
     expect(response.body).toContain('"theme":"system"');
     expect(response.body).toContain('"density":"comfortable"');
     expect(response.body).toContain(`"assetVersion":"${appAssetVersion}"`);

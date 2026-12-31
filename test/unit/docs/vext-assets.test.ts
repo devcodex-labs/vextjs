@@ -106,7 +106,7 @@ describe("Vext docs vanilla assets", () => {
     expect(VEXT_DOCS_APP_JS).toContain("resolveDisplayUrl");
     expect(VEXT_DOCS_APP_JS).toContain("isCrossOriginUrl");
     expect(VEXT_DOCS_APP_JS).toContain('tabs.activate("response", false)');
-    expect(VEXT_DOCS_APP_JS).toContain("Copy usage");
+    expect(VEXT_DOCS_APP_JS).toContain("Copy fragment");
     expect(VEXT_DOCS_APP_JS).toContain("Copy source path");
     expect(VEXT_DOCS_APP_JS).toContain("vext-docs-overview-grid");
     expect(VEXT_DOCS_APP_JS).toContain("Project commands");
@@ -207,7 +207,13 @@ describe("Vext docs vanilla assets", () => {
     expect(VEXT_DOCS_STYLE_CSS).toContain("vext-docs-code-list");
     expect(VEXT_DOCS_STYLE_CSS).toContain("vext-docs-code-inline-block");
     expect(VEXT_DOCS_STYLE_CSS).toContain("overflow-wrap: anywhere");
-    expect(VEXT_DOCS_STYLE_CSS).toContain("height: 180px");
+    expect(VEXT_DOCS_STYLE_CSS).toContain(
+      '.vext-docs-console-dock [data-console-tab="response"]',
+    );
+    expect(VEXT_DOCS_STYLE_CSS).toContain(
+      "grid-template-rows: auto minmax(0, 1fr)",
+    );
+    expect(VEXT_DOCS_STYLE_CSS).not.toContain("height: 180px");
     expect(VEXT_DOCS_STYLE_CSS).toContain('data-vext-docs-view="overview"');
     expect(VEXT_DOCS_STYLE_CSS).toContain("max-height: calc(100vh - 36px)");
     expect(VEXT_DOCS_STYLE_CSS).toContain("@media (min-width: 1400px)");

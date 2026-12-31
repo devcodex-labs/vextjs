@@ -9,13 +9,17 @@ export async function writeUploadFixture(write) {
     import { definePlugin } from "vextjs";
     export default definePlugin({ name: "upload-spec", setup(app) {
       app.hooks.on("openapi:afterGenerate", ({document}) => {
-        const file = {type:"string", format:"binary"};
+        const file = {type:"string", format:"binary", description:"Fixture file, up to 1 KiB."};
         for (const name of ["upload", "many"]) {
           const operation = document.paths["/internal/" + name]?.post;
           if (!operation) continue;
           operation.requestBody = {required:true,content:{
-            "multipart/form-data":{schema:{type:"object",required:["scene","file"],
-              properties:{scene:{type:"string"}, file:name==="many"?{type:"array",items:file}:file}}},
+            "multipart/form-data":{
+              encoding:{file:{contentType:"application/octet-stream"}},
+              examples:{simple:{summary:"Plain fixture",value:{scene:"plain"}},
+                alternate:{summary:"Alternate fixture",value:{scene:"alternate"}}},
+              schema:{type:"object",required:["scene","file"],
+                properties:{scene:{type:"string"}, file:name==="many"?{type:"array",items:file,description:file.description}:file}}},
             "application/json":{schema:{type:"object"}}
           }};
         }
@@ -108,7 +112,14 @@ export async function probeDocsUpload(browser, base) {
     return page.locator('.vext-docs-tryout[data-operation="' + id + '"]');
   }
   const tab = (panel, name) =>
-    panel.getByRole("tab", { name, exact: true }).click();
+    panel
+      .getByRole("tab", {
+        name: ["Params", "Headers"].includes(name)
+          ? new RegExp("^" + name + "(?: \\(\\d+\\))?$")
+          : name,
+        exact: true,
+      })
+      .click();
   const click = (panel) =>
     panel.getByRole("button", { name: "Send", exact: true }).click();
   const success = async (panel, name) => {
@@ -118,7 +129,7 @@ export async function probeDocsUpload(browser, base) {
     ]);
     assert.equal(response.status(), 200, await response.text());
     await panel
-      .locator(".vext-docs-tryout-result")
+      .locator(".vext-docs-response-summary")
       .filter({ hasText: "200 OK" })
       .waitFor();
   };
@@ -133,12 +144,32 @@ export async function probeDocsUpload(browser, base) {
     const scene = panel.locator('input[name="scene"]');
     const file = panel.locator('input[type="file"]');
     assert.equal(await file.evaluate((el) => el.multiple), i === 1);
+    for (const [name, value] of [
+      ["Plain fixture", "plain"],
+      ["Alternate fixture", "alternate"],
+    ]) {
+      await panel.getByRole("button", { name, exact: true }).click();
+      assert.equal(await scene.inputValue(), value);
+      assert.equal(await file.evaluate((input) => input.files.length), 0);
+      await panel
+        .getByText("Filled scene. Choose the matching file before sending.", {
+          exact: true,
+        })
+        .waitFor();
+    }
+    assert.equal(sent, i);
+    await panel.getByText(/application\/octet-stream.*up to 1 KiB/u).waitFor();
     await scene.fill("avatar");
     await click(panel);
     await panel
       .locator(".vext-docs-tryout-status")
       .filter({ hasText: "Required field: file" })
       .waitFor();
+    await panel
+      .locator(".vext-docs-file-error")
+      .getByText("Required field: file", { exact: true })
+      .waitFor();
+    assert.equal(await file.getAttribute("aria-invalid"), "true");
     await tab(panel, "Body");
     const chooser = page.waitForEvent("filechooser");
     await file.click();
@@ -610,7 +641,14 @@ async function probeMobileDocsUpload(browser, base, width) {
     await item(name).waitFor();
   };
   const tab = (panel, label) =>
-    panel.getByRole("tab", { name: label, exact: true }).click();
+    panel
+      .getByRole("tab", {
+        name: ["Params", "Headers"].includes(label)
+          ? new RegExp("^" + label + "(?: \\(\\d+\\))?$")
+          : label,
+        exact: true,
+      })
+      .click();
   const choose = async (input, n) => {
     const open = page.waitForEvent("filechooser");
     await input.click();
@@ -710,10 +748,15 @@ async function probeMobileDocsUpload(browser, base, width) {
       await current.waitFor({ state: "hidden" });
       await open();
       assert.deepEqual(await identify(file, identity), expected);
-      await operation
-        .getByRole("tab", { name: "Responses", exact: true })
-        .click();
+      const responses = operation.getByRole("tab", {
+        name: "Responses",
+        exact: true,
+      });
+      assert.equal(await responses.isVisible(), false);
+      await current.locator(":scope > summary").click();
       await current.waitFor({ state: "hidden" });
+      await responses.click();
+      assert.equal(await responses.getAttribute("aria-selected"), "true");
       await open();
       assert.deepEqual(await identify(file, identity), expected);
       await page

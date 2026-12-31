@@ -885,7 +885,7 @@ These options belong at the CLI entry point: `vext --help` and `vext --version`.
 ```bash
 # View version
 vext --version
-# Stable version output: vextjs v2.6.1
+# Stable version output: vextjs v2.6.2
 
 # View help
 vext --help
