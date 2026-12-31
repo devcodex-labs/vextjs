@@ -60,6 +60,7 @@ export async function typegenCommand(args: string[] = []): Promise<void> {
       result.warnings,
       projectionWarnings,
       true,
+      project.rootDir,
     );
 
     for (const diagnostic of result.diagnostics) {

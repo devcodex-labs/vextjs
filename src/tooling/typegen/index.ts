@@ -5,6 +5,7 @@ import type {
 import { publishGeneratedFiles } from "../../lib/project/generated-files.js";
 import {
   buildProjectIndex,
+  type AppExtensionProjectionIssue,
   type AppExtensionProjectionReason,
   type ProjectIndex,
 } from "../project-index/index.js";
@@ -61,6 +62,7 @@ export interface TypegenProjectionWarning {
   filePath: string;
   warningIndex: number;
   reasons: ReadonlySet<AppExtensionProjectionReason>;
+  issues?: readonly AppExtensionProjectionIssue[];
 }
 
 export function runTypegen(options: RunTypegenOptions): Promise<TypegenResult> {
@@ -142,6 +144,7 @@ export function createTypegenDrafts(
         filePath,
         warningIndex: warnings.length,
         reasons,
+        issues: index.appExtensionProjectionIssues?.get(filePath),
       });
     }
     warnings.push(`Static projection is incomplete: ${filePath}`);

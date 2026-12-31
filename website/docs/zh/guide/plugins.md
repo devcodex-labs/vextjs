@@ -274,7 +274,11 @@ export default definePlugin({
 });
 ```
 
-命令也会 best-effort 扫描 `definePlugin()` 的 `setup` / `onReady` / `onClose` 生命周期内的 `app.extend("...")` 调用，并将结果写入 `.vext/types/app-extensions.generated.d.ts`，再通过 `src/types/generated/index.d.ts` 接入 TypeScript 项目。复杂类型、导入 type alias 或动态扩展不适合依赖自动扫描，建议使用手写 `declare module`：
+生成器会保留显式声明中的可选属性、可选方法和 `readonly`。成员类型可以引用本地或导入的类型。
+
+Typegen 也会扫描 `setup`、`onReady` 和 `onClose` 中直接调用的 `app.extend()`，将结果写入 `.vext/types/app-extensions.generated.d.ts`，再通过 `src/types/generated/index.d.ts` 接入 TypeScript 项目。若警告指出动态键或无法推断的类型，可显式声明已知扩展。如果依赖已声明该扩展，请用项目的 TypeScript 配置核对。相邻的 `undefined` 占位和 getter 满足静态识别条件时，可生成可选的 `unknown` 回退，由依赖的模块增强提供具体类型。
+
+也可以手写模块增强来声明扩展类型。
 
 ```typescript
 // src/types/extensions.d.ts

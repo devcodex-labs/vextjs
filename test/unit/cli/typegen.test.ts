@@ -175,15 +175,24 @@ describe("typegenCommand", () => {
     }
     const warning = (file: string) =>
       `Static projection is incomplete: ${join(projectRoot, "src/plugins", file)}`;
-    const humanWarnings = ["conditional.ts", "local.ts", "mixed.ts"];
+    const humanWarnings = [
+      ["conditional.ts", "Cannot inspect this plugin or lifecycle shape."],
+      ["local.ts", "Cannot inspect this plugin or lifecycle shape."],
+      ["mixed.ts", "Cannot read the appExtensions declaration."],
+    ];
     const args = ["--root", projectRoot, "--write-manifest"];
 
     await typegenCommand(args);
     expect
       .soft(consoleWarn.mock.calls)
       .toEqual(
-        humanWarnings.map((file) => [
-          `[vext typegen] warning: ${warning(file)}`,
+        humanWarnings.map(([file, message]) => [
+          expect.stringMatching(
+            new RegExp(
+              `^\\[vext typegen\\] warning: Static projection is incomplete: src/plugins/${file}:1:\\d+\\. ${message} .+`,
+              "u",
+            ),
+          ),
         ]),
       );
     expect
@@ -206,8 +215,13 @@ describe("typegenCommand", () => {
     expect
       .soft(consoleWarn.mock.calls)
       .toEqual(
-        humanWarnings.map((file) => [
-          `[vext dev] typegen warning: ${warning(file)}`,
+        humanWarnings.map(([file, message]) => [
+          expect.stringMatching(
+            new RegExp(
+              `^\\[vext dev\\] typegen warning: Static projection is incomplete: src/plugins/${file}:1:\\d+\\. ${message}$`,
+              "u",
+            ),
+          ),
         ]),
       );
     expect.soft(consoleLog).not.toHaveBeenCalled();
@@ -256,7 +270,11 @@ describe("typegenCommand", () => {
     const args = ["--root", projectRoot, "--write-manifest"];
     await typegenCommand(args);
     expect(consoleWarn.mock.calls).toEqual([
-      [`[vext typegen] warning: ${warn(paths.mixed)}`],
+      [
+        expect.stringMatching(
+          /^\[vext typegen\] warning: Static projection is incomplete: src\/plugins\/mixed\.ts:1:\d+\. Cannot read the appExtensions declaration\. Export /u,
+        ),
+      ],
     ]);
     expect(consoleLog).toHaveBeenCalledWith(
       expect.stringContaining(

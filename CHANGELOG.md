@@ -12,6 +12,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.6.1] - 2026-12-31
+
+- Preserve optional and readonly plugin extensions in generated `VextApp` types.
+- Keep recognized getter placeholders compatible with module augmentation and
+  show source locations for app extension warnings.
+- See the [2.6.1 release notes](./changelogs/v2.6.1.md).
+
 ## [2.6.0] - 2026-12-31
 
 - Read single operations and documented examples in Vext Docs. Set the
@@ -199,7 +206,9 @@ change list, migration checklist, reliability fixes, and release qualification.
 - [Contributing Guide](./CONTRIBUTING.md)
 - [Detailed Changelogs](./changelogs/)
 
-[Unreleased]: https://github.com/devcodex-labs/vextjs/compare/v2.5.1...HEAD
+[Unreleased]: https://github.com/devcodex-labs/vextjs/compare/v2.6.1...HEAD
+[2.6.1]: https://github.com/devcodex-labs/vextjs/compare/v2.6.0...v2.6.1
+[2.6.0]: https://github.com/devcodex-labs/vextjs/compare/v2.5.1...v2.6.0
 [2.5.1]: https://github.com/devcodex-labs/vextjs/compare/v2.5.0...v2.5.1
 [2.5.0]: https://github.com/devcodex-labs/vextjs/compare/v2.4.0...v2.5.0
 [2.4.0]: https://github.com/devcodex-labs/vextjs/compare/v2.3.0...v2.4.0

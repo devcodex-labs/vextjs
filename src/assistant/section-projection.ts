@@ -209,7 +209,11 @@ export function projectAssistantSection(
       const dependencies = analyzeIndexedServiceDependencies(index);
       if (section === "plugins") {
         result.items = index.appExtensions.map((entry) => ({
-          ...entry,
+          pluginFile: entry.pluginFile,
+          propertyKey: entry.propertyKey,
+          inferredTypeText: entry.inferredTypeText,
+          sourceKind: entry.sourceKind,
+          confidence: entry.confidence,
           key: entry.propertyKey,
           sourceFile: relativeSource(project, entry.pluginFile),
           owner,

@@ -4,6 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { syncBuiltinESMExports } from "node:module";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { runLocalTsc } from "../../../src/cli/utils/local-tsc.js";
 import {
   buildProjectIndex,
   buildProjectIndexFromSourceView,
@@ -190,8 +191,493 @@ export default definePlugin({ name: "dynamic", setup(app) {
         propertyKey: "conditional",
         confidence: "low",
         inferredTypeText: "unknown",
+        optional: true,
       }),
     ]);
+  });
+
+  it("preserves explicit property and method modifiers and suppresses same-plugin inference for those keys", async () => {
+    const root = fixture();
+    write(
+      root,
+      "src/plugins/projection.ts",
+      `
+      import { defineAppExtensions, definePlugin } from "vextjs";
+      interface Remote { readonly id: string }
+      declare const someKey: string;
+      export const appExtensions = defineAppExtensions<{
+        readonly remoteConfig?: Remote;
+        refresh?(): void;
+        ["non-standard"]?: Remote | undefined;
+        42?: string;
+        "73"?: number | undefined;
+      }>();
+      export default definePlugin({ name: "projection", setup(app) {
+        // @ts-expect-error The explicit declaration rejects the inferred boolean value.
+        app.extend("remoteConfig", false);
+        app.extend(someKey, 1);
+      } });
+    `,
+    );
+    const index = await buildProjectIndex(root);
+    const draft = createTypegenDrafts(index, {
+      generateAppExtensions: true,
+      generateServices: false,
+    });
+    const generated = draft.files[0]!.content;
+    expect(generated).toContain(
+      'readonly remoteConfig?: Required<typeof import("../../src/plugins/projection.js").appExtensions>["remoteConfig"];',
+    );
+    expect(generated).toContain(
+      'refresh?: Required<typeof import("../../src/plugins/projection.js").appExtensions>["refresh"];',
+    );
+    expect(generated).toContain('"non-standard"?: Required<');
+    expect(generated).toContain('"42"?: Required<');
+    expect(generated).toContain('"73"?: Required<');
+    expect(generated).not.toContain("VextAppGetterFallbacks");
+    expect(draft.complete).toBe(false);
+    expect(index.appExtensionProjectionReasons?.values().next().value).toEqual(
+      new Set(["dynamic-app-extension"]),
+    );
+
+    const repo = process.cwd();
+    const nodeModules = path.join(root, "node_modules");
+    fs.mkdirSync(nodeModules);
+    fs.symlinkSync(repo, path.join(nodeModules, "vextjs"), "junction");
+    fs.symlinkSync(
+      path.join(repo, "node_modules/typescript"),
+      path.join(nodeModules, "typescript"),
+      "junction",
+    );
+    write(root, "package.json", '{"type":"module"}');
+    const generatedFile = path.relative(root, draft.files[0]!.filePath);
+    write(root, generatedFile, generated);
+    write(
+      root,
+      "tsconfig.json",
+      JSON.stringify({
+        compilerOptions: {
+          module: "NodeNext",
+          target: "ES2022",
+          strict: true,
+          exactOptionalPropertyTypes: true,
+          skipLibCheck: false,
+          types: ["node"],
+          typeRoots: [path.join(repo, "node_modules/@types")],
+        },
+        files: [generatedFile, "consumer.ts"],
+      }),
+    );
+    write(
+      root,
+      "consumer.ts",
+      `
+      import type { VextApp } from "vextjs";
+      declare const app: VextApp;
+      const numeric: string | undefined = app[42];
+      const quotedNumeric: number | undefined = app["73"];
+      const id: string | undefined = app.remoteConfig?.id;
+      app.refresh?.();
+      // @ts-expect-error The method may be absent.
+      app.refresh();
+      // @ts-expect-error Numeric key 42 does not accept an explicit undefined.
+      app["42"] = undefined;
+      app[42] = "active";
+      app[73] = 1;
+      app["73"] = undefined;
+      // @ts-expect-error A quoted numeric key still has a numeric value type.
+      app[73] = "wrong";
+      app["non-standard"] = { id: "ready" };
+      app["non-standard"] = undefined;
+      // @ts-expect-error The optional extension is readonly.
+      app.remoteConfig = { id: "changed" };
+    `,
+    );
+    const compiled = await runLocalTsc(root, { pretty: false });
+    expect(compiled.exitCode, compiled.output).toBe(0);
+  });
+
+  it.each(["js", "ts"])(
+    "projects an adjacent getter placeholder with scoped forwarding in %s",
+    async (extension) => {
+      const root = fixture();
+      const file = `src/plugins/projection.${extension}`;
+      const parameters =
+        extension === "ts" ? "key: string, value: unknown" : "key, value";
+      const cast = extension === "ts" ? " as typeof app" : "";
+      const plugin = `
+      import { definePlugin } from "vextjs";
+      import makePlugin from "infrastructure";
+      export default definePlugin({ name: "projection", async setup(app, context) {
+        const snapshots = new Map();
+        for (const group of app.config.groups) {
+          const scopedApp = Object.create(app, { extend: { value(${parameters}) {
+            if (key === "remoteConfig") snapshots.set(group, value);
+            else app.extend(key, value);
+          } } })${cast};
+          await makePlugin(group).setup(scopedApp, context);
+        }
+        if (!snapshots.size) return;
+        const merged = combine(snapshots);
+        app.extend("remoteConfig", undefined);
+        Object.defineProperty(app, "remoteConfig", { get() { return merged; } });
+      } });
+    `;
+      write(root, file, plugin);
+      const index = await buildProjectIndex(root);
+      const options = {
+        generateAppExtensions: true,
+        generateServices: false,
+        writeManifest: true,
+      };
+      const draft = createTypegenDrafts(index, options);
+      expect(draft.files[0]!.content).toContain(
+        'interface VextAppGetterFallbacks {\n  remoteConfig?: unknown;\n}\n\ndeclare module "vextjs" {\n  interface VextApp extends VextAppGetterFallbacks {\n  }',
+      );
+      expect(draft.complete).toBe(false);
+      expect(
+        index.appExtensionProjectionIssues?.get(path.join(root, file)),
+      ).toEqual([
+        expect.objectContaining({
+          reason: "dynamic-app-extension",
+          detail: "dynamic-key",
+        }),
+        expect.objectContaining({
+          reason: "low-confidence-app-extension",
+          detail: "getter",
+          propertyKey: "remoteConfig",
+        }),
+      ]);
+      const manifest = JSON.parse(draft.manifest!.content);
+      expect(manifest.appExtensions).toEqual([
+        {
+          propertyKey: "remoteConfig",
+          inferredTypeText: "unknown",
+          pluginRelativePaths: [file],
+          sourceKinds: ["setup"],
+          confidence: "low",
+          conflict: false,
+        },
+      ]);
+      expect(createTypegenDrafts(index, options)).toEqual(draft);
+
+      if (extension === "ts") {
+        write(
+          root,
+          file,
+          plugin.replace(
+            "import { definePlugin }",
+            "import { defineAppExtensions, definePlugin }",
+          ) +
+            "export const appExtensions = defineAppExtensions<{ readonly remoteConfig?: Record<string, any> }>();",
+        );
+        const explicit = await buildProjectIndex(root);
+        const declared = createTypegenDrafts(explicit, options);
+        expect(declared.files[0]!.content).toContain(
+          "readonly remoteConfig?: Required<",
+        );
+        expect(declared.files[0]!.content).not.toContain(
+          "VextAppGetterFallbacks",
+        );
+        expect(declared.complete).toBe(false);
+        expect(
+          explicit.appExtensionProjectionReasons?.get(path.join(root, file)),
+        ).toEqual(new Set(["dynamic-app-extension"]));
+      } else {
+        write(
+          root,
+          "src/plugins/second.js",
+          'export default { setup(app) { app.extend("remoteConfig", 42); } };',
+        );
+        const conflict = createTypegenDrafts(
+          await buildProjectIndex(root),
+          options,
+        );
+        expect(conflict.files[0]!.content).toContain("remoteConfig: unknown;");
+        expect(conflict.files[0]!.content).not.toContain(
+          "VextAppGetterFallbacks",
+        );
+        expect(conflict.warnings[0]).toContain(
+          'Conflicting inferred types for app.extend("remoteConfig")',
+        );
+      }
+    },
+  );
+
+  it("warns when a proxy with its own extend can reach the original app", async () => {
+    const root = fixture();
+    const file = "src/plugins/projection.js";
+    write(
+      root,
+      file,
+      `
+      export default { setup(app) {
+        const a = Object.create(app, { extend: { value() {} } });
+        Object.getPrototypeOf(a).extend("hidden", 1);
+      } };
+    `,
+    );
+    const index = await buildProjectIndex(root);
+    const draft = createTypegenDrafts(index, {
+      generateAppExtensions: true,
+      generateServices: false,
+    });
+    expect(draft.complete).toBe(false);
+    expect(draft.files[0]!.content).not.toContain("hidden");
+    expect(
+      index.appExtensionProjectionIssues?.get(path.join(root, file)),
+    ).toEqual([
+      expect.objectContaining({
+        reason: "dynamic-app-extension",
+        detail: "app-escape",
+      }),
+    ]);
+  });
+
+  it("keeps instance field registrations optional and static field registrations required", async () => {
+    const root = fixture();
+    const file = "src/plugins/projection.js";
+    write(
+      root,
+      file,
+      `
+      export default { setup(app) {
+        class NeverInstantiated {
+          field = app.extend("instanceOnly", 1);
+          static field = app.extend("classStatic", "ready");
+        }
+      } };
+    `,
+    );
+    const index = await buildProjectIndex(root);
+    const draft = createTypegenDrafts(index, {
+      generateAppExtensions: true,
+      generateServices: false,
+    });
+    expect(draft.files[0]!.content).toContain("instanceOnly?: unknown;");
+    expect(draft.files[0]!.content).toContain("classStatic: string;");
+    expect(
+      index.appExtensionProjectionIssues?.get(path.join(root, file)),
+    ).toEqual([
+      expect.objectContaining({
+        reason: "low-confidence-app-extension",
+        detail: "conditional",
+        propertyKey: "instanceOnly",
+      }),
+    ]);
+  });
+
+  it("falls back to unknown when an unpaired getter replaces a registered value", async () => {
+    const root = fixture();
+    const file = "src/plugins/projection.js";
+    write(
+      root,
+      file,
+      `
+      export default { setup(app) {
+        app.extend("x", 1);
+        Object.defineProperty(app, "x", { get() { return "replacement"; } });
+      } };
+    `,
+    );
+    const index = await buildProjectIndex(root);
+    const draft = createTypegenDrafts(index, {
+      generateAppExtensions: true,
+      generateServices: false,
+    });
+    expect(draft.complete).toBe(false);
+    expect(draft.files[0]!.content).toContain("x: unknown;");
+    expect(draft.files[0]!.content).not.toContain("VextAppGetterFallbacks");
+    expect(
+      index.appExtensionProjectionIssues?.get(path.join(root, file)),
+    ).toEqual([
+      expect.objectContaining({
+        reason: "dynamic-app-extension",
+        detail: "getter",
+        propertyKey: "x",
+      }),
+    ]);
+  });
+
+  it.each([
+    [
+      "bare getter",
+      "",
+      'Object.defineProperty(app, "extra", { get() { return value; } });',
+    ],
+    [
+      "different key",
+      'app.extend("extra", undefined);',
+      'Object.defineProperty(app, "other", { get() { return value; } });',
+    ],
+    [
+      "existing value",
+      'app.extend("extra", {});',
+      'Object.defineProperty(app, "extra", { get() { return value; } });',
+    ],
+    [
+      "intervening statement",
+      'app.extend("extra", undefined); app.extra = {};',
+      'Object.defineProperty(app, "extra", { get() { return value; } });',
+    ],
+    [
+      "spread descriptor",
+      'app.extend("extra", undefined);',
+      'Object.defineProperty(app, "extra", { ...descriptor, get() { return value; } });',
+    ],
+    [
+      "descriptor alias",
+      'app.extend("extra", undefined);',
+      'Object.defineProperty(app, "extra", descriptor);',
+    ],
+    [
+      "conditional block",
+      'if (flag) { app.extend("extra", undefined);',
+      'Object.defineProperty(app, "extra", { get() { return value; } }); }',
+    ],
+    [
+      "shadowed Object",
+      'const Object = api; app.extend("extra", undefined);',
+      'Object.defineProperty(app, "extra", { get() { return value; } });',
+    ],
+    [
+      "shadowed undefined",
+      'const undefined = 1; app.extend("extra", undefined);',
+      'Object.defineProperty(app, "extra", { get() { return value; } });',
+    ],
+    [
+      "shadowed app",
+      'withApp((app) => { app.extend("extra", undefined);',
+      'Object.defineProperty(app, "extra", { get() { return value; } }); });',
+    ],
+    [
+      "modified Object method",
+      'Object.defineProperty = api; app.extend("extra", undefined);',
+      'Object.defineProperty(app, "extra", { get() { return value; } });',
+    ],
+    [
+      "multiple registrations",
+      'app.extend("extra", 1); app.extend("extra", undefined);',
+      'Object.defineProperty(app, "extra", { get() { return value; } });',
+    ],
+    [
+      "unrestricted forwarding",
+      'app.extend(dynamicKey, value); app.extend("extra", undefined);',
+      'Object.defineProperty(app, "extra", { get() { return value; } });',
+    ],
+    [
+      "inherited extend",
+      'use(Object.create(app, {})); app.extend("extra", undefined);',
+      'Object.defineProperty(app, "extra", { get() { return value; } });',
+    ],
+    [
+      "proxy method can use the inherited receiver",
+      'use(Object.create(app, { extend: { value(key, value) { this.__proto__.extend(key, value); } } })); app.extend("extra", undefined);',
+      'Object.defineProperty(app, "extra", { get() { return value; } });',
+    ],
+    [
+      "a guard on mutable captured state",
+      'if (sharedKey !== "extra") { changeKey(); app.extend(sharedKey, value); } app.extend("extra", undefined);',
+      'Object.defineProperty(app, "extra", { get() { return value; } });',
+    ],
+  ])(
+    "does not infer a getter fallback for %s",
+    async (_name, before, after) => {
+      const root = fixture();
+      write(
+        root,
+        "src/plugins/projection.js",
+        `let sharedKey = getKey(); function changeKey() { sharedKey = "extra"; }
+        export default { setup(app) { ${before} ${after} } };`,
+      );
+      const index = await buildProjectIndex(root);
+      const draft = createTypegenDrafts(index, {
+        generateAppExtensions: true,
+        generateServices: false,
+      });
+      expect(draft.files[0]!.content).not.toContain("VextAppGetterFallbacks");
+      if (_name === "shadowed app") expect(index.appExtensions).toEqual([]);
+      else expect(draft.complete).toBe(false);
+    },
+  );
+
+  it("handles finite static keys, branch coverage and property reads without treating local app bindings as registrations", async () => {
+    const root = fixture();
+    const file = "src/plugins/projection.ts";
+    write(
+      root,
+      file,
+      `
+      export default { setup(app) {
+        log(app.config.nacos);
+        const key = "cast";
+        (app as any)["extend"](key, true);
+        { const key = "block"; app.extend(key, 1); }
+        ((app) => app.extend("parameter", true))(other);
+        if (flag) { const app = other; app.extend("shadow", 1); }
+        if (flag) { enum app { marker } app.extend("enumShadow", 1); }
+        if (flag) app.extend("both", 1);
+        else { app.extend("both", 2); }
+        flag && app.extend("short", false);
+        if (flag) return;
+        app.extend("afterReturn", true);
+      } };
+    `,
+    );
+    const index = await buildProjectIndex(root);
+    const draft = createTypegenDrafts(index, {
+      generateAppExtensions: true,
+      generateServices: false,
+    });
+    expect(
+      index.appExtensionProjectionReasons?.get(path.join(root, file)),
+    ).toEqual(new Set(["low-confidence-app-extension"]));
+    expect(index.appExtensions.map((entry) => entry.propertyKey)).toEqual([
+      "afterReturn",
+      "block",
+      "both",
+      "both",
+      "cast",
+      "short",
+    ]);
+    for (const entry of [
+      "afterReturn?: unknown;",
+      "block: number;",
+      "both: number;",
+      "cast: boolean;",
+      "short?: unknown;",
+    ])
+      expect(draft.files[0]!.content).toContain(entry);
+  });
+
+  it("reports app escapes and method extraction without including source values", async () => {
+    const root = fixture();
+    const file = "src/plugins/projection.js";
+    write(
+      root,
+      file,
+      [
+        "export default { setup(app) {",
+        '  log(app.config.nacos); consume({ app, sample: "sensitive sample value" });',
+        '  const extend = app["extend"];',
+        "  consume(app);",
+        '  app.extend(variable, "sensitive sample value");',
+        "} };",
+      ].join("\r\n"),
+    );
+    const index = await buildProjectIndex(root);
+    const issues = index.appExtensionProjectionIssues?.get(
+      path.join(root, file),
+    );
+    expect(
+      issues?.map(({ line, column, detail }) => [line, column, detail]),
+    ).toEqual([
+      [2, 36, "app-escape"],
+      [3, 18, "extend-reference"],
+      [4, 11, "app-escape"],
+      [5, 14, "dynamic-key"],
+    ]);
+    expect(JSON.stringify(issues)).not.toContain("sensitive sample value");
   });
 
   it("retains the indexed service generation when disk changes before dependency analysis", async () => {

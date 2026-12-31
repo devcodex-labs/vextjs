@@ -281,6 +281,7 @@ function logTypegenResult(
     result.warnings,
     projectionWarnings,
     logDetails,
+    rootDir,
   );
 
   for (const diagnostic of result.diagnostics) {

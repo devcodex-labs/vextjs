@@ -274,7 +274,11 @@ export default definePlugin({
 });
 ```
 
-The command will also best-effort scan `app.extend("...")` calls in the `setup` / `onReady` / `onClose` life cycle of `definePlugin()`, and write the results into `.vext/types/app-extensions.generated.d.ts`, and then access the TypeScript project through `src/types/generated/index.d.ts`. Complex types, imported type alias or dynamic expansion are not suitable for relying on automatic scanning. It is recommended to use handwritten `declare module`:
+The generator preserves optional properties, optional methods, and `readonly` in this declaration. Members may reference local or imported types.
+
+Typegen also scans direct `app.extend()` calls in `setup`, `onReady`, and `onClose`. It writes `.vext/types/app-extensions.generated.d.ts` and includes it in TypeScript projects through `src/types/generated/index.d.ts`. If a warning identifies a dynamic key or a type that cannot be inferred, declare the known extension explicitly. For an extension already typed by a dependency, check that declaration with your project's TypeScript settings. An adjacent `undefined` placeholder and getter can yield an optional `unknown` fallback so the dependency's augmentation can supply the type.
+
+A handwritten module augmentation can also supply the extension type.
 
 ```typescript
 // src/types/extensions.d.ts

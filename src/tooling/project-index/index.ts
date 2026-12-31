@@ -4,9 +4,9 @@ import { SourceViewError, type SourceView } from "../source-view/types.js";
 import {
   parseSourceSyntax,
   walkSourceSyntax,
-  sourceValueReferences,
   type SyntaxNode,
 } from "../../lib/source-syntax.js";
+import { createSourceBindings } from "../../lib/source-bindings.js";
 import {
   collectProjectSources,
   PROJECT_SOURCE_ROOT_ID,
@@ -18,12 +18,17 @@ import {
   toGeneratedImportPath,
 } from "../../shared/service-paths.js";
 import { getTypegenGeneratedPaths } from "../typegen/generated-paths.js";
-import {
-  isRuntimeAppExtensionKey,
-  renderTypeStringLiteral,
-} from "../typegen/property-key.js";
+import { renderTypeStringLiteral } from "../typegen/property-key.js";
 
 import { classifyPackageFactory } from "./package-factory.js";
+import {
+  analyzeExtensionLifecycle,
+  extensionKeyName,
+  unwrapExtensionExpression,
+  createExtensionBuiltinCheck,
+  type ExtensionLifecycle,
+  type ExtensionRegistration,
+} from "./app-extension-lifecycle.js";
 
 export type AppExtensionProjectionReason =
   | "package-factory"
@@ -33,6 +38,28 @@ export type AppExtensionProjectionReason =
   | "unsupported-plugin-shape"
   | "dynamic-app-extension"
   | "low-confidence-app-extension";
+
+export interface AppExtensionProjectionIssue {
+  reason: AppExtensionProjectionReason;
+  line: number;
+  column: number;
+  propertyKey?: string;
+  detail?:
+    | "dynamic-key"
+    | "dynamic-member"
+    | "app-escape"
+    | "app-write"
+    | "extend-reference"
+    | "conditional"
+    | "getter";
+}
+
+export type ReportExtensionIssue = (
+  reason: AppExtensionProjectionReason,
+  node: SyntaxNode,
+  detail?: AppExtensionProjectionIssue["detail"],
+  propertyKey?: string,
+) => void;
 
 export type ExtensionSourceKind =
   | "setup"
@@ -54,6 +81,9 @@ export interface AppExtensionIndexEntry {
   inferredTypeText: string;
   sourceKind: ExtensionSourceKind;
   confidence: InferenceConfidence;
+  optional?: true;
+  readonly?: true;
+  getterFallback?: true;
 }
 
 export interface ProjectIndex {
@@ -68,6 +98,10 @@ export interface ProjectIndex {
   appExtensionProjectionReasons?: ReadonlyMap<
     string,
     ReadonlySet<AppExtensionProjectionReason>
+  >;
+  appExtensionProjectionIssues?: ReadonlyMap<
+    string,
+    readonly AppExtensionProjectionIssue[]
   >;
 }
 
@@ -121,6 +155,10 @@ export function buildProjectIndexFromSourceView(
     string,
     ReadonlySet<AppExtensionProjectionReason>
   >();
+  const appExtensionProjectionIssues = new Map<
+    string,
+    readonly AppExtensionProjectionIssue[]
+  >();
   const appExtensions = view
     .list({ rootId, roles: ["plugin"] })
     .flatMap((record) => {
@@ -139,6 +177,7 @@ export function buildProjectIndexFromSourceView(
       if (scan.reasons.size > 0) {
         appExtensionIncompleteFiles.push(filePath);
         appExtensionProjectionReasons.set(filePath, scan.reasons);
+        appExtensionProjectionIssues.set(filePath, scan.issues);
       }
       return scan.entries;
     })
@@ -150,6 +189,7 @@ export function buildProjectIndexFromSourceView(
     appExtensions,
     appExtensionIncompleteFiles,
     appExtensionProjectionReasons,
+    appExtensionProjectionIssues,
   };
 }
 
@@ -160,10 +200,30 @@ function scanAppExtensions(
 ): {
   entries: AppExtensionIndexEntry[];
   reasons: Set<AppExtensionProjectionReason>;
+  issues: AppExtensionProjectionIssue[];
 } {
   const program = parseSourceSyntax(pluginFile, source);
   const entries: AppExtensionIndexEntry[] = [];
   const reasons = new Set<AppExtensionProjectionReason>();
+  const issues = new Map<
+    string,
+    Omit<AppExtensionProjectionIssue, "line" | "column"> & { offset: number }
+  >();
+  const report: ReportExtensionIssue = (reason, node, detail, propertyKey) => {
+    reasons.add(reason);
+    const id = `${node.start}:${reason}`;
+    if (!issues.has(id))
+      issues.set(id, { reason, offset: node.start, detail, propertyKey });
+  };
+  const lifecycles: ExtensionLifecycle[] = [];
+  const inferredEntries: Array<{
+    registration: ExtensionRegistration;
+    entry: AppExtensionIndexEntry;
+  }> = [];
+  let lexical: ReturnType<typeof createSourceBindings> | undefined;
+  let stableBuiltins:
+    | ReturnType<typeof createExtensionBuiltinCheck>
+    | undefined;
   const factories = new Map<string, string>();
   for (const node of program.body) {
     if (node.type !== "ImportDeclaration" || node.source.value !== "vextjs")
@@ -183,21 +243,8 @@ function scanAppExtensions(
     }
   }
   const text = (node: SyntaxNode) => source.slice(node.start, node.end);
-  const keyOf = (node: SyntaxNode): string | undefined =>
-    node.type === "Identifier"
-      ? node.name
-      : node.type === "Literal" && typeof node.value === "string"
-        ? node.value
-        : undefined;
-  const unwrap = (node: SyntaxNode): SyntaxNode => {
-    while (
-      node.type === "TSAsExpression" ||
-      node.type === "TSSatisfiesExpression" ||
-      node.type === "TSNonNullExpression"
-    )
-      node = node.expression;
-    return node;
-  };
+  const keyOf = extensionKeyName;
+  const unwrap = unwrapExtensionExpression;
 
   for (const node of program.body) {
     if (
@@ -218,12 +265,12 @@ function scanAppExtensions(
         init.callee.type !== "Identifier" ||
         factories.get(init.callee.name) !== "defineAppExtensions"
       ) {
-        reasons.add("unsupported-app-extensions-declaration");
+        report("unsupported-app-extensions-declaration", declaration);
         continue;
       }
       const type = init.typeArguments?.params[0];
       if (type?.type !== "TSTypeLiteral") {
-        reasons.add("unsupported-app-extensions-declaration");
+        report("unsupported-app-extensions-declaration", type ?? declaration);
         continue;
       }
       for (const member of type.members) {
@@ -231,20 +278,27 @@ function scanAppExtensions(
           member.type !== "TSPropertySignature" &&
           member.type !== "TSMethodSignature"
         ) {
-          reasons.add("unsupported-app-extensions-declaration");
+          report("unsupported-app-extensions-declaration", member);
           continue;
         }
-        const key = !member.computed ? keyOf(member.key) : undefined;
-        if (!key) {
-          reasons.add("unsupported-app-extensions-declaration");
+        const key =
+          member.key.type === "Literal" && typeof member.key.value === "number"
+            ? String(member.key.value)
+            : keyOf(member.key, member.computed);
+        if (key === undefined) {
+          report("unsupported-app-extensions-declaration", member);
           continue;
         }
         entries.push({
           pluginFile,
           propertyKey: key,
-          inferredTypeText: `typeof import("${toGeneratedImportPath(generatedFilePath, pluginFile)}").appExtensions[${renderTypeStringLiteral(key)}]`,
+          inferredTypeText: `typeof import(${renderTypeStringLiteral(toGeneratedImportPath(generatedFilePath, pluginFile))}).appExtensions[${renderTypeStringLiteral(key)}]`,
           sourceKind: "declaration",
           confidence: "high",
+          ...(member.optional ? { optional: true } : {}),
+          ...(member.type === "TSPropertySignature" && member.readonly
+            ? { readonly: true }
+            : {}),
         });
       }
     }
@@ -288,21 +342,22 @@ function scanAppExtensions(
       const argument = value.arguments[0];
       const plugin = argument && unwrap(argument);
       if (plugin?.type !== "ObjectExpression") {
-        reasons.add("unsupported-plugin-shape");
+        report("unsupported-plugin-shape", argument ?? value);
         continue;
       }
       value = plugin;
     }
     if (value.type !== "ObjectExpression") {
-      reasons.add(
+      report(
         classifyPackageFactory(program, node.declaration) ??
           "opaque-plugin-export",
+        node.declaration,
       );
       continue;
     }
     for (const property of value.properties) {
       if (property.type !== "Property") {
-        reasons.add("unsupported-plugin-shape");
+        report("unsupported-plugin-shape", property);
         continue;
       }
       const lifecycle = !property.computed ? keyOf(property.key) : undefined;
@@ -317,87 +372,29 @@ function scanAppExtensions(
         fn.type !== "FunctionExpression" &&
         fn.type !== "ArrowFunctionExpression"
       ) {
-        reasons.add("unsupported-plugin-shape");
+        report("unsupported-plugin-shape", fn);
         continue;
       }
       if (!fn.body) {
-        reasons.add("unsupported-plugin-shape");
+        report("unsupported-plugin-shape", fn);
         continue;
       }
-      const body = fn.body;
       const app = fn.params[0];
       if (app?.type !== "Identifier") {
-        reasons.add("unsupported-plugin-shape");
+        report("unsupported-plugin-shape", app ?? fn);
         continue;
       }
-      const bindings = new Map<string, SyntaxNode>();
-      const mutable = new Set<string>();
-      if (body.type === "BlockStatement")
-        for (const statement of body.body) {
-          if (
-            statement.type === "VariableDeclaration" &&
-            statement.kind === "const"
-          )
-            for (const declaration of statement.declarations) {
-              if (declaration.id.type === "Identifier" && declaration.init)
-                bindings.set(declaration.id.name, declaration.init);
-            }
-        }
-      walkSourceSyntax(body, (current) => {
-        if (
-          current.type === "VariableDeclarator" &&
-          current.init &&
-          unwrap(current.init).type === "Identifier" &&
-          (unwrap(current.init) as { name: string }).name === app.name
-        )
-          reasons.add("dynamic-app-extension");
-        if (current.type === "CallExpression") {
-          const frameworkCall =
-            current.callee.type === "MemberExpression" &&
-            current.callee.object.type === "Identifier" &&
-            current.callee.object.name === app.name &&
-            !current.callee.computed;
-          for (const argument of current.arguments)
-            for (const reference of sourceValueReferences(argument)) {
-              if (reference === app.name) reasons.add("dynamic-app-extension");
-              if (
-                !frameworkCall &&
-                bindings.has(reference) &&
-                unwrap(bindings.get(reference)!).type !== "Literal"
-              )
-                mutable.add(reference);
-            }
-        }
-        if (
-          current.type === "AssignmentExpression" ||
-          current.type === "UpdateExpression"
-        ) {
-          let target: SyntaxNode =
-            current.type === "AssignmentExpression"
-              ? current.left
-              : current.argument;
-          while (target.type === "MemberExpression") target = target.object;
-          if (target.type === "Identifier") mutable.add(target.name);
-        }
-      });
-      let changed = true;
-      while (changed) {
-        changed = false;
-        for (const [name, value] of bindings)
-          for (const reference of sourceValueReferences(value)) {
-            if (
-              !bindings.has(reference) ||
-              unwrap(bindings.get(reference)!).type === "Literal"
-            )
-              continue;
-            if (mutable.has(name) || mutable.has(reference)) {
-              if (!mutable.has(name) || !mutable.has(reference)) changed = true;
-              mutable.add(name);
-              mutable.add(reference);
-            }
-          }
-      }
-      if (mutable.has(app.name)) reasons.add("dynamic-app-extension");
+      lexical ??= createSourceBindings(program);
+      stableBuiltins ??= createExtensionBuiltinCheck(program, lexical);
+      const scan = analyzeExtensionLifecycle(
+        fn.body,
+        app,
+        lexical,
+        stableBuiltins,
+        report,
+      );
+      lifecycles.push(scan);
+      const { bindings, mutable } = scan;
       const infer = (
         input: SyntaxNode,
         visited = new Set<string>(),
@@ -408,8 +405,9 @@ function scanAppExtensions(
           !visited.has(value.name) &&
           !mutable.has(value.name)
         ) {
-          const init = bindings.get(value.name);
-          if (init) return infer(init, new Set([...visited, value.name]));
+          const binding = bindings.get(value.name);
+          if (binding?.init && lexical?.resolve(value)?.declaration === binding)
+            return infer(binding.init, new Set([...visited, value.name]));
         }
         if (
           value.type === "Literal" &&
@@ -486,69 +484,103 @@ function scanAppExtensions(
         }
         return { type: "unknown", confidence: "low" };
       };
-      walkSourceSyntax(body, (call, _parent, ancestors) => {
-        if (
-          call.type === "CallExpression" &&
-          call.arguments.some(
-            (argument) =>
-              argument.type === "Identifier" && argument.name === app.name,
-          )
-        )
-          reasons.add("dynamic-app-extension");
-        if (
-          call.type !== "CallExpression" ||
-          call.callee.type !== "MemberExpression" ||
-          call.callee.object.type !== "Identifier" ||
-          call.callee.object.name !== app.name
-        )
-          return;
-        if (call.callee.computed) {
-          reasons.add("dynamic-app-extension");
-          return;
-        }
-        const method = !call.callee.computed
-          ? keyOf(call.callee.property)
-          : undefined;
-        if (method !== "extend") return;
-        const keyNode = call.arguments[0];
-        const key =
-          keyNode?.type === "Literal" && typeof keyNode.value === "string"
-            ? keyNode.value
-            : undefined;
-        if (!key) {
-          reasons.add("dynamic-app-extension");
-          return;
-        }
-        if (declared.has(key)) return;
-        if (!isRuntimeAppExtensionKey(key)) return;
+      for (const registration of scan.registrations) {
+        const { call, key, conditional } = registration;
+        if (declared.has(key)) continue;
         const argument = call.arguments[1];
-        const conditional = ancestors.some((ancestor) =>
-          [
-            "IfStatement",
-            "ConditionalExpression",
-            "SwitchStatement",
-            "ForStatement",
-            "ForOfStatement",
-            "WhileStatement",
-            "FunctionExpression",
-            "ArrowFunctionExpression",
-          ].includes(ancestor.type),
-        );
         const inferred =
           argument && argument.type !== "SpreadElement" && !conditional
             ? infer(argument)
             : { type: "unknown", confidence: "low" as const };
-        if (inferred.confidence === "low")
-          reasons.add("low-confidence-app-extension");
-        entries.push({
-          pluginFile,
-          propertyKey: key,
-          inferredTypeText: inferred.type,
-          sourceKind: lifecycle as Exclude<ExtensionSourceKind, "declaration">,
-          confidence: inferred.confidence,
+        inferredEntries.push({
+          registration,
+          entry: {
+            pluginFile,
+            propertyKey: key,
+            inferredTypeText: inferred.type,
+            sourceKind: lifecycle as Exclude<
+              ExtensionSourceKind,
+              "declaration"
+            >,
+            confidence: inferred.confidence,
+            ...(conditional ? { optional: true } : {}),
+          },
         });
-      });
+      }
     }
   }
-  return { entries, reasons };
+
+  const pairedCalls = new Set<SyntaxNode>();
+  const pairedGetters = new Set<SyntaxNode>();
+  if (lifecycles.some((scan) => scan.pairs.size > 0)) {
+    const counts = new Map<string, number>();
+    for (const scan of lifecycles) {
+      for (const { key } of scan.registrations)
+        counts.set(key, (counts.get(key) ?? 0) + 1);
+      for (const key of scan.getters.values())
+        counts.set(key, (counts.get(key) ?? 0) + 1);
+    }
+    for (const scan of lifecycles)
+      for (const [call, getter] of scan.pairs) {
+        const key = scan.getters.get(getter)!;
+        if (
+          counts.get(key) === 2 &&
+          !lifecycles.some((item) => item.blocksFallback(key))
+        ) {
+          pairedCalls.add(call);
+          pairedGetters.add(getter);
+        }
+      }
+  }
+
+  const replacedKeys = new Set<string>();
+  for (const scan of lifecycles)
+    for (const [getter, key] of scan.getters)
+      if (!pairedGetters.has(getter)) {
+        replacedKeys.add(key);
+        report("dynamic-app-extension", getter, "getter", key);
+      }
+
+  for (const {
+    registration: { call, key, conditional },
+    entry,
+  } of inferredEntries) {
+    if (pairedCalls.has(call)) entry.getterFallback = true;
+    if (replacedKeys.has(key) && entry.confidence !== "low") {
+      // An unpaired getter may replace the value inferred from extend.
+      entry.inferredTypeText = "unknown";
+      entry.confidence = "low";
+    } else if (entry.confidence === "low")
+      report(
+        "low-confidence-app-extension",
+        call,
+        entry.getterFallback
+          ? "getter"
+          : conditional
+            ? "conditional"
+            : undefined,
+        key,
+      );
+    entries.push(entry);
+  }
+
+  const located: AppExtensionProjectionIssue[] = [];
+  if (issues.size > 0) {
+    // OXC offsets and these columns both use UTF-16 units in the sealed text.
+    const breaks = source.matchAll(/\r\n|[\r\n\u2028\u2029]/gu);
+    let next = breaks.next();
+    let line = 1;
+    let lineStart = 0;
+    for (const { offset, ...issue } of [...issues.values()].sort(
+      (a, b) => a.offset - b.offset,
+    )) {
+      while (!next.done && next.value.index + next.value[0].length <= offset) {
+        lineStart = next.value.index + next.value[0].length;
+        line++;
+        next = breaks.next();
+      }
+      located.push({ ...issue, line, column: offset - lineStart + 1 });
+    }
+  }
+  return { entries, reasons, issues: located };
 }
