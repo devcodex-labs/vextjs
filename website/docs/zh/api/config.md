@@ -1449,10 +1449,11 @@ export default {
 
 仅开发模式使用的配置。`vext dev` 会读取这些字段，生产模式会忽略。
 
-| 字段           | 类型                          | 默认值      | 说明                                              |
-| -------------- | ----------------------------- | ----------- | ------------------------------------------------- |
-| `errorOverlay` | `VextDevOverlayConfig`        | 见下方      | 浏览器错误覆盖层配置                              |
-| `mcp`          | `boolean \| VextDevMcpConfig` | `undefined` | 项目级 MCP 声明，用于 AI 宿主检查与上下文同步意图 |
+| 字段           | 类型                          | 默认值      | 说明                                               |
+| -------------- | ----------------------------- | ----------- | -------------------------------------------------- |
+| `errorOverlay` | `VextDevOverlayConfig`        | 见下方      | 浏览器错误覆盖层配置                               |
+| `typegenHints` | `boolean`                     | `false`     | 在普通 `vext dev` 中显示应用扩展类型推断辅助信息。 |
+| `mcp`          | `boolean \| VextDevMcpConfig` | `undefined` | 项目级 MCP 声明，用于 AI 宿主检查与上下文同步意图  |
 
 ### VextDevOverlayConfig
 

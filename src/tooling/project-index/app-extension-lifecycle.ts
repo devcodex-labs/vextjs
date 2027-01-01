@@ -1,3 +1,7 @@
+import {
+  isPlainExtensionForward,
+  type ExtensionProxyMethod,
+} from "./app-extension-hints.js";
 import type { createSourceBindings } from "../../lib/source-bindings.js";
 import {
   sourceValueReferences,
@@ -23,6 +27,7 @@ export interface ExtensionLifecycle {
   registrations: ExtensionRegistration[];
   getters: Map<Call, string>;
   pairs: Map<Call, Call>;
+  forwardedHints: ReadonlySet<number>;
   blocksFallback: (key: string) => boolean;
 }
 
@@ -197,9 +202,11 @@ export function analyzeExtensionLifecycle(
   report: ReportExtensionIssue,
 ): ExtensionLifecycle {
   const writes = new Set<SyntaxNode>();
+  const writesToMembers = new Set<SyntaxNode>();
   const literalConstants = new Map<SyntaxNode, string>();
   const shadowedRanges: SyntaxNode[] = [];
   let appReassigned = false;
+  let appEscaped = false;
   let earliestReturn = Infinity;
   const registrations: ExtensionRegistration[] = [];
   const getters = new Map<Call, string>();
@@ -261,6 +268,7 @@ export function analyzeExtensionLifecycle(
     propertyKey?: string,
   ) => {
     effects.push(undefined);
+    appEscaped = true;
     report("dynamic-app-extension", node, detail, propertyKey);
   };
 
@@ -308,7 +316,13 @@ export function analyzeExtensionLifecycle(
     const target = writeTarget(node);
     if (!target) return;
     const root = rootExpression(target);
-    if (root.type === "Identifier") mutable.add(root.name);
+    if (root.type === "Identifier") {
+      mutable.add(root.name);
+      const binding = lexical.resolve(root);
+      // A property write also changes the value a proxy might forward.
+      if (binding && root !== unwrapExtensionExpression(target))
+        writesToMembers.add(binding.identifier);
+    }
     const markWrite = (identifier: Identifier) => {
       const binding = lexical.resolve(identifier);
       if (binding) writes.add(binding.identifier);
@@ -409,6 +423,19 @@ export function analyzeExtensionLifecycle(
   // An own extend method alone does not rule out access to the prototype.
   // Only an already reported guarded forwarding call covers this receiver.
   const proxyReceivers = new Map<SyntaxNode, SyntaxNode>();
+  const proxyCreations = new Map<
+    SyntaxNode,
+    { call: Call; path: readonly SyntaxNode[] }
+  >();
+  const potentialForwards = new Map<
+    Call,
+    {
+      offset: number;
+      path: readonly SyntaxNode[];
+      method: ExtensionProxyMethod;
+      creation: { call: Call; path: readonly SyntaxNode[] };
+    }
+  >();
   walkSourceSyntax(body, (node, parent, ancestors) => {
     if (node.type === "CallExpression") {
       const callee = unwrapExtensionExpression(node.callee);
@@ -430,6 +457,21 @@ export function analyzeExtensionLifecycle(
           if (excluded && proxyReceivers.size) {
             const owner = [...ancestors].reverse().find(isFunction);
             if (owner) proxyReceivers.delete(owner);
+          }
+          if (keyNode?.type === "Identifier") {
+            const method = [...ancestors].reverse().find(isFunction);
+            const creation = method && proxyCreations.get(method);
+            if (
+              creation &&
+              (method?.type === "FunctionExpression" ||
+                method?.type === "ArrowFunctionExpression")
+            )
+              potentialForwards.set(node, {
+                offset: keyNode.start,
+                path: ancestors,
+                method,
+                creation,
+              });
           }
           report("dynamic-app-extension", keyNode ?? node, "dynamic-key");
         } else if (isRuntimeAppExtensionKey(key)) {
@@ -502,6 +544,7 @@ export function analyzeExtensionLifecycle(
               !usesProxyReceiver(extendValue)
             ) {
               proxyReceivers.set(extendValue, target);
+              proxyCreations.set(extendValue, { call: node, path: ancestors });
               handledReferences.add(target);
             }
           }
@@ -572,6 +615,25 @@ export function analyzeExtensionLifecycle(
     }
   });
 
+  const forwardedHints = new Set<number>();
+  // Keep the legacy escape diagnostic from the prototype path independent.
+  // It must not prevent labeling the separate call in a contained proxy.
+  if (!appReassigned && !appEscaped && potentialForwards.size) {
+    const modified = new Set([...writes, ...writesToMembers]);
+    for (const [call, { offset, path, method, creation }] of potentialForwards)
+      if (
+        isPlainExtensionForward(
+          call,
+          path,
+          method,
+          creation.call,
+          creation.path,
+          lexical,
+          modified,
+        )
+      )
+        forwardedHints.add(offset);
+  }
   for (const target of proxyReceivers.values())
     reportAppEffect(target, "app-escape");
 
@@ -618,6 +680,7 @@ export function analyzeExtensionLifecycle(
     registrations,
     getters,
     pairs,
+    forwardedHints,
     blocksFallback: (key) => effects.some((excluded) => excluded !== key),
   };
 }

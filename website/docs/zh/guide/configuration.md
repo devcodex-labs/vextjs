@@ -1008,6 +1008,8 @@ export default {
 | `dev.errorOverlay.theme`     | `'dark' \| 'light'` | `'dark'` | 错误覆盖层主题                                                  |
 | `dev.errorOverlay.maxFrames` | `number`            | `25`     | 最多显示的堆栈帧数                                              |
 
+在所选开发环境的配置中设置 `dev: { typegenHints: true }` 可查看应用扩展的辅助推断信息，默认值为 `false`。这类信息涉及已配对的 Getter 和可识别的原样转发，不能核实插件实际注册的键。项目 TypeScript 错误、其他警告和生成声明保持原样。
+
 ```typescript
 export default {
   dev: {

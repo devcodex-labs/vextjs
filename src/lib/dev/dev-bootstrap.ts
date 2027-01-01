@@ -542,8 +542,14 @@ async function devBootstrapOwned(
     const frontend =
       typeof config.frontend === "object" ? config.frontend : undefined;
     if (!skipIpc && process.send) {
+      const hints = config.dev?.typegenHints;
+      if (hints !== undefined && typeof hints !== "boolean")
+        console.warn(
+          "[vext dev] config.dev.typegenHints must be a boolean. Using false.",
+        );
       await sendMessageToParent({
         type: "watch-layout",
+        typegenHints: hints === true,
         layout: createProjectWatchLayout(projectRoot, {
           frontend,
           localeDirectory: config.locale?.directory,

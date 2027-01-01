@@ -1101,6 +1101,8 @@ See [Jobs](/guide/jobs) and [Jobs API](/api/jobs).
 | `dev.errorOverlay.theme`     | `'dark' \| 'light'` | `'dark'`      | Error overlay theme                                                                                                       |
 | `dev.errorOverlay.maxFrames` | `number`            | `25`          | The maximum number of stack frames to display                                                                             |
 
+Set `dev: { typegenHints: true }` in the selected development profile to show auxiliary app-extension inference hints. The default is `false`. These hints cover paired getters and recognized forwarding calls; they do not verify which keys a plugin registers. Project TypeScript errors, other warnings and generated declarations are unchanged.
+
 ```typescript
 export default {
   dev: {

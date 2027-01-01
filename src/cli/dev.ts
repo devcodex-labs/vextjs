@@ -400,6 +400,19 @@ async function runDevCommand(
   };
 
   const restarter = new ColdRestarter(restarterOptions);
+  let hintConfig: { pid: number; enabled: boolean } | undefined;
+  const pendingTypegenHints: string[] = [];
+  const flushTypegenHints = (useWorkerConfig = false) => {
+    const enabled =
+      useWorkerConfig && hintConfig?.pid === restarter.getChildPid()
+        ? hintConfig?.enabled
+        : undefined;
+    for (const message of pendingTypegenHints.splice(0)) {
+      if (enabled === true) console.log(`[vext dev] typegen info: ${message}`);
+      if (enabled === undefined)
+        console.warn(`[vext dev] typegen warning: ${message}`);
+    }
+  };
   let stopTask: Promise<void> | undefined;
   resources.stop = () => {
     stopTask ??= (async () => {
@@ -408,6 +421,7 @@ async function runDevCommand(
       for (const cleanup of cleanupListeners.splice(0)) cleanup();
       const drained = operations.close();
       const results = await Promise.allSettled([restarter.kill(), drained]);
+      flushTypegenHints();
       await checks?.drain();
       await dependencyCheck?.catch(() => {});
       const failures = results
@@ -442,31 +456,42 @@ async function runDevCommand(
           ]),
         )
       : undefined;
-    const result = await owner.run(() =>
-      runDevPreflight({
-        rootDir: project.rootDir,
-        language: project.language,
-        reason,
-        verifyInputStability: options.strictPreflight,
-        onServiceIssues(issues) {
-          // Bound the optional presentation hint, never the analysis itself.
-          const encoded = JSON.stringify(issues);
-          restarterEnv.VEXT_DEV_SERVICE_ISSUES =
-            Buffer.byteLength(encoded) <= 8192 ? encoded : "[]";
-        },
-        tsDiagnosticsMode: options.strictPreflight
-          ? "blocking"
-          : pendingFileEvent
-            ? "skip"
-            : "async",
-        checks,
-        logTypegenDetails: Boolean(
-          options.startupProfile || options.verboseLifecycle,
-        ),
-      }),
-    );
+    const result = await owner
+      .run(() =>
+        runDevPreflight({
+          rootDir: project.rootDir,
+          language: project.language,
+          reason,
+          verifyInputStability: options.strictPreflight,
+          onTypegenHint(message) {
+            pendingTypegenHints.push(message);
+          },
+          onServiceIssues(issues) {
+            // Bound the optional presentation hint, never the analysis itself.
+            const encoded = JSON.stringify(issues);
+            restarterEnv.VEXT_DEV_SERVICE_ISSUES =
+              Buffer.byteLength(encoded) <= 8192 ? encoded : "[]";
+          },
+          tsDiagnosticsMode: options.strictPreflight
+            ? "blocking"
+            : pendingFileEvent
+              ? "skip"
+              : "async",
+          checks,
+          logTypegenDetails: Boolean(
+            options.startupProfile || options.verboseLifecycle,
+          ),
+        }),
+      )
+      .catch((error: unknown) => {
+        flushTypegenHints();
+        throw error;
+      });
 
-    operations.signal.throwIfAborted();
+    if (operations.signal.aborted) {
+      flushTypegenHints();
+      operations.signal.throwIfAborted();
+    }
 
     if (
       result.ok &&
@@ -481,6 +506,7 @@ async function runDevCommand(
       return true;
     }
 
+    flushTypegenHints();
     console.error(`[vext dev] blocking diagnostics found during ${reason}.`);
     console.error("[vext dev] fix the reported issues and save again\n");
     return false;
@@ -493,18 +519,25 @@ async function runDevCommand(
   let recoveryQueued = false;
 
   const restartChild = async (reason: string): Promise<void> => {
-    operations.signal.throwIfAborted();
-    await refreshPreloads();
-    operations.signal.throwIfAborted();
-    pendingReadyStartedAt = performance.now();
-    frontendTargetsEnabled = false;
-    watchedDependencies = new Set();
-    approvedDependencies = new Map();
-    classifierOptions.frontendDependencies = watchedDependencies;
-    await restarter.restart(reason);
-    operations.signal.throwIfAborted();
-    runtimeRecoveryRequired = false;
-    unapplied = undefined;
+    hintConfig = undefined;
+    let ready = false;
+    try {
+      operations.signal.throwIfAborted();
+      await refreshPreloads();
+      operations.signal.throwIfAborted();
+      pendingReadyStartedAt = performance.now();
+      frontendTargetsEnabled = false;
+      watchedDependencies = new Set();
+      approvedDependencies = new Map();
+      classifierOptions.frontendDependencies = watchedDependencies;
+      await restarter.restart(reason);
+      operations.signal.throwIfAborted();
+      runtimeRecoveryRequired = false;
+      unapplied = undefined;
+      ready = true;
+    } finally {
+      flushTypegenHints(ready);
+    }
   };
 
   const handleDependencies = async ({
@@ -716,8 +749,11 @@ async function runDevCommand(
         msg !== null &&
         (msg as Record<string, unknown>).type === "watch-layout"
       ) {
-        const layout = (msg as Record<string, unknown>).layout;
+        const { layout, typegenHints } = msg as Record<string, unknown>;
         if (isProjectWatchLayout(layout)) {
+          const pid = restarter.getChildPid();
+          if (pid && typeof typegenHints === "boolean")
+            hintConfig = { pid, enabled: typegenHints };
           Object.assign(classifierOptions, {
             frontendDirectories: layout.frontendDirectories,
             frontendFiles: layout.frontendFiles,
@@ -936,6 +972,7 @@ async function runDevCommand(
       !(await runPreflight(preflightReason)) ||
       (generation && generation !== frontendRevision)
     ) {
+      flushTypegenHints();
       if (frontendTargetsEnabled) unapplied = event;
       return;
     }
@@ -948,6 +985,7 @@ async function runDevCommand(
       console.log("[vext dev] cold restart complete\n");
       return;
     }
+    flushTypegenHints(true);
     const clientFiles = event.files.filter(
       (file) =>
         classifyChange(file.path, classifierOptions).action === "client",
@@ -1169,11 +1207,13 @@ async function runDevCommand(
             .run(async () => {
               if (runtimeRecoveryRequired || !restarter.isChildAlive())
                 await recoverRuntimeAfterMutation("manual reload");
-              else if (await runPreflight("manual soft reload"))
+              else if (await runPreflight("manual soft reload")) {
+                flushTypegenHints(true);
                 await runWorkerOperation({
                   operation: "reload",
                   files: [{ path: "src/", type: "modify" }],
                 });
+              }
             })
             .catch((err: unknown) => {
               console.error(

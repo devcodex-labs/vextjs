@@ -12,6 +12,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.6.3] - 2027-01-01
+
+- Hide auxiliary app-extension inference messages in ordinary `vext dev` by
+  default. Set `dev.typegenHints: true` to show them. Type generation and
+  TypeScript checks continue to report their existing diagnostics.
+
+- See the [2.6.3 release notes](./changelogs/v2.6.3.md).
+
 ## [2.6.2] - 2026-12-31
 
 - Improve Vext Docs example selection, request editing, and response reading on

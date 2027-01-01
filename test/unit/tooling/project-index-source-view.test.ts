@@ -8,6 +8,7 @@ import { runLocalTsc } from "../../../src/cli/utils/local-tsc.js";
 import {
   buildProjectIndex,
   buildProjectIndexFromSourceView,
+  isAppExtensionHint,
 } from "../../../src/tooling/project-index/index.js";
 import {
   analyzeServiceDependencies,
@@ -401,6 +402,261 @@ export default definePlugin({ name: "dynamic", setup(app) {
           'Conflicting inferred types for app.extend("remoteConfig")',
         );
       }
+    },
+  );
+
+  it.each([
+    [
+      "recursive registration",
+      "relay(ctx.dynamicKey, transform(value));",
+      false,
+    ],
+    ["passed self-reference", "save(relay);", false],
+    ["returned self-reference", "return relay;", false],
+    ["ordinary named function", "save(value);", true],
+    ["shadowed name", "const relay = save; relay(value);", true],
+  ] as const)(
+    "classifies a named forwarding method with %s",
+    async (_, intercept, hint) => {
+      const root = fixture();
+      const file = "src/plugins/named-forwarder.js";
+      write(
+        root,
+        file,
+        `
+      import make from "pkg";
+      export default { async setup(app, ctx) {
+        const scoped = Object.create(app, { extend: { value: function relay(key, value) {
+          if (key === "special") { ${intercept} }
+          else app.extend(key, value);
+        } } });
+        await make().setup(scoped, ctx);
+      } };
+    `,
+      );
+      const index = await buildProjectIndex(root);
+      const issues = index.appExtensionProjectionIssues?.get(
+        path.join(root, file),
+      );
+      expect(issues).toEqual([
+        expect.objectContaining({
+          reason: "dynamic-app-extension",
+          detail: "dynamic-key",
+        }),
+      ]);
+      expect(issues?.map(isAppExtensionHint)).toEqual([hint]);
+    },
+  );
+
+  it.each([
+    ["adjacent spread", "", true],
+    ["unused local data", "const unused = { enabled: false };", true],
+    [
+      "factory configuration",
+      "const options = index === 0 ? { naming: { group, enabled: true } } : { naming: undefined };",
+      true,
+    ],
+    [
+      "multiple local constants",
+      "const primary = index === 0; const options = { primary };",
+      true,
+    ],
+    ["proxy alias", "const options = scoped;", false],
+    [
+      "proxy captured in a closure",
+      "const options = { getProxy: () => scoped };",
+      false,
+    ],
+    ["receiver alias", "const options = app;", false],
+    ["setup context alias", "const options = ctx;", false],
+    ["provider binding alias", "const options = make;", false],
+    ["call that receives the proxy", "const options = prepare(scoped);", false],
+    ["call with unknown effects", "const options = prepare();", false],
+    [
+      "assignment in an initializer",
+      "const options = (overrides.enabled = true);",
+      false,
+    ],
+    ["unproven spread", "const options = { ...overrides };", false],
+    ["unproven member read", "const options = overrides.naming;", false],
+    [
+      "accessor definition",
+      "const options = { get naming() { return true; } };",
+      false,
+    ],
+    ["computed key", "const options = { [group]: true };", false],
+    ["destructuring", "const { naming: options } = overrides;", false],
+    ["standalone mutation", "overrides.enabled = true;", false],
+    ["control flow", "if (group) return;", false],
+    ["async interval", "const options = await prepare();", false],
+    ["mutable declaration", "let options = {};", false],
+    [
+      "setup in another scope",
+      "const options = {}; { await make({ ...options }).setup(scoped, ctx); }",
+      false,
+    ],
+  ] as const)(
+    "classifies interposed proxy configuration with %s",
+    async (_, interposed, hint) => {
+      const root = fixture();
+      const file = "src/plugins/configured-forwarder.ts";
+      const options = interposed.includes("options =")
+        ? "options"
+        : "overrides";
+      write(
+        root,
+        file,
+        `
+      import make from "pkg";
+      export default { async setup(app, ctx) {
+        const snapshots = new Map();
+        const overrides = { enabled: false };
+        await Promise.all(["a", "b"].map(async (group, index) => {
+          const scoped = Object.create(app, { extend: { value(key, value) {
+            if (key === "special") snapshots.set(group, value);
+            else app.extend(key, value);
+          } } });
+          ${interposed}
+          ${interposed.includes(".setup(") ? "" : `await make({ ...overrides, ...${options} }).setup(scoped, ctx);`}
+        }));
+        if (!snapshots.size) return;
+        app.extend("special", undefined);
+        Object.defineProperty(app, "special", { get() { return snapshots; } });
+      } };
+    `,
+      );
+      const index = await buildProjectIndex(root);
+      const issues =
+        index.appExtensionProjectionIssues?.get(path.join(root, file)) ?? [];
+      expect(
+        issues
+          .filter((issue) => issue.detail === "dynamic-key")
+          .map(isAppExtensionHint),
+      ).toEqual([hint]);
+      expect(
+        createTypegenDrafts(index, {
+          generateAppExtensions: true,
+          generateServices: false,
+          writeManifest: true,
+        }).complete,
+      ).toBe(false);
+    },
+  );
+
+  it.each([
+    ["nested callback", "else app.extend(label, payload);", "", true],
+    [
+      "local provider",
+      "else return app.extend(label, payload);",
+      "local",
+      true,
+    ],
+    [
+      "intercept then return",
+      "if (label === 'intercepted') { snapshots.set(group, payload); return; } app.extend(label, payload);",
+      "early",
+      true,
+    ],
+    [
+      "unconditional function",
+      "return app.extend(label, payload);",
+      "function",
+      true,
+    ],
+    ["unconditional arrow", "app.extend(label, payload);", "arrow", true],
+    ["changed key", "else app.extend(label + group, payload);", "", false],
+    ["changed value", "else app.extend(label, transform(payload));", "", false],
+    [
+      "reassigned value",
+      "else { payload = transform(payload); app.extend(label, payload); }",
+      "",
+      false,
+    ],
+    [
+      "property mutation",
+      "else { payload.count++; app.extend(label, payload); }",
+      "",
+      false,
+    ],
+    ["swapped arguments", "else app.extend(payload, label);", "", false],
+    [
+      "shadowed parameter",
+      "else { const label = group; app.extend(label, payload); }",
+      "",
+      false,
+    ],
+    ["shadowed provider", "else app.extend(label, payload);", "shadow", false],
+    ["proxy escape", "else app.extend(label, payload);", "escape", false],
+    ["different scope", "else app.extend(label, payload);", "deferred", false],
+    ["active registration", "else app.extend(label, payload);", "direct", true],
+  ] as const)(
+    "classifies forwarding per issue for %s",
+    async (_, forward, variant, classified) => {
+      const root = fixture();
+      const file = "src/plugins/projection.ts";
+      const body = ["early", "function", "arrow"].includes(variant)
+        ? forward
+        : `if (label === "intercepted") snapshots.set(group, payload); ${forward}`;
+      const method =
+        variant === "function"
+          ? `value: function(label, payload) { ${body} }`
+          : variant === "arrow"
+            ? `value: (label, payload) => { ${body} }`
+            : `value(label, payload) { ${body} }`;
+      write(
+        root,
+        file,
+        `
+      import { definePlugin as plugin } from "vextjs";
+      import { provider as make } from "some-provider/subpath";
+      export default plugin({ name: "projection", async setup(app, context) {
+        const snapshots = new Map();
+        await Promise.all(groups.map(async (group) => {
+          ${variant === "shadow" ? "const make = choose(group);" : ""}
+          ${variant === "local" ? "const instance = make(group);" : ""}
+          const scoped = Object.create(app, { extend: { ${method} } }) as typeof app;
+          ${
+            variant === "deferred"
+              ? "await later(() => make(group).setup(scoped, context));"
+              : variant === "local"
+                ? "await instance.setup(scoped, context);"
+                : "await make(group).setup(scoped, context);"
+          }
+          ${variant === "escape" ? "keep(scoped);" : ""}
+        }));
+        ${variant === "direct" ? "app.extend(app.config.key, 1);" : ""}
+        if (!snapshots.size) return;
+        app.extend("intercepted", undefined);
+        Object.defineProperty(app, "intercepted", { get() { return snapshots; } });
+      } });
+    `,
+      );
+      const index = await buildProjectIndex(root);
+      const issues =
+        index.appExtensionProjectionIssues?.get(path.join(root, file)) ?? [];
+      const dynamic = issues.filter(({ detail }) => detail === "dynamic-key");
+      expect(dynamic.map(isAppExtensionHint)).toEqual(
+        variant === "direct" ? [true, false] : [classified],
+      );
+      if (variant === "" && classified)
+        expect(
+          issues
+            .filter(({ detail }) => detail === "getter")
+            .map(isAppExtensionHint),
+        ).toEqual([true]);
+      if (variant === "direct")
+        expect(
+          issues
+            .filter(({ detail }) => detail === "getter")
+            .map(isAppExtensionHint),
+        ).toEqual([false]);
+      expect(
+        createTypegenDrafts(index, {
+          generateAppExtensions: true,
+          generateServices: false,
+          writeManifest: true,
+        }).complete,
+      ).toBe(false);
     },
   );
 

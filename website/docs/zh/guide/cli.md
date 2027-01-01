@@ -218,6 +218,8 @@ vext dev [options]
 | `--clear`                    | 每次重载后清空控制台                        | —              |
 | `-h, --help`                 | 显示帮助                                    | —              |
 
+普通 `vext dev` 默认隐藏已配对 Getter 和可识别的原样转发产生的辅助推断信息。设置 `dev.typegenHints: true` 可查看。使用 `--verbose-lifecycle`、`--startup-profile` 或独立的 `vext typegen` 仍会看到原始静态诊断。
+
 #### 端口冲突策略
 
 - `error`：直接失败（默认）
@@ -876,7 +878,7 @@ monorepo 通过实际 workspace 成员、共享包声明、package exports/sourc
 ```bash
 # 查看版本
 vext --version
-# 稳定版输出示例：vextjs v2.6.2
+# 稳定版输出示例：vextjs v2.6.3
 
 # 查看帮助
 vext --help

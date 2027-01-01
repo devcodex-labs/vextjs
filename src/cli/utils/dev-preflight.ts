@@ -21,6 +21,7 @@ export interface DevPreflightOptions {
   checks?: DevTypeChecks;
   logTypegenDetails?: boolean;
   verifyInputStability?: boolean;
+  onTypegenHint?: (message: string) => void;
   onServiceIssues?: (issues: string[]) => void;
 }
 
@@ -140,6 +141,7 @@ export async function runDevPreflight(
     typegenResult,
     projectionWarnings,
     logTypegenDetails,
+    options.onTypegenHint,
   );
 
   options.onServiceIssues?.(
@@ -259,6 +261,7 @@ function logTypegenResult(
   result: TypegenResult,
   projectionWarnings: readonly TypegenProjectionWarning[],
   logDetails: boolean,
+  onHint?: (message: string) => void,
 ): void {
   if (logDetails) {
     for (const file of result.files) {
@@ -282,6 +285,7 @@ function logTypegenResult(
     projectionWarnings,
     logDetails,
     rootDir,
+    onHint,
   );
 
   for (const diagnostic of result.diagnostics) {

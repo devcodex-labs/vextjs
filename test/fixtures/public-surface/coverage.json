@@ -159,6 +159,7 @@
         "config:dev.mcp.http.enabled",
         "config:dev.mcp.http.port",
         "config:dev.mcp.sync",
+        "config:dev.typegenHints",
         "config:fetch",
         "config:fetch.propagateHeaders",
         "config:fetch.proxy",

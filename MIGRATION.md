@@ -3,6 +3,13 @@
 This guide covers application changes when moving from vextjs v1.x to the
 stable 2.0.0 release.
 
+## Development type inference messages
+
+Ordinary `vext dev` hides auxiliary inference messages for paired getters and
+recognized app-extension forwarding. Set `dev.typegenHints: true` in a
+development configuration file to show these messages. Detailed startup modes
+and standalone Typegen still show the original static diagnostics.
+
 ## Business Redis (2.4.0)
 
 Before upgrading, inspect the final configuration in each service. A top-level

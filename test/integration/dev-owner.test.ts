@@ -83,6 +83,154 @@ async function stop(child: ChildProcess, completed: Promise<unknown>) {
 }
 
 describe("built CLI project ownership", () => {
+  it("projects dev hints with the current worker configuration", async () => {
+    const root = await mkdtemp(path.join(tmpdir(), "vext-dev-hints-"));
+    const selected = await port();
+    const cli = path.resolve("dist/cli/index.js");
+    const write = async (name: string, value: string) => {
+      const target = path.join(root, name);
+      await mkdir(path.dirname(target), { recursive: true });
+      await writeFile(target, value);
+    };
+    const config = (mode = "") =>
+      `export default { host: "127.0.0.1", adapter: "native", ${mode} };`;
+    const getter = 'Cannot infer the app getter type "snapshot".';
+    const forward = "Cannot resolve the app.extend key.";
+    const unpaired = 'Cannot verify the app getter registration "other".';
+    const diagnostics = (output: string) =>
+      output
+        .split("\n")
+        .filter((line) => line.includes(getter) || line.includes(forward));
+    let server: ReturnType<typeof run> | undefined;
+    try {
+      await write(
+        "package.json",
+        '{"name":"dev-hints-fixture","type":"module"}',
+      );
+      await write(
+        "node_modules/inner-provider/package.json",
+        '{"name":"inner-provider","main":"index.cjs"}',
+      );
+      await write(
+        "node_modules/inner-provider/index.cjs",
+        `
+        module.exports = function provider(options) { return { setup(app) {
+          app.extend("snapshot", { count: options.routing.enabled ? 1 : 0 });
+          app.extend("otherValue", 2);
+        } }; }
+      `,
+      );
+      await symlink(
+        process.cwd(),
+        path.join(root, "node_modules/vextjs"),
+        "junction",
+      );
+      await write("src/config/default.js", config());
+      await write(
+        "src/plugins/wrapper.js",
+        `
+        import { definePlugin } from "vextjs";
+        import provider from "inner-provider";
+        export default definePlugin({ name: "wrapper", async setup(app, context) {
+          const snapshots = new Map();
+          const defaults = { endpoint: "loopback" };
+          await Promise.all(["group"].map(async (group, index) => {
+            const scoped = Object.create(app, { extend: { value(key, value) {
+              if (key === "snapshot") snapshots.set(group, value);
+              else app.extend(key, value);
+            } } });
+            const routing = { enabled: index === 0, group };
+            await provider({ ...defaults, routing }).setup(scoped, context);
+          }));
+          if (!snapshots.size) return;
+          app.extend("snapshot", undefined);
+          Object.defineProperty(app, "snapshot", { get() { return snapshots.get("group"); } });
+        }, onReady(app) {
+          Object.defineProperty(app, "other", { get() { return 4; } });
+        } });
+      `,
+      );
+      const route = (revision: number) => `
+        import { defineRoutes } from "vextjs";
+        export default defineRoutes(app => {
+          app.get("/probe", {}, async (_req, res) =>
+            res.json({ revision: ${revision}, pid: process.pid, count: app.snapshot.count }));
+        });
+      `;
+      await write("src/routes/index.js", route(1));
+      const request = async () => {
+        const response = await fetch(`http://127.0.0.1:${selected}/probe`);
+        expect(response.status).toBe(200);
+        const result = (await response.json()) as {
+          data: { revision: number; pid: number; count: number };
+        };
+        return result.data;
+      };
+      server = run(cli, root, ["dev", "--port", String(selected)]);
+      await waitFor(async () => {
+        expect(server!.output(), server!.output()).toContain(
+          "[vext dev] ready",
+        );
+        expect(server!.output()).toContain(unpaired);
+        expect(await request()).toMatchObject({ revision: 1, count: 1 });
+      }, "default config");
+      expect(diagnostics(server.output())).toEqual([]);
+
+      await write(
+        "src/config/default.js",
+        config("dev: { typegenHints: true }"),
+      );
+      await waitFor(async () => {
+        const lines = diagnostics(server!.output());
+        expect(lines).toHaveLength(2);
+        expect(lines.every((line) => line.includes("typegen info:"))).toBe(
+          true,
+        );
+      }, "hint config after cold restart");
+      const activePid = (await request()).pid;
+      await write("src/routes/index.js", route(2));
+      await waitFor(async () => {
+        expect(await request()).toEqual({
+          revision: 2,
+          pid: activePid,
+          count: 1,
+        });
+        expect(diagnostics(server!.output())).toHaveLength(4);
+      }, "hint config during soft reload");
+
+      await write(
+        "src/config/local.js",
+        "export default { dev: { typegenHints: false } };",
+      );
+      await waitFor(async () => {
+        const output = server!.output();
+        expect(output.match(/cold restart complete/g)).toHaveLength(2);
+        expect((await request()).pid).not.toBe(activePid);
+      }, "explicit false after cold restart");
+      expect(diagnostics(server.output())).toHaveLength(4);
+
+      server.child.kill("SIGINT");
+      expect(await server.completed).toBe(0);
+      await rm(path.join(root, "src/config/local.js"));
+      await write(
+        "src/config/default.js",
+        'throw new Error("fixture config failure");',
+      );
+      server = run(cli, root, ["dev", "--port", String(selected)]);
+      await waitFor(async () => {
+        expect(server!.output()).toContain("fixture config failure");
+        const lines = diagnostics(server!.output());
+        expect(lines).toHaveLength(2);
+        expect(lines.every((line) => line.includes("typegen warning:"))).toBe(
+          true,
+        );
+      }, "replay when the worker has no configuration");
+    } finally {
+      if (server) await stop(server.child, server.completed);
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
   it("withdraws only affected prerenders during rejected dev edits", async () => {
     const root = await mkdtemp(path.join(tmpdir(), "vext-static-pending-"));
     const selected = await port();

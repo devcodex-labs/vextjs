@@ -54,6 +54,19 @@ export interface AppExtensionProjectionIssue {
     | "getter";
 }
 
+// Presentation metadata stays outside the projection and its JSON shape.
+const forwardedHints = new WeakSet<AppExtensionProjectionIssue>();
+
+export function isAppExtensionHint(
+  issue: AppExtensionProjectionIssue,
+): boolean {
+  return (
+    (issue.reason === "low-confidence-app-extension" &&
+      issue.detail === "getter") ||
+    forwardedHints.has(issue)
+  );
+}
+
 export type ReportExtensionIssue = (
   reason: AppExtensionProjectionReason,
   node: SyntaxNode,
@@ -579,7 +592,14 @@ function scanAppExtensions(
         line++;
         next = breaks.next();
       }
-      located.push({ ...issue, line, column: offset - lineStart + 1 });
+      const item = { ...issue, line, column: offset - lineStart + 1 };
+      if (
+        item.reason === "dynamic-app-extension" &&
+        item.detail === "dynamic-key" &&
+        lifecycles.some((scan) => scan.forwardedHints.has(offset))
+      )
+        forwardedHints.add(item);
+      located.push(item);
     }
   }
   return { entries, reasons, issues: located };

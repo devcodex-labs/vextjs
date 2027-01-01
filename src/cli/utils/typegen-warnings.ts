@@ -1,5 +1,8 @@
 import { relative } from "node:path";
-import type { AppExtensionProjectionIssue } from "../../tooling/project-index/index.js";
+import {
+  isAppExtensionHint,
+  type AppExtensionProjectionIssue,
+} from "../../tooling/project-index/index.js";
 import type { TypegenProjectionWarning } from "../../tooling/typegen/index.js";
 
 export function logTypegenWarnings(
@@ -8,6 +11,7 @@ export function logTypegenWarnings(
   projections: readonly TypegenProjectionWarning[],
   details: boolean,
   rootDir: string,
+  onHint?: (message: string) => void,
 ): void {
   const packageFactories = projections.filter(({ reasons }) =>
     reasons.has("package-factory"),
@@ -34,9 +38,12 @@ export function logTypegenWarnings(
     for (const issue of issues) {
       const [reason, suggestion] = describeIssue(issue);
       const location = `${file}:${issue.line}:${issue.column}`;
-      console.warn(
-        `${prefix} warning: Static projection is incomplete: ${location}. ${reason}${details ? " " + suggestion : ""}`,
-      );
+      const message = `Static projection is incomplete: ${location}. ${reason}`;
+      if (!details && onHint && isAppExtensionHint(issue)) onHint(message);
+      else
+        console.warn(
+          `${prefix} warning: ${message}${details ? " " + suggestion : ""}`,
+        );
     }
   }
   if (!details || packageFactories.length === 0) return;

@@ -1337,6 +1337,7 @@ Development-only configuration. These fields are read by `vext dev` and ignored 
 | Field          | Type                          | Default Value | Description                                                                  |
 | -------------- | ----------------------------- | ------------- | ---------------------------------------------------------------------------- |
 | `errorOverlay` | `VextDevOverlayConfig`        | See below     | Browser error overlay configuration                                          |
+| `typegenHints` | `boolean`                     | `false`       | Show auxiliary app-extension inference hints in ordinary `vext dev`.         |
 | `mcp`          | `boolean \| VextDevMcpConfig` | `undefined`   | Project-level MCP declaration for AI-host inspection and context sync intent |
 
 ### VextDevOverlayConfig

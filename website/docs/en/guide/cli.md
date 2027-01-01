@@ -224,6 +224,8 @@ vext dev [options]
 | `--clear`                    | Clear the console after each reload                               | —                               |
 | `-h, --help`                 | Show help                                                         | —                               |
 
+Ordinary `vext dev` hides auxiliary inference messages for paired getters and recognized app-extension forwarding by default. Set `dev.typegenHints: true` to see them as information. `--verbose-lifecycle`, `--startup-profile`, and standalone `vext typegen` retain the original static diagnostics.
+
 #### Port conflict policy
 
 - `error`: direct failure (default)
@@ -885,7 +887,7 @@ These options belong at the CLI entry point: `vext --help` and `vext --version`.
 ```bash
 # View version
 vext --version
-# Stable version output: vextjs v2.6.2
+# Stable version output: vextjs v2.6.3
 
 # View help
 vext --help

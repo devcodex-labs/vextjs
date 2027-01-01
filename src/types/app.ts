@@ -1099,6 +1099,9 @@ export interface VextDevConfig {
   /** Dev 模式错误覆盖层配置 */
   errorOverlay?: VextDevOverlayConfig;
 
+  /** Show auxiliary app-extension inference hints in ordinary `vext dev`. Defaults to false. */
+  typegenHints?: boolean;
+
   /**
    * MCP 开发辅助声明。
    *
