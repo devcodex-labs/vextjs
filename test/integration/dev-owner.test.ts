@@ -96,7 +96,6 @@ describe("built CLI project ownership", () => {
       `export default { host: "127.0.0.1", adapter: "native", ${mode} };`;
     const getter = 'Cannot infer the app getter type "snapshot".';
     const forward = "Cannot resolve the app.extend key.";
-    const unpaired = 'Cannot verify the app getter registration "other".';
     const diagnostics = (output: string) =>
       output
         .split("\n")
@@ -167,12 +166,21 @@ describe("built CLI project ownership", () => {
         return result.data;
       };
       server = run(cli, root, ["dev", "--port", String(selected)]);
+      let initialPid: number;
       await waitFor(async () => {
         expect(server!.output(), server!.output()).toContain(
           "[vext dev] ready",
         );
-        expect(server!.output()).toContain(unpaired);
-        expect(await request()).toMatchObject({ revision: 1, count: 1 });
+        expect(server!.output()).toMatch(
+          /typegen warning: [^\n]*Cannot verify the app getter registration "other"\./,
+        );
+        const response = await request();
+        expect(response).toMatchObject({
+          revision: 1,
+          count: 1,
+          pid: expect.any(Number),
+        });
+        initialPid = response.pid;
       }, "default config");
       expect(diagnostics(server.output())).toEqual([]);
 
@@ -180,14 +188,24 @@ describe("built CLI project ownership", () => {
         "src/config/default.js",
         config("dev: { typegenHints: true }"),
       );
+      let activePid: number;
       await waitFor(async () => {
-        const lines = diagnostics(server!.output());
+        const output = server!.output();
+        const lines = diagnostics(output);
         expect(lines).toHaveLength(2);
         expect(lines.every((line) => line.includes("typegen info:"))).toBe(
           true,
         );
+        expect(output.match(/cold restart complete/g)).toHaveLength(1);
+        const response = await request();
+        expect(response).toMatchObject({
+          revision: 1,
+          count: 1,
+          pid: expect.any(Number),
+        });
+        expect(response.pid).not.toBe(initialPid);
+        activePid = response.pid;
       }, "hint config after cold restart");
-      const activePid = (await request()).pid;
       await write("src/routes/index.js", route(2));
       await waitFor(async () => {
         expect(await request()).toEqual({

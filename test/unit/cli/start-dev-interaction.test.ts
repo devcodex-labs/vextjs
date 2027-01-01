@@ -31,6 +31,7 @@ const mocks = vi.hoisted(() => {
     setExtraExecArgv = vi.fn();
     isChildAlive = vi.fn(() => true);
     getIsRestarting = vi.fn(() => false);
+    getChildPid = vi.fn((): number | null => null);
 
     constructor(options: Record<string, unknown>) {
       this.options = options;
